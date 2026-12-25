@@ -20,6 +20,9 @@ internal static class RunEvidenceCodec
 
     private const string RetiredChecksRungName = "Verification";
 
+    /// <summary>
+    /// Enforces no nullability, so a string member of a stored row may read as null, and each read gives it a default.
+    /// </summary>
     private static readonly JsonSerializerOptions Options = new(Json.Database)
     {
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower) },

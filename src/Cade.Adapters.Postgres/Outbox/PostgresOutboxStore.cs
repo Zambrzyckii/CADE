@@ -158,10 +158,7 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
         return new OutboxWriteResult.Written(inserted);
     }
 
-    /// <summary>
-    /// The finally block disposes the connection and the transaction only when no claim was built.
-    /// A <see cref="PostgresOutboxClaim"/> owns both from its construction.
-    /// </summary>
+    /// <summary>A <see cref="PostgresOutboxClaim"/> owns the connection and the transaction from its construction.</summary>
     private async Task<ClaimAttempt> TryClaimAsync(CancellationToken ct)
     {
         var connection = await db.OpenAsync(ct);
@@ -214,6 +211,7 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
             ct);
     }
 
+    /// <summary>The type is read outside the catch, because outbox_actions_type_check keeps every stored type known.</summary>
     private static async Task<OutboxAction?> ReadPayloadOrFailAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, ActionRow row, CancellationToken ct)
     {

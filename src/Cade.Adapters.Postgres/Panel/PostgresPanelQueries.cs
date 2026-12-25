@@ -494,6 +494,9 @@ internal sealed class PostgresPanelQueries(NpgsqlDataSource db, IRunEvidenceStor
         }
     }
 
+    /// <summary>
+    /// Converts to UTC, because the evidence store writes the times of runs.result with the offset of its database session.
+    /// </summary>
     private static DateTimeOffset? StoredTime(string run, string member, string? text) =>
         text is null ? null
         : DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var time)

@@ -233,7 +233,7 @@ internal sealed class PostgresOutboxClaim(
     /// <summary>
     /// An epic already waits for the owner when its proposal is posted.
     /// So a lost proposal parks it from <see cref="TaskState.AwaitingDecision"/>.
-    /// Its label has a key of its own and parks nothing, because the owner can still read the proposal.
+    /// The label of the proposal has a key of its own and parks nothing, because the owner can still read the proposal.
     /// </summary>
     private static async Task ParkTaskAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, OutboxFailure failure, TaskKey task, int attempt,

@@ -89,7 +89,10 @@ internal static class TaskSql
         }
     }
 
-    /// <summary>Call only while holding the lock on the findings row.</summary>
+    /// <summary>
+    /// Call only while holding the lock on the findings row.
+    /// A key that exists already fails the insert, because a finding that was filed before must not be filed again.
+    /// </summary>
     public static async Task InsertFindingActionAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, FindingKey finding, PurposedOutboxAction action,
         CancellationToken ct)
