@@ -28,8 +28,7 @@ public static class KafkaServiceCollectionExtensions
         return services;
     }
 
-    // False for an empty value and for an invalid one, which the validator reports at the start. The caller then leaves
-    // the default of its port in place.
+    /// <summary>False for an empty server list and for an invalid one, which the validator reports at the start.</summary>
     private static bool AddKafkaOptions(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddValidatedOptions<KafkaOptions, KafkaOptionsValidator>(configuration, KafkaOptions.SectionName);

@@ -11,10 +11,12 @@ namespace Cade.Adapters.OpenTelemetry;
 
 public static class OpenTelemetryServiceCollectionExtensions
 {
-    // Below the SDK default of 10 seconds, because a stop of the worker waits for an endpoint that accepts and never answers.
+    /// <summary>
+    /// Below the 10 seconds of the SDK, as a stop of the worker waits this long for an endpoint that accepts and never answers.
+    /// </summary>
     private const int ExportTimeoutMilliseconds = 3000;
 
-    // Registers no exporter for an empty value, and none for an invalid one, which the validator reports at the start.
+    /// <summary>No exporter for an empty or invalid endpoint, and the validator reports the invalid one at the start.</summary>
     public static IServiceCollection AddOpenTelemetryExport(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddValidatedOptions<TelemetryOptions, TelemetryOptionsValidator>(configuration, TelemetryOptions.SectionName);

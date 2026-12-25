@@ -21,7 +21,7 @@ internal sealed class KafkaOptionsValidator : IValidateOptions<KafkaOptions>
     public static bool IsServerList([NotNullWhen(true)] string? value) =>
         !string.IsNullOrEmpty(value) && value.Split(',').All(IsServer);
 
-    // Accepts "kafka:9092" and "[::1]:9092", and rejects "kafka", "::1:9092", "[]:9092" and "PLAINTEXT://kafka:9092".
+    /// <summary>An entry is host:port with no scheme and a port from 1 to 65535. An IPv6 host stands in brackets.</summary>
     private static bool IsServer(string entry)
     {
         var colon = entry.LastIndexOf(':');

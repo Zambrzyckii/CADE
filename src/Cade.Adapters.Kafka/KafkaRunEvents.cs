@@ -11,7 +11,10 @@ internal sealed class KafkaRunEvents : IRunEvents, IDisposable
 {
     internal const string TraceParentHeader = "traceparent";
 
-    // The client allows 1 GiB and five minutes by default, and that memory belongs to the sandboxes.
+    /// <summary>
+    /// This limit, <see cref="QueueLimitMessages"/> and <see cref="MessageTimeoutMilliseconds"/> replace client defaults.
+    /// The client allows 1 GiB and five minutes, and that memory belongs to the sandboxes.
+    /// </summary>
     private const int QueueLimitKilobytes = 4096;
     private const int QueueLimitMessages = 10_000;
     private const int MessageTimeoutMilliseconds = 30_000;
@@ -26,7 +29,10 @@ internal sealed class KafkaRunEvents : IRunEvents, IDisposable
     private readonly HashSet<string> _loggedRuns = new(StringComparer.Ordinal);
     private readonly Queue<string> _loggedRunsInOrder = new();
 
-    // Build waits for no broker. The client connects on its own threads, where it also calls the handlers.
+    /// <summary>
+    /// Build waits for no broker, because the client connects on its own threads, where it also calls the handlers.
+    /// Without the log handler the client writes every failed connection to the error output.
+    /// </summary>
     public KafkaRunEvents(IOptions<KafkaOptions> options, ILogger<KafkaRunEvents> logger)
     {
         _logger = logger;
@@ -39,13 +45,13 @@ internal sealed class KafkaRunEvents : IRunEvents, IDisposable
             Acks = Acks.Leader,
         };
 
-        // Without a log handler the client writes every failed connection to the error output.
         _producer = new ProducerBuilder<string, byte[]>(config)
             .SetLogHandler((_, line) => Quietly(() => Log.ClientLine(_logger, line.Facility, line.Message)))
             .SetErrorHandler((_, error) => Quietly(() => Log.ClientError(_logger, error.Code, error.Reason)))
             .Build();
     }
 
+    /// <summary>Never throws. The catch of Exception also takes a producer that is disposed already.</summary>
     public void Publish(RunEvent runEvent)
     {
         var run = runEvent.Run.Value;
@@ -65,11 +71,11 @@ internal sealed class KafkaRunEvents : IRunEvents, IDisposable
         }
         catch (Exception exception)
         {
-            // The port never throws, also when the producer is disposed already.
             Dropped(run, exception.GetType().Name);
         }
     }
 
+    /// <summary>Never throws. The catch of Exception keeps a stop of the worker from failing because of the live view.</summary>
     public void Dispose()
     {
         try
@@ -81,7 +87,6 @@ internal sealed class KafkaRunEvents : IRunEvents, IDisposable
         }
         catch (Exception exception)
         {
-            // A stop of the worker must not fail because of the live view.
             Quietly(() => Log.ProducerNotClosed(_logger, exception.GetType().Name));
         }
     }
@@ -94,7 +99,7 @@ internal sealed class KafkaRunEvents : IRunEvents, IDisposable
         }
     }
 
-    // Only the run and a code are logged. An exception of the client holds the message, and so the text of the agent.
+    /// <summary>Logs only the run and a code, because an exception of the client holds the text of the agent.</summary>
     private void Dropped(string run, string failure)
     {
         if (IsFirstDropOf(run))
@@ -103,7 +108,7 @@ internal sealed class KafkaRunEvents : IRunEvents, IDisposable
         }
     }
 
-    // A delivery report can come long after its run ended, so ended runs are remembered too, up to a limit.
+    /// <summary>Ended runs are remembered too, up to a limit, because a delivery report can come long after its run.</summary>
     private bool IsFirstDropOf(string run)
     {
         lock (_loggedRunsLock)
@@ -123,7 +128,7 @@ internal sealed class KafkaRunEvents : IRunEvents, IDisposable
         }
     }
 
-    // A logger that fails must reach neither the run nor a thread of the client.
+    /// <summary>Swallows every exception, so that a failing logger reaches neither the run nor a thread of the client.</summary>
     private static void Quietly(Action log)
     {
         try

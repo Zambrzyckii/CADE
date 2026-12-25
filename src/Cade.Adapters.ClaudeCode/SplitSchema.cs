@@ -2,8 +2,7 @@ namespace Cade.Adapters.ClaudeCode;
 
 internal static class SplitSchema
 {
-    // The one statement of a split's shape, which Claude Code gets with --json-schema. The DTOs of SplitReader mirror it,
-    // so a change here must be made in them too.
+    /// <summary>The DTOs of <see cref="SplitReader"/> mirror this schema, so a change here is made in them too.</summary>
     public const string Json =
         """{"type":"object","additionalProperties":false,"required":["children"],"properties":{"children":"""
         + """{"type":"array","items":{"type":"object","additionalProperties":false,"required":"""

@@ -22,7 +22,7 @@ internal static class RunEventCodec
     private const string RunFinishedType = "run-finished";
     private const long LongestDurationMs = long.MaxValue / TimeSpan.TicksPerMillisecond;
 
-    // The relaxed encoder keeps the plus of an offset and text outside ASCII as they are, and no page embeds these bytes.
+    /// <summary>The relaxed encoder keeps the plus of an offset and text outside ASCII. No page embeds these bytes.</summary>
     private static readonly JsonSerializerOptions Options = new()
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
@@ -83,8 +83,7 @@ internal static class RunEventCodec
         return JsonSerializer.SerializeToUtf8Bytes(dto, Options);
     }
 
-    // False for a version or a type the codec does not know, for a word of a kind or an outcome it does not know, and for
-    // anything that is no such JSON.
+    /// <summary>False for an unknown version, type, kind word or outcome word, and for bytes that are no such JSON.</summary>
     public static bool TryRead(ReadOnlySpan<byte> value, string? traceParent, [NotNullWhen(true)] out RunEvent? runEvent)
     {
         runEvent = null;
@@ -126,7 +125,7 @@ internal static class RunEventCodec
         _ => null,
     };
 
-    // The order of the members is the order on the wire.
+    /// <summary>The members stand in the order they have on the wire.</summary>
     private sealed record RunEventDto(int V, string? Type, string? Run, int? Seq, string? At)
     {
         public string? Kind { get; init; }

@@ -2,8 +2,7 @@ namespace Cade.Adapters.ClaudeCode;
 
 internal static class TriageSchema
 {
-    // The one statement of a triage's shape, which Claude Code gets with --json-schema. The DTOs of TriageReader mirror it,
-    // so a change here must be made in them too.
+    /// <summary>The DTOs of <see cref="TriageReader"/> mirror this schema, so a change here is made in them too.</summary>
     public const string Json =
         """{"type":"object","additionalProperties":false,"required":["verdicts"],"properties":{"verdicts":"""
         + """{"type":"array","items":{"type":"object","additionalProperties":false,"required":"""

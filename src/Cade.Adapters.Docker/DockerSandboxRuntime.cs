@@ -42,8 +42,11 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
             use: () => StartContainerAsync(spec.Name, ct),
             cleanup: () => RemoveAsync(spec.Name, CancellationToken.None));
 
-    // RunEnvironment records a sidecar only after this method returns, so no caller removes a sidecar whose start threw,
-    // while SandboxSession removes a sandbox after StartAsync throws. So the sidecar's create is part of the use.
+    /// <summary>
+    /// The create of the sidecar is part of the use, so a failed create removes the container like a failed start.
+    /// No caller removes a sidecar whose start threw, because RunEnvironment records it only after this method returns.
+    /// A sandbox differs, because SandboxSession removes it after <see cref="StartAsync"/> throws.
+    /// </summary>
     public async Task StartSidecarAsync(SidecarSpec spec, CancellationToken ct) =>
         await CleanUpOnFailureAsync(
             use: async () =>

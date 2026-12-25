@@ -8,8 +8,10 @@ internal static class DockerContainerFactory
     internal const string RoleLabel = "cade.role";
     internal const string RunLabel = "cade.run-id";
     internal const string AgentRoleValue = "agent";
-    // The agent container was labelled cade.role=sandbox before 2026-12-16. The startup sweep still removes such
-    // containers for one release, then this value and its filter go.
+    /// <summary>
+    /// The value of the role label on an agent container made before 2026-12-16.
+    /// The startup sweep still removes such containers for one release, then this value and its filter go.
+    /// </summary>
     internal const string RetiredAgentRoleValue = "sandbox";
     internal const string VerifierRoleValue = "verifier";
     internal const string SidecarRoleValue = "sidecar";

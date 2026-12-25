@@ -15,7 +15,7 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
 {
     private const int PageSize = 100;
 
-    // The Octokit list calls only read the options they get, so every call can share one instance.
+    /// <summary>Every call shares this instance, because the Octokit list calls only read the options they get.</summary>
     private static readonly ApiOptions Paging = new() { PageSize = PageSize };
 
     private readonly ConcurrentDictionary<string, HostUser> _identities = new();
@@ -162,7 +162,7 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
             .ToList();
     }
 
-    // Octokit takes no time on this call, so every page is read and filtered here.
+    /// <summary>Reads every page and filters by since here, because Octokit takes no time on this call.</summary>
     public async Task<IReadOnlyList<ReviewCommentSnapshot>> ListReviewCommentsAsync(
         RepositoryId repository, PullRequestNumber number, DateTimeOffset since, SecretSet secrets, CancellationToken ct)
     {
@@ -231,7 +231,7 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
         return new IssueNumber(created.Number);
     }
 
-    // Octokit sends a null Milestone as null, which clears it, so the update repeats the milestone the issue has.
+    /// <summary>Repeats the milestone of the issue, because Octokit sends a null Milestone as null, which clears it.</summary>
     public async Task CloseIssueAsync(
         RepositoryId repository, IssueNumber number, SecretSet secrets, CancellationToken ct)
     {
@@ -268,7 +268,10 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
             ct);
     }
 
-    // Only a 404 counts as removed. A 410 is a refusal like any other, so the lookup overload of the guard does not fit.
+    /// <summary>
+    /// Only a 404 counts as removed.
+    /// A 410 is a refusal like any other, so the overload of <see cref="GitHubCalls"/> that takes missing does not fit.
+    /// </summary>
     public async Task RemoveLabelsAsync(
         RepositoryId repository, IssueNumber number, IReadOnlyList<WritableLabel> labels, SecretSet secrets, CancellationToken ct)
     {
