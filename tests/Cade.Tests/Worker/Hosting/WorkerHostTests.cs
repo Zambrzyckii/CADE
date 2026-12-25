@@ -14,7 +14,7 @@ public sealed class WorkerHostTests
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
 
-    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+    internal static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static Task<PipelineFixture> CreateAsync(RunScenario scenario, int concurrency = 1) =>
         PipelineFixture.CreateAsync(
@@ -142,27 +142,5 @@ public sealed class WorkerHostTests
         using var remote = new Repository(fixture.Scenario.Remote.Path);
         Assert.NotNull(remote.Branches["agent/worker-first"]);
         Assert.NotNull(remote.Branches["agent/worker-second"]);
-    }
-
-    private sealed class RunningWorker(IHost host) : IAsyncDisposable
-    {
-        private bool _stopped;
-
-        public async Task StopAsync()
-        {
-            if (_stopped)
-            {
-                return;
-            }
-
-            _stopped = true;
-            await host.StopAsync(Ct);
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            await StopAsync();
-            host.Dispose();
-        }
     }
 }

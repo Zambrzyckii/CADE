@@ -168,23 +168,4 @@ public sealed class RunPipelineTests
 
     private static Run NewRun(RunKind kind) => Run.Start(
         kind, SampleRun.Task(), RepositoryId.Parse("acme/widgets"), BranchName.Parse("main"), DateTimeOffset.UnixEpoch);
-
-    private sealed class CancellingStep(string name, List<string> calls, CancellationTokenSource cancellation) : IRunStep
-    {
-        public async Task<StepResult> RunAsync(RunContext context, CancellationToken ct)
-        {
-            calls.Add(name);
-            await cancellation.CancelAsync();
-            return StepResult.Continue;
-        }
-    }
-
-    private sealed class RecordingStep(string name, List<string> calls, StepResult result) : IRunStep
-    {
-        public Task<StepResult> RunAsync(RunContext context, CancellationToken ct)
-        {
-            calls.Add(name);
-            return Task.FromResult(result);
-        }
-    }
 }

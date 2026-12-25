@@ -1,8 +1,6 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Runtime.Versioning;
 using System.Text.RegularExpressions;
 using Cade.Application.Composition;
-using Cade.Application.Delivery;
 using Cade.Application.Delivery.PullRequests;
 using Cade.Application.Intake.Labels;
 using Cade.Application.Intake.PostedComments;
@@ -19,15 +17,14 @@ using Cade.Application.Ports.Runs;
 using Cade.Application.Queue.Leases;
 using Cade.Application.Tasks;
 using Cade.Application.Tasks.Stages;
-using Cade.Application.Verification.Changes;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
-using Cade.Domain.Runs.Record;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 using Cade.Domain.Tasks.Lifecycle;
-using Cade.Domain.Workspaces;
+using Cade.Tests.Application.Tasks.FailingPorts;
+using Cade.Tests.Application.Tasks.ScriptedStages;
 using LibGit2Sharp;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -2203,197 +2200,10 @@ public sealed class TaskPipelineTests
         _ => throw new ArgumentOutOfRangeException(nameof(category), category, null),
     };
 
-    private sealed class NotAncestorGit(IWorkspaceGit inner) : IWorkspaceGit
-    {
-        public CommitId? CommitChanges(Workspace workspace, TaskTitle message, CommitAuthor author, DateTimeOffset when) =>
-            inner.CommitChanges(workspace, message, author, when);
-
-        public SecretNeedle? FindSecret(Workspace workspace, CommitId commit, IReadOnlyList<SecretNeedle> needles) =>
-            inner.FindSecret(workspace, commit, needles);
-
-        public Task PushBranchAsync(
-            Workspace workspace, CommitId commit, RemoteTarget target, PushMode mode, CancellationToken ct) =>
-            inner.PushBranchAsync(workspace, commit, target, mode, ct);
-
-        public CommitId MergeBase(Workspace workspace, BranchName baseBranch) => inner.MergeBase(workspace, baseBranch);
-
-        public bool IsAncestor(Workspace workspace, CommitId ancestor, CommitId descendant) => false;
-
-        public ChangeSet Compare(Workspace workspace, CommitId from, CommitId to) => inner.Compare(workspace, from, to);
-
-        public FileAtCommit ReadFile(Workspace workspace, CommitId commit, string path) =>
-            inner.ReadFile(workspace, commit, path);
-    }
-
-    private sealed class CancellingAfterSaveStore(IRunRecordStore inner, CancellationTokenSource stop) : IRunRecordStore
-    {
-        public async Task<string> SaveAsync(RunRecord record, CancellationToken ct)
-        {
-            var location = await inner.SaveAsync(record, ct);
-            await stop.CancelAsync();
-            return location;
-        }
-    }
-
-    private sealed class FailingAfterSaveStore(IRunRecordStore inner) : IRunRecordStore
-    {
-        public async Task<string> SaveAsync(RunRecord record, CancellationToken ct)
-        {
-            await inner.SaveAsync(record, ct);
-            throw new IOException("disk full");
-        }
-    }
-
-    private sealed class FailingStep(TaskState handles, string message) : ITaskStage
-    {
-        public TaskState State => handles;
-
-        public Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct) =>
-            Task.FromException<StageResult>(new InvalidOperationException(message));
-    }
-
-    private sealed class ThrowingStep(TaskState handles, Exception exception) : ITaskStage
-    {
-        public TaskState State => handles;
-
-        public Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct) => Task.FromException<StageResult>(exception);
-    }
-
-    private sealed class FailingFixSaveStore(IRunRecordStore inner) : IRunRecordStore
-    {
-        public async Task<string> SaveAsync(RunRecord record, CancellationToken ct)
-        {
-            var location = await inner.SaveAsync(record, ct);
-            return record.Identity.Kind == RunKind.Fix ? throw new IOException("disk full") : location;
-        }
-    }
-
-    private sealed class ResultStep(TaskState handles, StageResult result, CancellationTokenSource? stop = null) : ITaskStage
-    {
-        public TaskState State => handles;
-
-        public Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct)
-        {
-            stop?.Cancel();
-            return Task.FromResult(result);
-        }
-    }
-
-    /// <summary>
-    /// Builds its result while it runs, so an exception of that build reaches the pipeline like one of a real stage.
-    /// </summary>
-    private sealed class BuildingStep(TaskState handles, Func<StageResult> build) : ITaskStage
-    {
-        public TaskState State => handles;
-
-        public Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct) => Task.FromResult(build());
-    }
-
-    private sealed class StoppingStep(TaskState handles, CancellationTokenSource stop) : ITaskStage
-    {
-        public TaskState State => handles;
-
-        public async Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct)
-        {
-            await stop.CancelAsync();
-            throw new OperationCanceledException(stop.Token);
-        }
-    }
-
-    private sealed class UnreadableAfterVerifierSecretStore(ScriptedSandboxRuntime sandbox) : ISecretStore
-    {
-        public SecretSet Read() => sandbox.VerifierSpecs.Count > 0
-            ? throw new IOException("secrets file is gone")
-            : new SecretSet(
-                [
-                    new Secret(SecretKey.Parse("CLAUDE_CODE_OAUTH_TOKEN"), RunScenario.ClaudeToken),
-                    new Secret(SecretKey.Parse("CADE_GITHUB_TOKEN"), RunScenario.GitHubToken)
-                ]);
-
-        public bool TryRead([NotNullWhen(true)] out SecretSet? loaded, [NotNullWhen(false)] out string? failure)
-        {
-            try
-            {
-                loaded = Read();
-                failure = null;
-                return true;
-            }
-            catch (IOException exception)
-            {
-                loaded = null;
-                failure = exception.Message;
-                return false;
-            }
-        }
-    }
-
     private static string ReviewPromptOf(RunScenario scenario)
     {
         var review = scenario.Sandbox!.StartedSpecs.Single(spec => spec.Command.Arguments.Contains("--json-schema"));
         var arguments = review.Command.Arguments.ToList();
         return arguments[arguments.IndexOf("-p") + 1];
-    }
-
-    private sealed class SwitchableSecretStore : ISecretStore
-    {
-        public bool Unreadable { get; set; }
-
-        public SecretSet Read() => Unreadable
-            ? throw new IOException("secrets file is gone")
-            : new SecretSet(
-                [
-                    new Secret(SecretKey.Parse("CLAUDE_CODE_OAUTH_TOKEN"), RunScenario.ClaudeToken),
-                    new Secret(SecretKey.Parse("CADE_GITHUB_TOKEN"), RunScenario.GitHubToken)
-                ]);
-
-        public bool TryRead([NotNullWhen(true)] out SecretSet? loaded, [NotNullWhen(false)] out string? failure)
-        {
-            try
-            {
-                loaded = Read();
-                failure = null;
-                return true;
-            }
-            catch (IOException exception)
-            {
-                loaded = null;
-                failure = exception.Message;
-                return false;
-            }
-        }
-    }
-
-    private sealed class UnreadingGateStep(ITaskStage inner, SwitchableSecretStore store) : ITaskStage
-    {
-        public TaskState State => inner.State;
-
-        public Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct)
-        {
-            store.Unreadable = true;
-            return inner.RunAsync(attempt, ct);
-        }
-    }
-
-    private sealed class SecretsEmptyingGateStep(ITaskStage inner, RunScenario scenario) : ITaskStage
-    {
-        public TaskState State => inner.State;
-
-        public Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct)
-        {
-            scenario.WithSecrets("");
-            return inner.RunAsync(attempt, ct);
-        }
-    }
-
-    private sealed class UnreadableSecretStore : ISecretStore
-    {
-        public SecretSet Read() => throw new IOException("secrets file is gone");
-
-        public bool TryRead([NotNullWhen(true)] out SecretSet? loaded, [NotNullWhen(false)] out string? failure)
-        {
-            loaded = null;
-            failure = "secrets file is gone";
-            return false;
-        }
     }
 }

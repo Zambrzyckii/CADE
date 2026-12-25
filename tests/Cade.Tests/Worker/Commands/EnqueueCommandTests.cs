@@ -26,15 +26,4 @@ public sealed class EnqueueCommandTests : IDisposable
         Assert.Equal("", result.Out);
         Assert.False(migrator.Ran);
     }
-
-    private sealed class RecordingMigrator : ISchemaMigrator
-    {
-        public bool Ran { get; private set; }
-
-        public Task<IReadOnlyList<string>> MigrateAsync(CancellationToken ct)
-        {
-            Ran = true;
-            return Task.FromResult<IReadOnlyList<string>>([]);
-        }
-    }
 }

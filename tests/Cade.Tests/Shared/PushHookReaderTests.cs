@@ -41,7 +41,7 @@ public sealed class PushHookReaderTests
             + string.Join("\n", mismatches));
     }
 
-    private static (string Group, Row[] Rows)[] Groups() =>
+    private static (string Group, PushHookRow[] Rows)[] Groups() =>
     [
         ("the eighteen hook rows of verify-sandbox-image.sh",
         [
@@ -385,15 +385,16 @@ public sealed class PushHookReaderTests
         ]),
     ];
 
-    private static Row Command(ExpectedExit expected, string command)
+    private static PushHookRow Command(ExpectedExit expected, string command)
     {
         var name = command.Replace("\n", @"\n", StringComparison.Ordinal).Replace("\t", @"\t", StringComparison.Ordinal);
-        return new Row(name, expected, HookInput(command));
+        return new PushHookRow(name, expected, HookInput(command));
     }
 
-    private static Row Json(string name, ExpectedExit expected, string json) => new(name, expected, json);
+    private static PushHookRow Json(string name, ExpectedExit expected, string json) => new(name, expected, json);
 
-    private static Row Named(string name, ExpectedExit expected, string command) => new(name, expected, HookInput(command));
+    private static PushHookRow Named(string name, ExpectedExit expected, string command) =>
+        new(name, expected, HookInput(command));
 
     private static string HookInput(string command) =>
         new JsonObject
@@ -446,8 +447,4 @@ public sealed class PushHookReaderTests
 
         return process.ExitCode;
     }
-
-    private sealed record Row(string Name, ExpectedExit Expected, string Input);
-
-    private sealed record ExpectedExit(string Text, Func<int, bool> Matches);
 }

@@ -6,7 +6,6 @@ using Cade.Application.Ports.Tasks;
 using Cade.Application.Queue;
 using Cade.Application.Queue.Leases;
 using Cade.Application.Runs;
-using Cade.Application.Tasks;
 using Cade.Application.Tasks.Stages;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
@@ -325,14 +324,6 @@ public sealed class CommandLineTests : IDisposable
         Assert.Equal("=> Run scope-task-1 task scope-task", lines[lines.IndexOf("Attempt ended in the run scope") - 1]);
     }
 
-    private sealed class EndingStep : ITaskStage
-    {
-        public TaskState State => TaskState.Running;
-
-        public Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct) =>
-            Task.FromResult<StageResult>(new StageResult.Transition(TaskState.NeedsHuman, "scope test"));
-    }
-
     [Fact]
     public void Only_appsettings_and_environment_are_read()
     {
@@ -385,11 +376,5 @@ public sealed class CommandLineTests : IDisposable
         Assert.Equal("Task 7 attempt 2 is no longer leased by w1." + Environment.NewLine, result.Error);
         Assert.Equal("", result.Out);
         Assert.Empty(logs.Entries);
-    }
-
-    private sealed class FailingMigrator(Exception exception) : ISchemaMigrator
-    {
-        public Task<IReadOnlyList<string>> MigrateAsync(CancellationToken ct) =>
-            Task.FromException<IReadOnlyList<string>>(exception);
     }
 }

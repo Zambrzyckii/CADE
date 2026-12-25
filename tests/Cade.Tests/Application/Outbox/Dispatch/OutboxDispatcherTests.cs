@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.GitHub;
 using Cade.Adapters.Local.WorkspaceGit;
@@ -11,12 +10,8 @@ using Cade.Application.Outbox.Comments;
 using Cade.Application.Outbox.Dispatch;
 using Cade.Application.Outbox.Issues;
 using Cade.Application.Outbox.PullRequests;
-using Cade.Application.Ports;
-using Cade.Application.Ports.Repositories;
 using Cade.Application.Queue;
-using Cade.Application.Queue.Recovery;
 using Cade.Application.Telemetry;
-using Cade.Application.Workspaces;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Repositories.PullRequests;
@@ -26,7 +21,6 @@ using Cade.Domain.Tasks;
 using Cade.Domain.Tasks.Lifecycle;
 using Cade.Domain.Workspaces;
 using Dapper;
-using Microsoft.Extensions.Logging;
 
 namespace Cade.Tests.Application.Outbox.Dispatch;
 
@@ -41,11 +35,11 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
 
     private static readonly RepositoryId Repository = RepositoryId.Parse("test/sample");
     private static readonly PullRequestRef SeventhPullRequest = new(7, new Uri("https://example.invalid/pr/7"));
-    private static readonly SecretStore Secrets = new(new SecretSet(
+    private static readonly FixedSecretStore Secrets = new(new SecretSet(
         [new Secret(ClaudeCodeSecretKeys.OAuthToken, "test-claude-token"), new Secret(GitHubSecretKeys.Token, GitHubToken)]));
 
     private readonly RecordingWorkspaceStore _workspaces = new();
-    private readonly CapturingLogger _logger = new();
+    private readonly DispatcherCapturingLogger _logger = new();
     private PostgresTestDatabase _database = null!;
     private PostgresTaskQueue _queue = null!;
     private PostgresOutboxStore _store = null!;
@@ -636,95 +630,4 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
         nameof(StoredDataException) => new StoredDataException("outbox_actions", "1", "its payload is unknown"),
         _ => throw new ArgumentOutOfRangeException(nameof(category), category, null),
     };
-
-    private sealed class SecretStore(SecretSet secrets) : ISecretStore
-    {
-        public SecretSet Read() => secrets;
-
-        public bool TryRead([NotNullWhen(true)] out SecretSet? loaded, [NotNullWhen(false)] out string? failure)
-        {
-            loaded = secrets;
-            failure = null;
-            return true;
-        }
-    }
-
-    private sealed class UnreadableSecretStore : ISecretStore
-    {
-        public SecretSet Read() => throw new IOException("secrets file is gone");
-
-        public bool TryRead([NotNullWhen(true)] out SecretSet? loaded, [NotNullWhen(false)] out string? failure)
-        {
-            loaded = null;
-            failure = "secrets file is gone";
-            return false;
-        }
-    }
-
-    private sealed class FakeHandler(
-        OutboxActionType type, Func<OutboxAction, CancellationToken, Task<OutboxResult>> run) : IOutboxHandler
-    {
-        private int _calls;
-
-        public int Calls => Volatile.Read(ref _calls);
-
-        public OutboxActionType Type => type;
-
-        public Task<OutboxResult> ExecuteAsync(OutboxAction action, SecretSet secrets, CancellationToken ct)
-        {
-            Interlocked.Increment(ref _calls);
-            return run(action, ct);
-        }
-    }
-
-    private sealed class RecordingWorkspaceStore : IWorkspaceStore
-    {
-        private readonly List<Workspace> _released = [];
-
-        public IReadOnlyList<Workspace> Released => _released;
-
-        public void DeleteGitDirectory(Workspace workspace) => _released.Add(workspace);
-
-        public Task<Workspace> CreateAsync(WorkspaceRequest request, CancellationToken ct) => throw new NotSupportedException();
-
-        public Task<Workspace> CheckOutAsync(Workspace source, CommitId commit, RunId run, CancellationToken ct) =>
-            throw new NotSupportedException();
-
-        public ArchiveResult Archive(Workspace workspace) => throw new NotSupportedException();
-
-        public void DeleteWorkspace(Workspace workspace) => throw new NotSupportedException();
-
-        public SweepReport Sweep(IReadOnlyCollection<WorkspaceLocation> keep) => throw new NotSupportedException();
-    }
-
-    private sealed class CapturingLogger : ILogger<OutboxDispatcher>
-    {
-        private readonly List<string> _messages = [];
-
-        public IReadOnlyList<string> Messages => _messages;
-
-        public IDisposable? BeginScope<TState>(TState state)
-            where TState : notnull => NullScope.Instance;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(
-            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-        {
-            _messages.Add(formatter(state, exception));
-            if (exception is not null)
-            {
-                _messages.Add(exception.ToString());
-            }
-        }
-
-        private sealed class NullScope : IDisposable
-        {
-            public static readonly NullScope Instance = new();
-
-            public void Dispose()
-            {
-            }
-        }
-    }
 }

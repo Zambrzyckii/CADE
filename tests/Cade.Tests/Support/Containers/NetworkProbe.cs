@@ -89,5 +89,3 @@ public sealed class NetworkProbe : IAsyncDisposable
         return text.ToString();
     }
 }
-
-public sealed record ProbeResult(long ExitCode, string StdOut);

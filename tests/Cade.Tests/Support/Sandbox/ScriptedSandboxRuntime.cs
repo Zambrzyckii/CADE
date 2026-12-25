@@ -440,5 +440,3 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
         File.ReadLines(Path.Combine(RepositoryRoot.Path, "tests", "Cade.Tests", "FakeClaude", file))
             .Select(line => new OutputLine(OutputChannel.StdOut, line));
 }
-
-public sealed record ScriptedCheck(long ExitCode, params string[] Lines);

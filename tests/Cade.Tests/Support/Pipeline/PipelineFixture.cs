@@ -118,7 +118,7 @@ internal sealed class PipelineFixture : IAsyncDisposable
     public async Task<IReadOnlyList<StoredAction>> ActionsAsync()
     {
         await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
-        var rows = await connection.QueryAsync<ActionRow>(
+        var rows = await connection.QueryAsync<StoredActionRow>(
             "select seq, type, payload::text as payload from outbox_actions order by seq");
         return [.. rows.Select(row =>
         {
@@ -132,16 +132,5 @@ internal sealed class PipelineFixture : IAsyncDisposable
     {
         await Scenario.DisposeAsync();
         await _database.DisposeAsync();
-    }
-
-    public sealed record StoredAction(int Seq, OutboxActionType Type, object Payload);
-
-    private sealed class ActionRow
-    {
-        public int Seq { get; set; }
-
-        public string Type { get; set; } = "";
-
-        public string Payload { get; set; } = "";
     }
 }

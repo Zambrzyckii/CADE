@@ -17,15 +17,4 @@ public sealed class CapturingLogger<T> : ILogger<T>
     public void Log<TState>(
         LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
         _entries.Enqueue(new LogEntry(logLevel, formatter(state, exception)));
-
-    public sealed record LogEntry(LogLevel Level, string Message);
-
-    private sealed class NullScope : IDisposable
-    {
-        public static readonly NullScope Instance = new();
-
-        public void Dispose()
-        {
-        }
-    }
 }

@@ -386,7 +386,7 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
             claim.Lease, TaskState.Gated, TaskState.Delivering, null, [PushAction(), PullRequestAction()], Ct);
 
         await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
-        var rows = (await connection.QueryAsync<ActionRow>(
+        var rows = (await connection.QueryAsync<OutboxActionRow>(
             "select seq, type, idempotency_key, payload ->> 'workspace' as workspace from outbox_actions order by seq")).ToList();
         var id = claim.Lease.TaskKey.Value.ToString(CultureInfo.InvariantCulture);
         Assert.Equal([1, 2], rows.Select(r => r.Seq));
@@ -626,16 +626,5 @@ public sealed class PostgresTaskQueueTests : IAsyncLifetime
                 : new TransitionResult.NotApplicable(state);
             Assert.Equal(expected, await _queue.RetryAsync(TaskId.Parse("sample"), Ct));
         }
-    }
-
-    private sealed class ActionRow
-    {
-        public int Seq { get; set; }
-
-        public string Type { get; set; } = "";
-
-        public string IdempotencyKey { get; set; } = "";
-
-        public string? Workspace { get; set; }
     }
 }

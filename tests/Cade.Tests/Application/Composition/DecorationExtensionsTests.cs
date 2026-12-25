@@ -5,21 +5,6 @@ namespace Cade.Tests.Application.Composition;
 
 public sealed class DecorationExtensionsTests
 {
-    private interface IGreeter
-    {
-        string Greet();
-    }
-
-    private sealed class Greeter : IGreeter
-    {
-        public string Greet() => "hello";
-    }
-
-    private sealed class LoudGreeter(IGreeter inner, string suffix) : IGreeter
-    {
-        public string Greet() => inner.Greet().ToUpperInvariant() + suffix;
-    }
-
     [Fact]
     public void Decorator_wraps_a_type_registration()
     {

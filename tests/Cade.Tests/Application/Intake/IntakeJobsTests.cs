@@ -1,44 +1,28 @@
 using Cade.Application.Intake;
 using Cade.Application.Intake.Commands;
 using Cade.Application.Intake.Failures;
-using Cade.Application.Intake.FiledIssues;
 using Cade.Application.Intake.Labels;
 using Cade.Application.Intake.PostedComments;
 using Cade.Application.Outbox;
 using Cade.Application.Outbox.Comments;
-using Cade.Application.Outbox.Dispatch;
 using Cade.Application.Outbox.Issues;
 using Cade.Application.Outbox.Labels;
-using Cade.Application.Policy;
 using Cade.Application.Ports;
-using Cade.Application.Ports.Runs;
-using Cade.Application.Ports.Tasks;
-using Cade.Application.Prompts;
-using Cade.Application.Queue;
-using Cade.Application.Queue.Leases;
-using Cade.Application.Queue.Recovery;
-using Cade.Application.Sandbox.Mounts;
-using Cade.Application.Verification;
-using Cade.Domain.Errors;
-using Cade.Domain.Findings;
-using Cade.Domain.Findings.Triage;
 using Cade.Domain.Harness;
 using Cade.Domain.Issues;
-using Cade.Domain.Planning;
 using Cade.Domain.Repositories;
-using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 using Cade.Domain.Tasks.Lifecycle;
-using Cade.Domain.Workspaces;
+using Cade.Tests.Application.Intake.IntakeJobs;
 using Microsoft.Extensions.Logging;
 
 namespace Cade.Tests.Application.Intake;
 
 public sealed class IntakeJobsTests
 {
-    private const string Token = "intake-test-token";
+    internal const string Token = "intake-test-token";
 
     private static readonly RepositoryId Repository = RepositoryId.Parse("test/sample");
     private static readonly DateTimeOffset Since = new(2026, 12, 14, 10, 0, 0, TimeSpan.Zero);
@@ -236,191 +220,4 @@ public sealed class IntakeJobsTests
 
     private OwnerCommands Commands() =>
         new(_host, _ledger, _outbox, new FailureReports(new NoEvidence(), _outbox, _logger), _logger);
-
-    private sealed record TaskWrite(TaskKey Task, int Attempt, TaskState Expected, IReadOnlyList<PurposedOutboxAction> Actions);
-
-    private sealed record AppliedCommand(OwnerCommand Command, string Appendix, IReadOnlyList<PurposedOutboxAction> Actions);
-
-    private sealed class RecordingLedger : IIssueLedger
-    {
-        public int? FailingIssue { get; set; }
-
-        public List<int> Recorded { get; } = [];
-
-        public List<TaskKey> Closed { get; } = [];
-
-        public List<AppliedCommand> Commands { get; } = [];
-
-        public Task<IReadOnlyList<IssueTask>> IssueTasksAsync(RepositoryId repository, CancellationToken ct) =>
-            throw new NotSupportedException();
-
-        public Task<IssueKey> RecordIssueAsync(RepositoryId repository, IssueNumber number, CancellationToken ct)
-        {
-            if (number.Value == FailingIssue)
-            {
-                return Task.FromException<IssueKey>(
-                    new InvalidOperationException($"issue {number.Value} broke with {Token}"));
-            }
-
-            Recorded.Add(number.Value);
-            return Task.FromResult(new IssueKey(100 + number.Value));
-        }
-
-        public Task<TransitionResult> CloseAsync(TaskKey task, CancellationToken ct)
-        {
-            Closed.Add(task);
-            return Task.FromResult<TransitionResult>(
-                new TransitionResult.Applied(From: TaskState.NeedsHuman, To: TaskState.Closed));
-        }
-
-        public Task<IReadOnlyList<FiledIssue>> FiledIssuesAsync(RepositoryId repository, CancellationToken ct) =>
-            throw new NotSupportedException();
-
-        public Task<FindingDecisionResult> AcceptFindingAsync(FindingKey finding, CancellationToken ct) =>
-            throw new NotSupportedException();
-
-        public Task<FindingDecisionResult> RejectFindingAsync(FindingKey finding, CancellationToken ct) =>
-            throw new NotSupportedException();
-
-        public Task<SplitProposal?> OpenSplitAsync(TaskKey task, CancellationToken ct) =>
-            throw new NotSupportedException();
-
-        public Task<TransitionResult> ApplyCommandAsync(
-            OwnerCommand command, string appendix, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct)
-        {
-            Commands.Add(new AppliedCommand(command, appendix, actions));
-            return Task.FromResult<TransitionResult>(
-                new TransitionResult.Applied(From: TaskState.NeedsHuman, To: TaskState.Queued));
-        }
-    }
-
-    private sealed class RecordingOutbox : IOutboxStore
-    {
-        public List<PurposedOutboxAction> IssueActions { get; } = [];
-
-        public List<TaskWrite> TaskWrites { get; } = [];
-
-        public Task<int> EnqueueForIssueAsync(IssueKey issue, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct)
-        {
-            IssueActions.AddRange(actions);
-            return Task.FromResult(actions.Count);
-        }
-
-        public Task<OutboxWriteResult> EnqueueForTaskAsync(
-            TaskKey task, int attempt, TaskState expected, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct)
-        {
-            TaskWrites.Add(new TaskWrite(task, attempt, expected, actions));
-            return Task.FromResult<OutboxWriteResult>(new OutboxWriteResult.Written(actions.Count));
-        }
-
-        public Task<IOutboxClaim?> ClaimNextAsync(CancellationToken ct) => throw new NotSupportedException();
-
-        public Task<IReadOnlyDictionary<string, OutboxResult>> ResultsOfAsync(
-            IReadOnlyList<string> keys, CancellationToken ct) =>
-            throw new NotSupportedException();
-
-        public Task<IReadOnlyList<WorkspaceLocation>> WorkspacesInUseAsync(CancellationToken ct) =>
-            throw new NotSupportedException();
-    }
-
-    private sealed class RecordingQueue : ITaskQueue
-    {
-        public List<NewTask> Enqueued { get; } = [];
-
-        public Task<EnqueueResult> EnqueueAsync(NewTask task, CancellationToken ct)
-        {
-            Enqueued.Add(task);
-            return Task.FromResult(new EnqueueResult(Key: new TaskKey(Enqueued.Count), Created: true, State: TaskState.Queued));
-        }
-
-        public Task<Claim?> ClaimAsync(string holder, TimeSpan duration, CancellationToken ct) =>
-            throw new NotSupportedException();
-
-        public Task RenewAsync(Lease lease, TimeSpan duration, CancellationToken ct) => throw new NotSupportedException();
-
-        public Task TransitionAsync(
-            Lease lease, TaskState from, TaskState to, string? reason, IReadOnlyList<NewOutboxAction> actions,
-            CancellationToken ct) =>
-            throw new NotSupportedException();
-
-        public Task<TaskState> RequeueAsync(
-            Lease lease, TaskState from, string reason, TimeSpan delay, bool spendsAttempt, CancellationToken ct) =>
-            throw new NotSupportedException();
-
-        public Task<IReadOnlyList<ReapedTask>> ReapAsync(CancellationToken ct) => throw new NotSupportedException();
-
-        public Task<TransitionResult> RetryAsync(TaskId task, CancellationToken ct) => throw new NotSupportedException();
-
-        public Task DeliverAsync(
-            Lease lease, MergeProposal? proposal, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
-            throw new NotSupportedException();
-
-        public Task ProposeSplitAsync(
-            Lease lease, SplitDecision split, string reason, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
-            throw new NotSupportedException();
-    }
-
-    private sealed class SampleHarness : IHarness
-    {
-        public HarnessLocation Location => throw new NotSupportedException();
-
-        public ProjectName? ProjectOf(RepositoryId repository) => ProjectName.Parse("sample");
-
-        public HarnessVersion ReadVersion() => throw new NotSupportedException();
-
-        public PromptTemplate ReadPromptTemplate(PromptKind kind) => new(SampleRun.TaskTemplate);
-
-        public ProjectInstructions ReadProjectInstructions(RepositoryId repository) => new("Sample.\n");
-
-        public string ReadSkill(RepositoryId repository, RunKind kind) => SampleRun.ReviewSkill;
-
-        public string? FindSkill(RepositoryId repository, RunKind kind) => null;
-
-        public VerificationRules ReadVerification(RepositoryId repository) => SampleRun.Verification();
-
-        public IReadOnlyList<SidecarDefinition> ReadSidecars(RepositoryId repository) => [];
-
-        public ProjectPolicy ReadPolicy(RepositoryId repository) => new([], [], "change", [], SelfStartGate.Default);
-    }
-
-    private sealed class UnreadableHarness(ProjectName? project, string problem) : IHarness
-    {
-        public HarnessLocation Location => throw new NotSupportedException();
-
-        public ProjectName? ProjectOf(RepositoryId repository) => project;
-
-        public HarnessVersion ReadVersion() => throw new NotSupportedException();
-
-        public PromptTemplate ReadPromptTemplate(PromptKind kind) => throw new InvalidInputException(problem);
-
-        public ProjectInstructions ReadProjectInstructions(RepositoryId repository) => throw new InvalidInputException(problem);
-
-        public string ReadSkill(RepositoryId repository, RunKind kind) => throw new InvalidInputException(problem);
-
-        public string? FindSkill(RepositoryId repository, RunKind kind) => throw new InvalidInputException(problem);
-
-        public VerificationRules ReadVerification(RepositoryId repository) => throw new InvalidInputException(problem);
-
-        public IReadOnlyList<SidecarDefinition> ReadSidecars(RepositoryId repository) => throw new InvalidInputException(problem);
-
-        public ProjectPolicy ReadPolicy(RepositoryId repository) => throw new InvalidInputException(problem);
-    }
-
-    private sealed class NoEvidence : IRunEvidenceStore
-    {
-        public Task<AttemptEvidence> ReadAttemptAsync(TaskKey task, int attempt, CancellationToken ct) =>
-            Task.FromResult(new AttemptEvidence([], null, null, null));
-
-        public Task SaveVerificationAsync(RunId run, VerificationReport report, CancellationToken ct) =>
-            throw new NotSupportedException();
-
-        public Task SaveVerdictAsync(RunId run, CommitId commit, ReviewVerdict verdict, CancellationToken ct) =>
-            throw new NotSupportedException();
-
-        public Task SaveQuestionAsync(RunId run, string question, CancellationToken ct) => throw new NotSupportedException();
-
-        public Task SaveSplitAsync(RunId run, SplitAnswer answer, CancellationToken ct) => throw new NotSupportedException();
-
-        public Task SaveTriageAsync(RunId run, TriageAnswer answer, CancellationToken ct) => throw new NotSupportedException();
-    }
 }

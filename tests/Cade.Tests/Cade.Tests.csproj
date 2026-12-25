@@ -19,6 +19,7 @@
     <Using Include="Cade.Tests.Support.RunScenarios" />
     <Using Include="Cade.Tests.Support.Runs" />
     <Using Include="Cade.Tests.Support.Sandbox" />
+    <Using Include="Cade.Tests.Support.Secrets" />
     <Using Include="Cade.Tests.Support.Verification" />
     <Using Include="Cade.Tests.Support.Workspaces" />
   </ItemGroup>

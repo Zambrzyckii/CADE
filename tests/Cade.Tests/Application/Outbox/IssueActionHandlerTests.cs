@@ -9,7 +9,6 @@ using Cade.Application.Outbox.Comments;
 using Cade.Application.Outbox.Dispatch;
 using Cade.Application.Outbox.Issues;
 using Cade.Application.Outbox.Labels;
-using Cade.Application.Ports.Tasks;
 using Cade.Domain.Errors;
 using Cade.Domain.Findings;
 using Cade.Domain.Issues;
@@ -19,7 +18,6 @@ using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 using Cade.Domain.Tasks.Lifecycle;
-using Cade.Domain.Workspaces;
 
 namespace Cade.Tests.Application.Outbox;
 
@@ -271,26 +269,5 @@ public sealed class IssueActionHandlerTests
             ReplacesTask: payload.ReplacesTask,
             Finding: payload.Finding));
         Assert.Equal(CreateIssuePayload.FiledFindingIsProposed, refused.Message);
-    }
-
-    private sealed class DoneResults(IReadOnlyDictionary<string, OutboxResult> results) : IOutboxStore
-    {
-        public Task<IReadOnlyDictionary<string, OutboxResult>> ResultsOfAsync(
-            IReadOnlyList<string> keys, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyDictionary<string, OutboxResult>>(
-                results.Where(entry => keys.Contains(entry.Key)).ToDictionary());
-
-        public Task<IOutboxClaim?> ClaimNextAsync(CancellationToken ct) => throw new NotSupportedException();
-
-        public Task<IReadOnlyList<WorkspaceLocation>> WorkspacesInUseAsync(CancellationToken ct) =>
-            throw new NotSupportedException();
-
-        public Task<int> EnqueueForIssueAsync(
-            IssueKey issue, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct) =>
-            throw new NotSupportedException();
-
-        public Task<OutboxWriteResult> EnqueueForTaskAsync(
-            TaskKey task, int attempt, TaskState expected, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct) =>
-            throw new NotSupportedException();
     }
 }

@@ -722,8 +722,6 @@ public sealed class IssuePollerTests : IAsyncLifetime
                 || action.Key.Contains("/ignored-", StringComparison.Ordinal))];
     }
 
-    private sealed record StoredActionView(string Key, OutboxActionType Type, object Payload);
-
     [Fact]
     public async Task Owner_answer_requeues_with_the_question_and_answer()
     {

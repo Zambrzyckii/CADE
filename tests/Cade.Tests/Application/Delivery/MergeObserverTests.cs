@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Cade.Adapters.GitHub;
 using Cade.Adapters.Postgres.Delivery;
@@ -12,14 +11,8 @@ using Cade.Application.Intake.Labels;
 using Cade.Application.Outbox;
 using Cade.Application.Outbox.Issues;
 using Cade.Application.Outbox.Labels;
-using Cade.Application.Policy;
-using Cade.Application.Ports;
 using Cade.Application.Ports.Repositories;
-using Cade.Application.Prompts;
 using Cade.Application.Queue;
-using Cade.Application.Sandbox.Mounts;
-using Cade.Application.Verification;
-using Cade.Domain.Harness;
 using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
 using Cade.Domain.Repositories.PullRequests;
@@ -60,7 +53,7 @@ public sealed class MergeObserverTests : IAsyncLifetime
             _deliveries,
             new PostgresOutboxStore(_database.DataSource),
             _host,
-            new SecretStore(new SecretSet([new Secret(GitHubSecretKeys.Token, Token)])),
+            new FixedSecretStore(new SecretSet([new Secret(GitHubSecretKeys.Token, Token)])),
             new EpicLifecycle(_deliveries, new PostgresOutboxStore(_database.DataSource), _logger),
             ReviewRoundsOn(_host),
             _logger);
@@ -80,7 +73,7 @@ public sealed class MergeObserverTests : IAsyncLifetime
         _deliveries,
         host,
         new PolicyHarness(ListedReviewer),
-        new SecretStore(new SecretSet([new Secret(GitHubSecretKeys.Token, Token)])),
+        new FixedSecretStore(new SecretSet([new Secret(GitHubSecretKeys.Token, Token)])),
         Options.Create(new DeliveryOptions()),
         TimeProvider.System,
         _logger);
@@ -183,7 +176,7 @@ public sealed class MergeObserverTests : IAsyncLifetime
             _deliveries,
             new PostgresOutboxStore(_database.DataSource),
             host,
-            new SecretStore(new SecretSet([new Secret(GitHubSecretKeys.Token, Token)])),
+            new FixedSecretStore(new SecretSet([new Secret(GitHubSecretKeys.Token, Token)])),
             new EpicLifecycle(_deliveries, new PostgresOutboxStore(_database.DataSource), _logger),
             ReviewRoundsOn(host),
             _logger);
@@ -393,40 +386,5 @@ public sealed class MergeObserverTests : IAsyncLifetime
                 """));
         Assert.Equal("delivered", await Scalar("select status from tasks where slug = 'task-a'"));
         Assert.Empty(await ActionsAsync());
-    }
-
-    private sealed class PolicyHarness(params long[] reviewers) : IHarness
-    {
-        public HarnessLocation Location => throw new NotSupportedException();
-
-        public ProjectName? ProjectOf(RepositoryId repository) => throw new NotSupportedException();
-
-        public HarnessVersion ReadVersion() => throw new NotSupportedException();
-
-        public PromptTemplate ReadPromptTemplate(PromptKind kind) => throw new NotSupportedException();
-
-        public ProjectInstructions ReadProjectInstructions(RepositoryId repository) => throw new NotSupportedException();
-
-        public string ReadSkill(RepositoryId repository, RunKind kind) => throw new NotSupportedException();
-
-        public string? FindSkill(RepositoryId repository, RunKind kind) => throw new NotSupportedException();
-
-        public VerificationRules ReadVerification(RepositoryId repository) => throw new NotSupportedException();
-
-        public IReadOnlyList<SidecarDefinition> ReadSidecars(RepositoryId repository) => throw new NotSupportedException();
-
-        public ProjectPolicy ReadPolicy(RepositoryId repository) => new([], [], "code", reviewers, SelfStartGate.Default);
-    }
-
-    private sealed class SecretStore(SecretSet secrets) : ISecretStore
-    {
-        public SecretSet Read() => secrets;
-
-        public bool TryRead([NotNullWhen(true)] out SecretSet? loaded, [NotNullWhen(false)] out string? failure)
-        {
-            loaded = secrets;
-            failure = null;
-            return true;
-        }
     }
 }

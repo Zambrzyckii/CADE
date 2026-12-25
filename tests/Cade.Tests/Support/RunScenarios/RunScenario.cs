@@ -11,13 +11,10 @@ using Cade.Application;
 using Cade.Application.Ports;
 using Cade.Application.Ports.Repositories;
 using Cade.Application.Ports.Runs;
-using Cade.Application.Queue.Recovery;
 using Cade.Application.Runs;
 using Cade.Application.Runs.Kinds.Fix;
 using Cade.Application.Runs.Kinds.Implement;
 using Cade.Application.Runs.Kinds.Review;
-using Cade.Application.Workspaces;
-using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
 using Cade.Domain.Runs.Record;
@@ -118,9 +115,9 @@ internal sealed class RunScenario : IAsyncDisposable
 
     public TempRepo Remote { get; }
 
-    public RunRecord? SavedRecord { get; private set; }
+    public RunRecord? SavedRecord { get; internal set; }
 
-    public string? SavedRecordLocation { get; private set; }
+    public string? SavedRecordLocation { get; internal set; }
 
     public bool GitDirectoriesAreEmpty =>
         !Directory.Exists(_layout.GitDirs) || Directory.GetFileSystemEntries(_layout.GitDirs).Length == 0;
@@ -454,69 +451,5 @@ internal sealed class RunScenario : IAsyncDisposable
     {
         using var remote = new Repository(Remote.Path);
         return remote.Branches[AgentBranchName] is not null;
-    }
-
-    private sealed class MissingCommitAuthor(string message) : ICommitAuthorSource
-    {
-        public CommitAuthor Read() => throw new InvalidInputException(message);
-    }
-
-    private sealed class FailingWorkspaceStore(
-        IWorkspaceStore inner, string? createFailure, string? archiveFailure, string? deleteFailure, string? releaseFailure,
-        Action? afterCreate)
-        : IWorkspaceStore
-    {
-        public async Task<Workspace> CreateAsync(WorkspaceRequest request, CancellationToken ct)
-        {
-            if (createFailure is not null)
-            {
-                throw new InvalidOperationException(createFailure);
-            }
-
-            var workspace = await inner.CreateAsync(request, ct);
-            afterCreate?.Invoke();
-            return workspace;
-        }
-
-        public Task<Workspace> CheckOutAsync(Workspace source, CommitId commit, RunId run, CancellationToken ct) =>
-            inner.CheckOutAsync(source, commit, run, ct);
-
-        public ArchiveResult Archive(Workspace workspace) =>
-            archiveFailure is null
-                ? inner.Archive(workspace)
-                : new ArchiveResult.NotArchived(workspace.Location, archiveFailure);
-
-        public void DeleteWorkspace(Workspace workspace)
-        {
-            if (deleteFailure is not null)
-            {
-                throw new IOException(deleteFailure);
-            }
-
-            inner.DeleteWorkspace(workspace);
-        }
-
-        public void DeleteGitDirectory(Workspace workspace)
-        {
-            if (releaseFailure is not null)
-            {
-                throw new IOException(releaseFailure);
-            }
-
-            inner.DeleteGitDirectory(workspace);
-        }
-
-        public SweepReport Sweep(IReadOnlyCollection<WorkspaceLocation> keep) => inner.Sweep(keep);
-    }
-
-    private sealed class RecordingRunRecordStore(IRunRecordStore inner, RunScenario scenario) : IRunRecordStore
-    {
-        public async Task<string> SaveAsync(RunRecord record, CancellationToken ct)
-        {
-            var location = await inner.SaveAsync(record, ct);
-            scenario.SavedRecord = record;
-            scenario.SavedRecordLocation = location;
-            return location;
-        }
     }
 }

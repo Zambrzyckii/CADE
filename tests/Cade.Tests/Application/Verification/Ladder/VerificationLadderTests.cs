@@ -10,17 +10,6 @@ namespace Cade.Tests.Application.Verification.Ladder;
 
 public sealed class VerificationLadderTests
 {
-    private sealed class StubRung(string name, RungStatus status, List<string>? calls = null) : ILadderRung
-    {
-        public string Name => name;
-
-        public RungResult Evaluate(LadderEvidence evidence)
-        {
-            calls?.Add(name);
-            return new RungResult(name, status, status.ToString(), status == RungStatus.Failed ? "details" : null, []);
-        }
-    }
-
     private static readonly RunId Verifier =
         RunId.For(SampleRun.Task().Id, new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero), RunRole.Verifier, 1);
 

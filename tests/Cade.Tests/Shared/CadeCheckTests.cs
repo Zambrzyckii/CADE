@@ -315,6 +315,4 @@ public sealed class CadeCheckTests : IAsyncLifetime
             TestContext.Current.CancellationToken);
         return new CheckRun(exit, stdOut, stdErr);
     }
-
-    private sealed record CheckRun(SandboxExit Exit, List<string> StdOut, List<string> StdErr);
 }

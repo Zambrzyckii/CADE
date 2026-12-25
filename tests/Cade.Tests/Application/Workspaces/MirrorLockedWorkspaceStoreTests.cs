@@ -1,5 +1,4 @@
 using Cade.Application.Delivery;
-using Cade.Application.Ports.Repositories;
 using Cade.Application.Queue.Recovery;
 using Cade.Application.Workspaces;
 using Cade.Domain.Repositories;
@@ -13,9 +12,9 @@ public sealed class MirrorLockedWorkspaceStoreTests
 {
     private static readonly RepositoryId Repository = RepositoryId.Parse("test/sample");
 
-    private static readonly SweepReport Swept = new(1, 2, []);
+    internal static readonly SweepReport Swept = new(1, 2, []);
 
-    private static readonly Workspace Sample = new(
+    internal static readonly Workspace Sample = new(
         WorkspaceLocation.Parse("/data/workspaces/sample"),
         AgentBranch.Parse("agent/sample-task"),
         CommitId.Parse("0123456789abcdef0123456789abcdef01234567"));
@@ -80,54 +79,5 @@ public sealed class MirrorLockedWorkspaceStoreTests
 
         Assert.Equal(Sample, checkout);
         Assert.Equal(["checkout"], events);
-    }
-
-    private sealed class RecordingStore(List<string> events, Exception? failure = null) : IWorkspaceStore
-    {
-        public Task<Workspace> CreateAsync(WorkspaceRequest request, CancellationToken ct)
-        {
-            events.Add("create");
-            return failure is null ? Task.FromResult(Sample) : Task.FromException<Workspace>(failure);
-        }
-
-        public Task<Workspace> CheckOutAsync(Workspace source, CommitId commit, RunId run, CancellationToken ct)
-        {
-            events.Add("checkout");
-            return Task.FromResult(Sample);
-        }
-
-        public ArchiveResult Archive(Workspace workspace)
-        {
-            events.Add("retain");
-            return new ArchiveResult.Archived(workspace.Location, "/kept/sample.tar");
-        }
-
-        public void DeleteWorkspace(Workspace workspace) => events.Add("discard");
-
-        public void DeleteGitDirectory(Workspace workspace) => events.Add("release git directory");
-
-        public SweepReport Sweep(IReadOnlyCollection<WorkspaceLocation> keep)
-        {
-            events.Add("sweep");
-            return Swept;
-        }
-    }
-
-    private sealed class RecordingLock(List<string> events) : IRepositoryLock
-    {
-        public Task<IAsyncDisposable> AcquireAsync(RepositoryId repository, CancellationToken ct)
-        {
-            events.Add($"acquire {repository}");
-            return Task.FromResult<IAsyncDisposable>(new Handle(events));
-        }
-
-        private sealed class Handle(List<string> events) : IAsyncDisposable
-        {
-            public ValueTask DisposeAsync()
-            {
-                events.Add("release");
-                return ValueTask.CompletedTask;
-            }
-        }
     }
 }
