@@ -47,7 +47,7 @@ internal static class OutboxClaimSql
             var failure = new OutboxFailure(
                 Id: row.Id, IdempotencyKey: row.IdempotencyKey, Task: task, Attempt: row.Attempt, Type: type,
                 Error: $"could not read the payload: {error.Message}");
-            await PostgresOutboxClaim.FailForGoodAsync(connection, transaction, failure, ct);
+            await OutboxFailureSql.FailForGoodAsync(connection, transaction, failure, ct);
             return null;
         }
 
