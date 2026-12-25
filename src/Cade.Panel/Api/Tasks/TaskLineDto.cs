@@ -27,7 +27,7 @@ internal sealed record TaskLineDto(
         MergeState: task.MergeState is { } merge ? PullRequestStateNames.Name(merge) : null,
         Reason: task.StateReason,
         Step: StepOf(task),
-        WaitsFor: WaitsForOf(task),
+        WaitsFor: WaitingCards.WaitsForOf(task),
         Attempt: task.Attempt,
         PullRequest: task.PullRequest?.Value,
         PullRequestUrl: GitHubLinks.PullRequestOf(task.Repository, task.PullRequest),
@@ -68,15 +68,5 @@ internal sealed record TaskLineDto(
         { NewestRunKind: RunKind.Review, NewestRunApproval: ReviewApproval.Approve } => DeliveryStep,
         { NewestRunKind: RunKind.Review } => ReviewStep,
         _ => AgentStep,
-    };
-
-    /// <summary>The cases must stay the same as the rules by which the port lists what waits for the owner.</summary>
-    private static string? WaitsForOf(TaskRow task) => task.State switch
-    {
-        TaskState.AwaitingAnswer => CardDto.QuestionKind,
-        TaskState.NeedsHuman => CardDto.FailureKind,
-        TaskState.Delivered when task.MergeState == PullRequestState.Open => CardDto.MergeKind,
-        TaskState.AwaitingDecision => task.HasOpenSplit ? CardDto.SplitKind : CardDto.HeldChangeKind,
-        _ => null,
     };
 }
