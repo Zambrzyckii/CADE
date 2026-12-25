@@ -13,7 +13,7 @@ internal sealed record NightLineDto(
         Night: night.Night,
         Outcome: night.Outcome is { } outcome ? JobOutcomeNames.Name(outcome) : null,
         RunsStarted: night.RunsStarted,
-        // The row of an open job holds the reserved budget and not what was spent.
+        // A run gets its row only when it ends, so the sum of an open night leaves out the run that works.
         CostUsd: night.Outcome is null ? null : night.CostUsd,
         Findings: night.Findings.Count,
         Interrupted: night.Outcome is null && night.IsWindowOver,

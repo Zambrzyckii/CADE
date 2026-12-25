@@ -388,6 +388,8 @@ evidence of a failed task is read after that transaction has ended.
 `ListWaitingAsync` sends one more for each task in `needs_human`, through `IRunEvidenceStore.ReadAttemptAsync`.
 
 - `ActiveTaskRow.HasLiveLease` is true while `lease_expires_at` is after the `now()` of the database.
+- `NightRow.CostUsd` adds up the costs of the rows in `runs` that belong to the job, and a row without a cost counts as
+  zero. `jobs.cost_usd` is not read, because it also holds the budget of every run that reported no cost.
 - `TaskRow` counts the runs of its task and adds up the costs that are known. It also tells the kind of the newest run,
   whether the checks of that run failed, the decision of its verdict and whether the task has an open split.
 - `RunRow` takes the report of the checks, the verdict, the question and whether there is a split from `runs.result`, see
@@ -508,8 +510,8 @@ task left the line.
   `triage` for a finding and `cade` for a failure and a held change. A question card without a stored question has
   `cade` too.
 - `path` of a card is the file that a finding names, and `null` for every other card.
-- A night has no cost while it has no outcome, because the row then holds the reserved budget. It is interrupted when it
-  has no outcome and its `IsWindowOver` is true.
+- A night has no cost while it has no outcome. A run gets its row only when it ends, so the sum of an open night would
+  leave out the run that works. A night is interrupted when it has no outcome and its `IsWindowOver` is true.
 - `hasGaps` of a run is true when a number is missing from its events. It is also true when the run has a row and the
   log holds events of it without `run-finished`, which is what a broker leaves that was away until the run had ended.
   The worker publishes that event after it saved the row, so both can hold for a moment at the end of a run.

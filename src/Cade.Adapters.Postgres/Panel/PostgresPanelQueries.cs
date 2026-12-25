@@ -117,7 +117,7 @@ internal sealed class PostgresPanelQueries(NpgsqlDataSource db, IRunEvidenceStor
         await using var snapshot = await BeginSnapshotAsync(connection, ct);
         var jobs = (await connection.QueryAsync<JobSelectRow>(
             """
-            select id, repo, night, window_start, window_end, outcome, progress, reason, runs_started, cost_usd, finished_at,
+            select id, repo, night, window_start, window_end, outcome, progress, reason, runs_started, finished_at,
                 window_end + @runLimit < now() as is_window_over
             from jobs
             where night in (select distinct night from jobs order by night desc limit @nights)
@@ -353,6 +353,7 @@ internal sealed class PostgresPanelQueries(NpgsqlDataSource db, IRunEvidenceStor
         JobSelectRow row, IEnumerable<RunSelectRow> runs, IEnumerable<NightFindingSelectRow> findings)
     {
         var job = new JobKey(row.Id);
+        RunRow[] rows = [.. runs.Select(ToRun)];
         return new NightRow(
             Job: job,
             Repository: JobRepository(job, row.Repo),
@@ -367,10 +368,10 @@ internal sealed class PostgresPanelQueries(NpgsqlDataSource db, IRunEvidenceStor
                 JobProgressNames.TryParse, table: JobsTable, key: job.ToString(), column: "progress", value: row.Progress),
             Reason: row.Reason,
             RunsStarted: row.RunsStarted,
-            CostUsd: row.CostUsd,
+            CostUsd: rows.Sum(run => run.CostUsd ?? 0),
             FinishedAt: row.FinishedAt is { } finished ? TaskSql.ToUtc(finished) : null,
             IsWindowOver: row.IsWindowOver,
-            Runs: [.. runs.Select(ToRun)],
+            Runs: rows,
             Findings: [.. findings.Select(ToNightFinding)]);
     }
 
@@ -709,8 +710,6 @@ internal sealed class PostgresPanelQueries(NpgsqlDataSource db, IRunEvidenceStor
         public string? Reason { get; set; }
 
         public int RunsStarted { get; set; }
-
-        public decimal CostUsd { get; set; }
 
         public DateTime? FinishedAt { get; set; }
 

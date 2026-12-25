@@ -32,7 +32,7 @@ export interface NightLine {
   night: string;
   outcome: string | null;
   runsStarted: number;
-  costUsd: number | null; // null while the night has no outcome, because the row then holds the reserved budget
+  costUsd: number | null; // the sum of its runs, null while the night has no outcome, because a run that works has no row
   findings: number; // the findings that the runs of this night wrote
   interrupted: boolean;
   run: LiveRun | null;
