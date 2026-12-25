@@ -121,22 +121,22 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
 
 ## Comments
 
-- C# and TypeScript code has no `//` and no `/* */` comment. A comment is deleted unless it states a fact that the
-  reader needs and cannot see in the code. Such a fact is a doc comment on the declaration it belongs to, `///` in C#
-  and `/** */` in TypeScript.
-- A fact is worth a doc comment when it is one of three kinds. A contract the caller relies on and the signature
-  cannot show, which is what comes back in the edge case, what is thrown and when, what happens in one transaction,
-  what is safe to repeat and what must hold before the call. The meaning of a value that its type does not carry,
-  which is a unit, an inclusive or exclusive end, or what `null` stands for. The reason for a choice that looks wrong
-  or arbitrary without it, which is an order, a call whose result is not used, or a number.
+- C# and TypeScript code has no `//` and no `/* */` comment. By default a comment is deleted. What stays is a doc
+  comment on the declaration it belongs to, `///` in C# and `/** */` in TypeScript.
+- A doc comment stays only where a caller or an editor of the member would make a mistake without it. That is a
+  condition that must hold before the call, a result or an exception that a caller would not expect, what `null`, a
+  unit or an inclusive end means, and an order, a number or an unused result that looks like an error. A sentence that
+  says what the member does or returns in the normal case goes, even when it is true.
 - A doc comment never holds a sentence that restates a name or a signature, a narration of the lines below, the
-  mechanics of another layer (a port names no column and no statement of its adapter), who calls the member, or what
-  a page under `docs/` explains about the design.
-- A doc comment is one `<summary>` and nothing else. It sits on one line when it fits in 130 characters, and a longer
-  one has one sentence per line. Another member is named with `<see cref="..."/>`, which the build checks. A fact
-  about one parameter of a positional record is a sentence of the summary of the record.
+  mechanics of another layer (a port names no column and no statement of its adapter), who calls the member, a rule
+  that a test pins by its name, or what a page under `docs/` states.
+- A doc comment is one `<summary>` and nothing else, with at most three lines of text. It sits on one line when it
+  fits in 130 characters, and a longer one has one sentence per line. Another member is named with
+  `<see cref="..."/>`, which the build checks. A fact about one parameter of a positional record is a sentence of the
+  summary of the record.
 - A fact about one statement inside a body stands in the doc comment of that member and names the statement.
-- A port contract is the doc comment of its member, one rule per sentence.
+- The full contract of a port stands on the page under `docs/architecture/` of its feature, one rule per sentence.
+  The member of the port keeps only what the second point lets stay.
 - A magic number that carries a fact is a named constant with the fact in its name (`ContinuationByteMask`,
   `VerdictKeyCount`).
 - A comment that marks a mutable member, a flag or a test hook as a necessary evil is a signal to redesign, not to keep.
