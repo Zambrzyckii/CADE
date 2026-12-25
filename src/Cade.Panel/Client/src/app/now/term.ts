@@ -9,8 +9,8 @@ const lines = 3;
   selector: 'cade-term',
   template: `
     @let newest = fresh();
-    @for (call of calls(); track call.id) {
-      <div class="ln" [class.new]="call.id === newest">
+    @for (call of calls(); track call.seq) {
+      <div class="ln" [class.new]="call.seq === newest">
         <b>{{ call.verb }}</b><code>{{ call.detail }}</code>
         @if (call.state === 'running') {
           <span class="res soft"><span class="dotdot" aria-hidden="true"><i></i><i></i><i></i></span></span>
@@ -46,16 +46,16 @@ export class Term {
 
   protected readonly calls = computed(() => (this.quiet() ? [] : callsOf(this.feed().events).slice(-lines)));
 
-  // The id of the line that came last after the first paint, which slides in.
-  protected readonly fresh = linkedSignal<Call[], string | null>({
+  // The number of the line that came last after the first paint, which slides in.
+  protected readonly fresh = linkedSignal<Call[], number | null>({
     source: this.calls,
     computation: (calls, previous) => {
-      const last = calls.at(-1)?.id;
+      const last = calls.at(-1)?.seq;
       if (!previous || last === undefined) {
         return null;
       }
 
-      return previous.source.some(call => call.id === last) ? previous.value : last;
+      return previous.source.some(call => call.seq === last) ? previous.value : last;
     },
   });
 }
