@@ -7,7 +7,7 @@ import { Avatar } from '../shared/avatar';
 import { fromHere } from '../shared/back-link';
 import { Notice } from '../shared/notice';
 import { Since } from '../shared/since';
-import { nightWord, whereWords } from '../shared/words';
+import { countWord, moneyWord, nightWord, whereWords } from '../shared/words';
 import { workingAgents } from '../shared/working-agents';
 import { AgentCard } from './agent-card';
 import { Rail } from './rail';
@@ -89,6 +89,6 @@ function subOf(now: NowResponse): string {
 
 // The cost is not known while the night has no outcome.
 function resultOf(night: NightLine): string {
-  const findings = night.findings === 1 ? '1 finding' : `${night.findings} findings`;
-  return night.costUsd === null ? findings : `${findings}, $${night.costUsd.toFixed(2)}`;
+  const findings = countWord(night.findings, 'finding');
+  return night.costUsd === null ? findings : `${findings}, ${moneyWord(night.costUsd)}`;
 }
