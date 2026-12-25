@@ -75,8 +75,9 @@ registered service in a decorator, and `AddMirrorLock` uses it to wrap `IWorkspa
 order of those calls is meaningful, and `AddGitWorkspaces` and `AddPostgres` each throw `InvalidOperationException` when
 `AddFileStorage` has not run before them. The folder `CommandLine` holds the argument grammar, the exit codes and the
 command output. The folder `Commands` holds `TaskFile` and the three commands `worker`, `enqueue` and `retry`. The
-folder `Hosting` holds the host lifecycle, the hosted services of the worker loops and `WorkerFailure`, see
-[Worker](worker.md). The Worker holds no adapter logic and reaches the adapters only through their extension methods.
+folder `Hosting` holds the host lifecycle, and its sub-folder `Loops` holds the hosted services of the worker loops,
+`StartupSignal` and `WorkerFailure`, see [Worker](worker.md). The Worker holds no adapter logic and reaches the
+adapters only through their extension methods.
 
 `Cade.Panel` is a second composition root, the one of the [panel](panel.md). `PanelHost.Build` creates its host and
 `AddPanel` calls the module extensions of the core and of the Local, Postgres and Kafka adapters. The folder `Hosting`

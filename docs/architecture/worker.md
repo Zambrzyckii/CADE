@@ -12,7 +12,7 @@ judges what it found, see [Night loop](#night-loop). Before the first claim, a
 startup sweep clears what a dead worker left on the host. The loops are in `src/Cade.Application/Queue/` and its
 sub-folder `Recovery/`, `src/Cade.Application/Outbox/Dispatch/`, `src/Cade.Application/Intake/`, `src/Cade.Application/Night/` and
 `src/Cade.Application/Delivery/`, and the hosted services that call them are in
-`src/Cade.Worker/Hosting/`. `cade worker` runs them, see [Overview](overview.md#the-commands). The queue is
+`src/Cade.Worker/Hosting/Loops/`. `cade worker` runs them, see [Overview](overview.md#the-commands). The queue is
 described in [Task queue](task-queue.md), the pipeline in [Task pipeline](task-pipeline.md) and the outbox in
 [Outbox](outbox.md).
 

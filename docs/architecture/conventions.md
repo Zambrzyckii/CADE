@@ -20,8 +20,8 @@ type exists today.
   An adapter project keeps its log methods in one root `Log.cs`. No class logs through its own `[LoggerMessage]` methods.
 - `Cade.Adapters.Local` is the reference layout for an adapter.
 - `Cade.Worker` has three folders. `CommandLine/` holds the argument grammar, exit codes and output. `Commands/` holds
-  the three commands and `TaskFile`. `Hosting/` holds the host lifecycle, hosted services, `WorkerFailure` and the
-  configuration hygiene.
+  the three commands and `TaskFile`. `Hosting/` holds the host lifecycle and the configuration hygiene, and its
+  sub-folder `Loops/` holds the hosted services, `StartupSignal` and `WorkerFailure`.
 - `Cade.Panel` has three folders of C# code. `Hosting/` holds the host, its options and its hosted services. `Security/`
   holds the checks of a request, the headers of an answer, the index page, the answer to a request that fails and the text
   that a log gets for an exception. `Api/` holds the route table of the read API and one folder for each page, which

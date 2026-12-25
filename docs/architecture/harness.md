@@ -146,7 +146,7 @@ when several apply.
 | `specification` | no, only code can fire it |
 | `harness` | yes |
 
-`ProjectFiles.ParsePolicy` checks the text and maps it to `ProjectPolicy`, `NeverAloneRule`, `RoutineCategory` and
+`PolicyFileParser.Parse` checks the text and maps it to `ProjectPolicy`, `NeverAloneRule`, `RoutineCategory` and
 `SelfStartGate`. The patterns are `PathGlob` patterns. These are the rules, each reported as
 `Harness file '<path>' is invalid, <rule>.`
 
@@ -361,7 +361,7 @@ for a merge commit. The workspace is a full clone of the base branch, so its his
 
 It reads `/harness/projects/${CADE_PROJECT}/verifiers.json`. The checks are the `verifiers` entries and then the
 `architecture` entries, none when the key is absent. Each check runs `bash -c <run>` in `/workspace`. Before any check
-runs, the script validates the list by the worker's rules from `ProjectFiles.Checks`, see
+runs, the script validates the list by the worker's rules from `VerificationFileParser.Checks`, see
 [Verification ladder](verification-ladder.md#project-files), and refuses an empty `verifiers` list, whatever
 `architecture` holds.
 
