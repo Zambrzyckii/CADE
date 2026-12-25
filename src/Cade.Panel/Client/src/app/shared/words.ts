@@ -172,6 +172,11 @@ export function timeWord(at: string): string {
   return new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 }
 
+// The time of day with its seconds, as "14:02:31".
+export function momentWord(at: string): string {
+  return new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
 // The days of the calendar of the browser from the day of a time to today, 0 for today.
 export function daysAgo(at: string): number {
   return Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / dayMs);

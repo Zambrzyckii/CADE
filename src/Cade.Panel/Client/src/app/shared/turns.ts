@@ -1,8 +1,9 @@
 import type { RunEventMessage } from '../api/answers';
 import { otherToolVerb, toolVerb } from './words';
 
-export interface Call { id: string; verb: string; detail: string; state: 'running' | 'ok' | 'failed' }
-export interface Turn { at: string; say: string | null; calls: Call[]; lostBefore: boolean }
+// seq is the number of the message that brought the call, or that opened the turn. It names them within a run.
+export interface Call { seq: number; id: string; verb: string; detail: string; state: 'running' | 'ok' | 'failed' }
+export interface Turn { seq: number; at: string; say: string | null; calls: Call[]; lostBefore: boolean }
 
 export function turnsOf(events: RunEventMessage[]): Turn[] {
   const turns: Turn[] = [];
@@ -13,12 +14,12 @@ export function turnsOf(events: RunEventMessage[]): Turn[] {
     previous = event.seq;
     switch (event.type) {
       case 'agent-said':
-        turns.push({ at: event.at, say: event.text ?? '', calls: [], lostBefore });
+        turns.push({ seq: event.seq, at: event.at, say: event.text ?? '', calls: [], lostBefore });
         break;
       case 'tool-called': {
         let turn = turns.at(-1);
         if (!turn) {
-          turn = { at: event.at, say: null, calls: [], lostBefore };
+          turn = { seq: event.seq, at: event.at, say: null, calls: [], lostBefore };
           turns.push(turn);
         }
 
@@ -50,6 +51,7 @@ function callOf(event: RunEventMessage): Call {
   const detail = event.detail ?? '';
   const verb = toolVerb(tool);
   return {
+    seq: event.seq,
     id: event.call ?? '',
     verb,
     // A tool without a verb of its own would not be told apart, so its name stands before the detail.

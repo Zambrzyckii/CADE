@@ -219,6 +219,7 @@ code, .code { font: 15px/1.5 var(--mono); overflow-wrap: anywhere; }
 .thead { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 18px 24px; }
 .thead .names { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
 .thead .names .label { flex-basis: 100%; }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .track6 { --c: var(--writer); display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-top: 38px; }
 .track6 div { display: grid; gap: 10px; font-size: 14px; line-height: 20px; color: var(--dust); }
 .track6 i { height: 4px; border-radius: 2px; background: var(--rule); }
@@ -255,7 +256,10 @@ code, .code { font: 15px/1.5 var(--mono); overflow-wrap: anywhere; }
 .runside .links { display: grid; gap: 10px; justify-items: start; font-size: 16px; }
 
 
+.mt12 { margin-top: 12px; }
 .mt20 { margin-top: 20px; }
+.mt44 { margin-top: 44px; }
+.pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .ml10 { margin-left: 10px; }
 .mr10 { margin-right: 10px; }
 .ml12 { margin-left: 12px; }

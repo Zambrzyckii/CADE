@@ -1,4 +1,5 @@
 import type { ActiveTask, LiveRun, NightLine, Role } from '../api/answers';
+import { roleAtWork, rolesOfKinds } from '../shared/roles';
 import { roleWord, stateWord, whereWords } from '../shared/words';
 
 // What one card of the page Now shows, for a task or for a run of a night.
@@ -17,29 +18,12 @@ export interface Work {
 
 const leasedStates = new Set(['running', 'verifying', 'reviewing', 'fixing', 'gated']);
 
-const rolesOfKinds = new Map<string, Role>([
-  ['implement', 'writer'],
-  ['fix', 'writer'],
-  ['review', 'reviewer'],
-  ['plan', 'planner'],
-  ['sweep', 'sweep'],
-  ['triage', 'triage'],
-]);
-
-const rolesOfStates = new Map<string, Role>([
-  ['running', 'writer'],
-  ['fixing', 'writer'],
-  ['verifying', 'checks'],
-  ['reviewing', 'reviewer'],
-]);
-
 export function isLeased(task: ActiveTask): boolean {
   return leasedStates.has(task.state);
 }
 
-// The run says who works. Without one the state does, and CADE itself is at work in every other state.
 export function roleOfTask(task: ActiveTask): Role | 'cade' {
-  return rolesOfKinds.get(task.run?.kind ?? '') ?? rolesOfStates.get(task.state) ?? 'cade';
+  return roleAtWork(task.state, task.run?.kind);
 }
 
 export function sinceOfTask(task: ActiveTask): string {

@@ -9,7 +9,7 @@ read side of CADE, which is the port `IPanelQueries` in `src/Cade.Application/Po
 port returns, the queries in Postgres behind it and the rule that says which run is live. Its client is an Angular
 application in `src/Cade.Panel/Client`. Its pages [Now](#the-page-now), [Decisions](#the-page-decisions),
 [Agents](#the-page-agents), [Night](#the-page-night) and [Tasks](#the-page-tasks) show what happens, what waits and how
-it went. The pages of one task and of one run hold only their titles so far.
+it went. From them the owner opens [a task](#the-page-of-a-task) and [a run](#the-page-of-a-run).
 
 ## How it works
 
@@ -106,9 +106,8 @@ the page. The fonts are installed ones, so the client loads nothing from another
 | Folder under `src/app/` | What it holds |
 |---|---|
 | `api/` | the types of the answers, the request, the poll and the feed |
-| `shared/` | the words, the colours of the pills, the turns, the link back and the small components |
-| `now/`, `decisions/`, `agents/`, `night/`, `tasks/` | the page and its parts |
-| `task/`, `run/` | one page each, which shows its title |
+| `shared/` | the words, the colours of the pills, the roles, the turns, the link back and the small components |
+| `now/`, `decisions/`, `agents/`, `night/`, `tasks/`, `task/`, `run/` | the page and its parts |
 
 #### Routes
 
@@ -126,6 +125,10 @@ the page. The fonts are installed ones, so the client loads nothing from another
 The routes use the view transitions of the router. The first page gets none. For a visitor who asked the system for less
 motion there are none at all, and the class `still` on the root element stops every animation.
 
+The router of Angular keeps a component while only a part of its address changes, as on a jump in the history from one
+run to another. `PagePerAddress` in `src/app/page-per-address.ts` turns that off, so another task or run gets a new page
+with a new poll and a new follow.
+
 The shell in `src/app/app.ts` is the top bar with five tabs and the page below it. The tab Now carries the number of
 [working agents](#the-page-now) and the tab Decisions the number `waiting` of `/api/now`. A number of 0 is not drawn.
 
@@ -136,7 +139,8 @@ That covers an address that is opened directly, and a reload of a page that was 
 
 `fromHere` in `src/app/shared/back-link.ts` gives a link to a task or a run the address it was clicked on, as the state
 of the new history entry. `cade-back` goes one step back in the history when that state is there, so the page it returns
-to still has its own. Otherwise it leads to its `fallback`. Its words name the page it leads to.
+to still has its own. Otherwise it leads to its `fallback`. Its words name the page it leads to. The fallback of the page
+of a task is Tasks. The one of the page of a run is its task, or Agents when the answer names none.
 
 #### The poll
 
@@ -168,7 +172,8 @@ lost.
 
 `turnsOf` in `src/app/shared/turns.ts` groups the messages into turns. An `agent-said` opens a turn. A `tool-called` adds
 a call to the open turn, or opens a turn without a text. A `tool-returned` ends the call with its id. `lostBefore` is true
-for a turn whose first message does not follow the number before it. `callsOf` gives every call in order.
+for a turn whose first message does not follow the number before it. A turn and a call carry the number of the message
+that brought them. `callsOf` gives every call in order.
 
 `src/app/shared/words.ts` turns the stored words of a state, a run, a night and a finding, and the name of a tool, into
 what a page shows. It also writes a duration, a time of day, a cost and a count, and it names the six steps of the line.
@@ -194,8 +199,8 @@ tab Now. It counts the live runs in `onTheLine` and `lastNights`. While `liveEve
 `running`, `fixing` or `reviewing` that is not interrupted and has no run, because a run that starts then is not heard of.
 
 The role of a task comes from the kind of its live run. A task without one gets it from its state, which is the writer in
-`running` and `fixing`, the checks in `verifying`, the reviewer in `reviewing` and CADE otherwise. `now/work.ts` holds
-this rule.
+`running` and `fixing`, the checks in `verifying`, the reviewer in `reviewing` and CADE otherwise. `shared/roles.ts`
+holds this rule.
 
 A card shows the newest three calls of its run, which `cade-term` follows with `followOf`. In their place it says "No live
 events" while `liveEvents` is false, that the checks send no live steps in `verifying`, and "Waits for the first step"
@@ -283,6 +288,57 @@ until the first answer. A row leads to its task, and the title is the link for t
 | Cost | `costUsd`. "open" while an agent works on a task without a finished run |
 | Changed | The time since `updatedAt`, as of the last poll |
 
+#### The page of a task
+
+`TaskPage` in `src/app/task/` shows `/api/tasks/{key}`. It draws nothing until the first answer. An answer 404 shows
+"No such task." with the link back.
+
+| Part | What it shows |
+|---|---|
+| Head | The title, the word of the state as a pill and the repository with the issue. "Open the issue" and "Open pull request" with its number lead to GitHub, each only when the task has one |
+| Track | The six steps, `cade-dots`. The mark of the step of the task is red for a task in `needs_human` or an interrupted one, moving for one that moves along the line without the owner and green otherwise |
+| Under the head | `reason`, when the task has one |
+| Attempts | One box for each entry of `attempts`, the newest first, with one `cade-run-row` for each run and each line of the checks. A box tells when its first run started. Without a run it says "No run to show yet." |
+| Without an attempt | "No agent has started on this task yet." A queued task also gets "It is next in line for a free agent." |
+| The task | `spec` as plain text with its line breaks |
+
+The page does not show the `question` of an attempt, which stands on the card of [Decisions](#the-page-decisions).
+
+#### The page of a run
+
+`RunPage` in `src/app/run/` shows `/api/runs/{id}` and the feed of the run. It draws nothing until the first answer, and
+it follows the run only after that answer. The hub ends the stream of a text that is no run id at once, and the client
+would otherwise follow it again every second. An answer 404 shows "No such run." with the link back.
+
+The title is the title of the task, or "Night sweep" or "Triage" for a run of the night. A run of a task that the answer
+does not name has the word of its role. The line under it says what the run does, from its kind, its issue and, for a
+review, its attempt, or for a run of the night its repository. An ended run is told in the past.
+
+`cade-feed` in `src/app/run/feed.ts` shows the turns of `turnsOf`, each as one `cade-turn` of `turn.ts`.
+
+- A turn has the role, the time of day with its seconds, the text of the agent and a line that sums up its calls. A file
+  that was read or changed twice counts once in that line.
+- The calls fold away. The newest turn of a live run is open, and "Show" and "Hide" decide for a turn from then on. A
+  call shows dots while it runs in a live run, and "failed" when it failed.
+- A turn with `lostBefore` has the line "Some events were lost here. The run itself went on." before it. When two answers
+  in a row have `hasGaps` and no turn has `lostBefore`, that line stands at the end. One answer is not enough, because a
+  run can have its row a moment before the panel has its last event.
+- The last line is "The agent is working", "The run has ended." or "The worker stopped here.", by the status of the run.
+- The calls of a turn are put into the page when it is first opened. A turn that a new event does not change stays the
+  same object, so its component is not drawn again. Both keep a long run usable.
+
+A run with a row of which the panel holds no event, as after its events have left the topic, has no feed. In its place
+the page says "The live steps of this run are gone. Its record is at" with `recordPath`. The side stays.
+
+The notice that live events are missing shows while the run is live and `liveEvents` of `/api/now` is false.
+
+| Side | What it shows |
+|---|---|
+| Time | "Works for" with a running clock, "Finished after" with `durationMs`, or "Interrupted after" with the time to the last event that is held |
+| Bar and word | Where the task of the run stands now, from `task` of the answer. A run of the night has none |
+| Facts | The result of an ended run, the attempt and the model when known, the tools used and the cost. The tools are `toolCalls` of the row, or the calls of the feed while there is no row. The cost reads "known at the end" while the run has no row, and "not known" for a row without one |
+| Links | "See the whole task" or "See the night", and "Open the issue" when the task has one |
+
 #### Shared by the pages
 
 `cade-run-row` in `src/app/shared/run-row.ts` is the line of one run or of the checks. It takes a `RunLine` and shows the
@@ -292,7 +348,10 @@ The checks have neither.
 
 `cade-dots` in `src/app/shared/dots.ts` draws the six steps of a task as dots, or with `track` as a track with the name
 under each step. The steps before `step` are done, and `current` is the mark of the step itself. The caller sets the
-colour.
+colour. `cade-bar` in `bar.ts` draws the same six steps as a bar.
+
+`roleAtWork` in `src/app/shared/roles.ts` tells who works on a task, from the kind of its live run and otherwise from its
+state.
 
 #### A text of an agent
 
@@ -501,8 +560,9 @@ and the section `Logging`, which mean what they mean for the worker, see
 | A stream of the hub throws | The panel logs the redacted text and ends the stream |
 | A follower of the hub falls `RunEventLog.FollowerBacklog` events behind | Its stream ends after what was buffered for it |
 | A poll of the client fails or gets no answer within ten seconds | The shell shows its notice, and the page keeps the last answer |
-| A poll of the client is answered 404 | `missing` is true and the shell shows no notice |
+| A poll of the client is answered 404 | `missing` is true and the shell shows no notice. The page of a task or a run says that there is none |
 | The stream of a run ends before its `run-finished` | The client follows the run again after a second |
+| The events of an ended run have left the topic | Its page shows the side and the path of its record |
 | The client folder holds no `index.html` | A page request answers 503 with a line that names `dotnet publish` |
 | The client folder does not exist at the start | Its files are not served until a restart, also when it is built later. A page request then gets the new `index.html`, and a request for one of its files gets that page too, so the browser shows nothing |
 | Kestrel refuses a request itself, such as one without a `Host` header in HTTP/1.1 or with user info in it | It answers 400 without the headers of the panel |
