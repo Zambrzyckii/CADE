@@ -24,6 +24,7 @@ public sealed class SourceCommentsTests
         { "var a = $\"{x.Split('\"')[0]}'s\";\n// c", [2] },
         { "#region it's here\n// c", [2] },
         { "/* a */ // b", [1] },
+        { "#region it's a\\\n// c", [2] },
     };
 
     [Theory]

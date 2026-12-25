@@ -1,6 +1,9 @@
 namespace Cade.Tests.Architecture.Readability;
 
-/// <summary>Knows of C# only text, character literals and comments, so a hole of an interpolated text counts as text.</summary>
+/// <summary>
+/// Knows of C# only text, character literals and comments, and does not follow the holes of an interpolated text.
+/// A quote or a line break inside a hole can therefore hide a comment or invent one.
+/// </summary>
 internal static class SourceComments
 {
     private const int DocCommentSlashes = 3;
@@ -101,7 +104,10 @@ internal static class SourceComments
         return code.Length;
     }
 
-    /// <summary>Ends before a line break, because C# allows none in a character literal or in a text with escapes.</summary>
+    /// <summary>
+    /// Ends before a line break, because a character literal and a text with escapes hold none outside a hole.
+    /// A hole of an interpolated text may hold one, and such a text is cut there, because holes are not followed.
+    /// </summary>
     private static int EndOfEscapedText(string code, int at, char closing)
     {
         var next = at + 1;
@@ -117,7 +123,7 @@ internal static class SourceComments
                 return next + 1;
             }
 
-            next += code[next] == '\\' ? 2 : 1;
+            next += code[next] == '\\' && !IsAt(code, next + 1, "\n") ? 2 : 1;
         }
 
         return code.Length;

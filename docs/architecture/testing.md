@@ -142,7 +142,8 @@ container in a `finally` block, so a failed assertion leaves nothing behind. In 
 
 ### Architecture
 
-`tests/Cade.Tests/Architecture` checks the project layout of the solution and one rule of the local adapter.
+`tests/Cade.Tests/Architecture` checks the project layout of the solution, one rule of the local adapter, the paths
+that the docs name and the readability rules of the code.
 `DependencyRulesTests` reads every project file under `src/` and every compiled assembly and compares them with the
 table `ProjectRules.All`. `SolutionStructureTests` checks that no project sets a package version, that the shared build
 files declare no references and that `Cade.slnx` lists every project. `RepositoryConstructionTests` is described below.

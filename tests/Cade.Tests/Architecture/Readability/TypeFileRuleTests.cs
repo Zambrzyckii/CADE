@@ -88,7 +88,10 @@ public sealed partial class TypeFileRuleTests
         return outer.IsAbstract && !outer.IsSealed && outer.IsAssignableFrom(nested);
     }
 
-    /// <summary>The name the compiler gives a file-local type, which a person wrote and which is therefore not skipped.</summary>
+    /// <summary>
+    /// The name the compiler gives a file-local type.
+    /// A person can have written such a type, so the name alone does not skip it.
+    /// </summary>
     [GeneratedRegex("^<[^>]*>F[0-9A-F]{64}__")]
     private static partial Regex FileLocalName();
 }
