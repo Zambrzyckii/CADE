@@ -79,7 +79,6 @@ export const otherToolVerb = 'Uses';
 
 export const stepWords = ['Queue', 'Agent', 'Checks', 'Review', 'Gate', 'Delivery'];
 
-// What a run does, in the line of the run among those of a task or a night.
 const runNames = new Map([
   ['implement', 'The agent writes'],
   ['fix', 'The agent fixes'],
@@ -89,6 +88,7 @@ const runNames = new Map([
   ['triage', 'Sorts what was found'],
 ]);
 
+/** The merge state is asked before the state, because a merge closes the issue, which moves the task on to closed. */
 export function stateWord(line: {
   state: string;
   waitsFor: string | null;
@@ -100,7 +100,6 @@ export function stateWord(line: {
     return 'Interrupted';
   }
 
-  // A merge closes the issue, which moves the task on to closed, so the merge state is asked before the state.
   const left = line.state === 'delivered' || line.state === 'closed';
   if (left && line.mergeState === 'merged') {
     return 'Merged';
@@ -157,27 +156,27 @@ export function roleWord(role: Role | 'cade'): string {
   return roleWords[role];
 }
 
-// A line of the checks has no kind.
+/** A run without a kind is a line of the checks. */
 export function runName(run: RunLine): string {
   return run.kind === null ? 'The checks run' : (runNames.get(run.kind) ?? run.kind);
 }
 
-// Minutes and seconds, as "4:51". The minutes go past 59.
+/** Minutes and seconds, as "4:51". The minutes go past 59. */
 export function clockWord(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 }
 
-// The time of day in the zone of the browser, as "14:02".
+/** The time of day in the zone of the browser, as "14:02". */
 export function timeWord(at: string): string {
   return new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 }
 
-// The time of day with its seconds, as "14:02:31".
+/** The time of day in the zone of the browser with its seconds, as "14:02:31". */
 export function momentWord(at: string): string {
   return new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
-// The days of the calendar of the browser from the day of a time to today, 0 for today.
+/** The days of the calendar of the browser from the day of a time to today. Today is 0. */
 export function daysAgo(at: string): number {
   return Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / dayMs);
 }
@@ -190,12 +189,12 @@ export function countWord(count: number, one: string): string {
   return count === 1 ? `1 ${one}` : `${count} ${one}s`;
 }
 
-// A task from a task file has no issue.
+/** A null issue belongs to a task from a task file. */
 export function whereWords(repository: string, issue: number | null): string {
   return issue === null ? repository : `${repository}, issue #${issue}`;
 }
 
-// Coarse, as "41 min", "12 h" or "3 days".
+/** Coarse, as "41 min", "12 h" or "3 days". */
 export function waitWord(since: string): string {
   const minutes = Math.max(1, Math.floor((Date.now() - Date.parse(since)) / 60_000));
   if (minutes < 60) {

@@ -17,7 +17,6 @@ const noLiveEventsWords = 'Live events are missing because Kafka does not answer
 
 const timeLabels = { live: 'Works for', ended: 'Finished after', interrupted: 'Interrupted after' };
 
-// The colour of the side of an ended run, and the class of its result.
 const endedLooks: Record<Tone, { colour: string; result: string }> = {
   good: { colour: 'var(--ok)', result: 'ok' },
   bad: { colour: 'var(--bad)', result: 'bad' },
@@ -38,8 +37,10 @@ export class RunPage {
 
   protected readonly missing = this.run.missing;
 
-  // Followed only once the panel answered with the run. The hub ends the stream of a text that is no run id at once,
-  // and the client would follow it again every second.
+  /**
+   * Followed only once the panel answered with the run.
+   * The hub ends the stream of a text that is no run id at once, and the client would follow it again every second.
+   */
   protected readonly feed = inject(RunFeed).followOf(
     computed(() => (this.run.missing() ? null : (this.run.value()?.line.id ?? null))),
   );
@@ -57,30 +58,33 @@ export class RunPage {
     () => this.now()?.liveEvents === false && this.run.value()?.line.status === 'live',
   );
 
-  // The worker saves the row of a run before it publishes its end, so one answer can name a gap that is none.
+  /**
+   * True only when two answers in a row name a gap.
+   * The worker saves the row of a run before it publishes its end, so one answer can name a gap that is none.
+   */
   protected readonly gaps = linkedSignal<RunResponse | undefined, boolean>({
     source: this.run.value,
     computation: (answer, previous) => answer?.hasGaps === true && previous?.source?.hasGaps === true,
   });
 
-  // The number of events that the panel held when the page got its first answer.
+  /** The number of events that the panel held when the page got its first answer. */
   protected readonly heldAtFirst = linkedSignal<RunResponse | undefined, number>({
     source: this.run.value,
     computation: (answer, previous) => (previous?.source ? previous.value : (answer?.eventsHeld ?? 0)),
   });
 
-  // The events of a run leave the topic in time, and its row stays.
+  /** The events of a run leave the topic in time, while its row stays. */
   protected readonly gone = computed(() => {
     const answer = this.run.value();
     return !!answer && answer.recordPath !== null && answer.eventsHeld === 0 && this.feed().events.length === 0;
   });
 
-  // Only the row counts the calls. Until it is there the feed does.
+  /** Only the row counts the calls. Until it is there the feed does. */
   protected readonly toolsUsed = computed(
     () => this.run.value()?.line.toolCalls ?? this.feed().events.filter(event => event.type === 'tool-called').length,
   );
 
-  // An interrupted run has no end, so its time runs to the last event that is held.
+  /** An interrupted run has no end, so its time runs to the last event that is held. */
   protected readonly time = computed(() => {
     const line = this.run.value()?.line;
     if (!line) {
@@ -96,6 +100,7 @@ export class RunPage {
   });
 }
 
+/** ofNight reads the role, because a run whose start was lost names no job. */
 function pageOf({ line, task, repository, recordPath }: RunResponse) {
   const ref = line.task ?? task?.task ?? null;
   const look = line.status === 'ended' ? endedLooks[runTone(line)] : null;
@@ -103,7 +108,6 @@ function pageOf({ line, task, repository, recordPath }: RunResponse) {
     line,
     recordPath,
     task: ref,
-    // A run whose start was lost names no job, so its role tells a run of a night.
     ofNight: line.role === 'sweep' || line.role === 'triage',
     title: ref?.title ?? roleWord(line.role),
     sub: sentenceOf(line, ref, repository),
@@ -115,7 +119,6 @@ function pageOf({ line, task, repository, recordPath }: RunResponse) {
   };
 }
 
-// What the run does, built from its kind and its issue. An ended run is told in the past.
 function sentenceOf(line: RunLine, task: TaskRef | null, repository: string | null): string {
   const past = line.status === 'ended';
   const issue = task?.issue ?? null;
@@ -142,7 +145,6 @@ function sentenceOf(line: RunLine, task: TaskRef | null, repository: string | nu
   }
 }
 
-// Where the task of the run stands now.
 function stateOf(task: TaskLine) {
   return { step: task.step, halted: stateTone(task) === 'bad', word: stateWord(task) };
 }

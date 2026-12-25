@@ -2,7 +2,7 @@ using Cade.Domain.Repositories;
 
 namespace Cade.Panel.Api;
 
-// Built from the repository and the number that Postgres holds, never from a text of an agent.
+/// <summary>A link is built from the repository and the number that Postgres holds, never from a text of an agent.</summary>
 internal static class GitHubLinks
 {
     public static string? IssueOf(RepositoryId repository, IssueNumber? issue) =>

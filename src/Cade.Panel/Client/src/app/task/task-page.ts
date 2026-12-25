@@ -43,7 +43,6 @@ function pageOf({ line, spec, attempts }: TaskResponse) {
   };
 }
 
-// The mark of the step that the task stands at, on the track under the head.
 function currentOf(tone: Tone): 'at' | 'halt' | 'done' {
   if (tone === 'bad') {
     return 'halt';
@@ -52,7 +51,7 @@ function currentOf(tone: Tone): 'at' | 'halt' | 'done' {
   return tone === 'work' ? 'at' : 'done';
 }
 
-// An attempt without a run has not started yet.
+/** Null for an attempt without a run, which has not started yet. */
 function startedWords(runs: RunLine[]): string | null {
   const first = runs.at(0)?.startedAt;
   if (first === undefined) {

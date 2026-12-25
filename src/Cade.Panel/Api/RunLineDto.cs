@@ -19,7 +19,7 @@ internal sealed record RunLineDto(
     public const string PlannerRole = "planner";
     public const string TriageRole = "triage";
 
-    // Not a role of a run. A card quotes CADE where no agent wrote what it shows.
+    /// <summary>Not a role of a run. A card names this author where no agent wrote what it shows.</summary>
     public const string CadeAuthor = "cade";
 
     private const string InterruptedStatus = "interrupted";
@@ -43,7 +43,7 @@ internal sealed record RunLineDto(
 
     public static string TextOf(RungResult rung) => $"{rung.Rung}, {rung.Summary}";
 
-    // The run and, when it holds the report of its checks, the line of them right after it.
+    /// <summary>The first line is the run. The line of its checks follows only for a run that holds their report.</summary>
     public static IReadOnlyList<RunLineDto> LinesOf(RunRow run)
     {
         var line = new RunLineDto(
@@ -69,7 +69,10 @@ internal sealed record RunLineDto(
         return run.Verification is { } report ? [line, ChecksOf(run, line, report)] : [line];
     }
 
-    // A run without a row. What only the row knows is null, and the model is too when the log never got the start.
+    /// <summary>
+    /// For a run without a row.
+    /// Every member that only the row knows is null, and Model is null too when the log never got the start.
+    /// </summary>
     public static RunLineDto For(RunSummary run, bool isLive, TaskRefDto? task, DateTimeOffset startedAt)
     {
         var (kind, model, job, attempt) = run.Started?.Content switch
@@ -100,13 +103,15 @@ internal sealed record RunLineDto(
             ProposedSplit: false);
     }
 
+    /// <summary>
+    /// Throws <see cref="StoredDataException"/> for a report without VerifiedAt, because the two are written together.
+    /// </summary>
     private static RunLineDto ChecksOf(RunRow run, RunLineDto line, VerificationReport report) => line with
     {
         Id = report.VerifierRun?.Value ?? run.Id.Value + ChecksSuffix,
         Role = ChecksRole,
         Kind = null,
         Model = null,
-        // The report and its time are written together, so one without the other is broken data.
         StartedAt = run.VerifiedAt ?? throw new StoredDataException(
             table: "runs", key: run.Id.Value, reason: "its verification has no verifiedAt"),
         DurationMs = null,
@@ -121,8 +126,10 @@ internal sealed record RunLineDto(
         ProposedSplit = false,
     };
 
-    // A lost start leaves only the form of the id to tell the kind, see RunId.For. The stamp of an implement run is too
-    // long for a sequence number, so a task id that ends in a word of a kind does not count.
+    /// <summary>
+    /// Reads the kind from the form of the id, which is all that a lost start leaves.
+    /// A task id that ends in a word of a kind does not count, because the stamp of an implement run is too long for an int.
+    /// </summary>
     private static RunKind KindOf(RunId run) =>
         run.Value.Split('-') is [.., var word, var number]
         && int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out _)

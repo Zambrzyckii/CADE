@@ -14,7 +14,11 @@ public static class PanelHost
     private const string DefaultClientFolder = "wwwroot";
     private const string HostLogCategory = "Microsoft.Extensions.Hosting.Internal.Host";
 
-    // Builds the whole application. Settings win over panelsettings.json and the environment, for a test.
+    /// <summary>
+    /// Settings win over panelsettings.json and the environment, which a test uses.
+    /// The log of the host is cut to Critical, because it prints a failed start with its stack before Program.cs prints one line.
+    /// PreferHostingUrls is false, because the settings urls and preferHostingUrls together would replace the loopback address.
+    /// </summary>
     public static WebApplication Build(string[] args, IReadOnlyDictionary<string, string?>? settings = null)
     {
         var builder = WebApplication.CreateEmptyBuilder(
@@ -26,12 +30,10 @@ public static class PanelHost
         builder.Logging.AddConfiguration(builder.Configuration.GetSection(LoggingSection));
         builder.Logging.AddConsole(options => options.LogToStandardErrorThreshold = LogLevel.Trace);
 
-        // The host logs a failed start with its stack before Program.cs prints the one line.
         builder.Logging.AddFilter(HostLogCategory, LogLevel.Critical);
         builder.WebHost.UseKestrelCore().ConfigureKestrel(kestrel => kestrel.Listen(
             IPAddress.Loopback, kestrel.ApplicationServices.GetRequiredService<IOptions<PanelOptions>>().Value.Port));
 
-        // Without this the settings urls and preferHostingUrls together replace the loopback address.
         builder.WebHost.PreferHostingUrls(false);
         builder.Services.AddRoutingCore();
         builder.Services.AddSignalR();
@@ -42,7 +44,9 @@ public static class PanelHost
         return app;
     }
 
-    // A file that is no JSON is for the owner to fix, so it ends the start with its message alone, as in the worker.
+    /// <summary>
+    /// Throws <see cref="InvalidInputException"/> for a file that is no JSON, so that the start ends with the message alone.
+    /// </summary>
     private static void AddSettingsFile(ConfigurationManager configuration)
     {
         try
@@ -57,8 +61,11 @@ public static class PanelHost
         }
     }
 
-    // The order is the guard. The policy is set on every answer, also on a failed one, and both checks run before anything
-    // answers.
+    /// <summary>
+    /// The order is the guard.
+    /// The policy is set on every answer, also on a failed one, and both checks run before anything answers.
+    /// UseEndpoints is called before the index page is added, so that the routes answer first.
+    /// </summary>
     private static void UsePipeline(WebApplication app)
     {
         var options = app.Services.GetRequiredService<IOptions<PanelOptions>>().Value;
@@ -75,12 +82,14 @@ public static class PanelHost
         app.MapPanelApi();
         app.MapHub<RunEventsHub>("/hub/runs");
 
-        // Called here, so that the routes answer before the index page does.
         app.UseEndpoints(_ => { });
         app.UseMiddleware<IndexPage>(clientRoot);
     }
 
-    // PhysicalFileProvider refuses a folder that does not exist, so a client that is first built later needs a restart.
+    /// <summary>
+    /// Skips a folder that does not exist, which PhysicalFileProvider refuses.
+    /// A client that is first built later therefore needs a restart.
+    /// </summary>
     private static void UseClientFiles(WebApplication app, string root)
     {
         if (!Directory.Exists(root))

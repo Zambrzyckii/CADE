@@ -7,7 +7,6 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Panel.Api;
 
-// The runs that the log holds, judged against Postgres, see LiveRuns.
 internal sealed class HeldRuns(
     RunEventLog log, IReadOnlyList<RunSummary> runs, IReadOnlyList<ActiveTaskRow> active, IReadOnlyList<NightRow> nights,
     IReadOnlySet<RunId> ended)
@@ -16,7 +15,10 @@ internal sealed class HeldRuns(
 
     public IReadOnlyList<NightRow> Nights => nights;
 
-    // The order matters. The log is read first and the rows of its runs last, so a run that has ended in between is not live.
+    /// <summary>
+    /// The log is read first and the rows of its runs last, so that a run that ended in between is not taken for a live one.
+    /// A caller reads its own rows after this call, so that a run that ends in between has its row there and is not lost.
+    /// </summary>
     public static async Task<HeldRuns> ReadAsync(
         IPanelQueries queries, RunEventLog log, TimeSpan runLimit, int nightsListed, CancellationToken ct)
     {
@@ -35,7 +37,6 @@ internal sealed class HeldRuns(
     public LiveRunDto? LiveRunOf(JobKey job) =>
         LiveRunWhere(content => content is RunEventContent.JobRunStarted start && start.Job == job);
 
-    // The task of a run without a row, by the id in its start. Only a task that is not active needs the long list.
     public async Task<Func<TaskId, TaskRefDto?>> TaskRefsAsync(IPanelQueries queries, CancellationToken ct)
     {
         var refs = active.ToDictionary(task => task.Id, TaskRefDto.For);
@@ -67,7 +68,6 @@ internal sealed class HeldRuns(
 
     private bool IsLive(RunSummary run) => LiveRuns.Of(run, runs, ended, active, nights) == RunLiveness.Live;
 
-    // Without a start the first event that is held stands for it.
     private DateTimeOffset StartedAtOf(RunSummary run) =>
         run.Started?.At ?? (log.EventsOf(run.Run) is [var first, ..] ? first.At : run.Newest.At);
 }

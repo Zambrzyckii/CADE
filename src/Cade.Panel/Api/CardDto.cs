@@ -14,11 +14,13 @@ internal sealed record CardDto(
     public const string HeldChangeKind = "held-change";
     private const string FindingKind = "finding";
 
+    /// <summary>
+    /// A question that was not stored has CADE as its author, because the card then quotes only the state reason.
+    /// </summary>
     public static CardDto For(WaitingItem item) => item switch
     {
         WaitingItem.Question question => ForTask(
             QuestionKind, question.Since, question.Task,
-            // Without a stored question the card quotes the state reason alone, which CADE wrote.
             who: question.Asked is { } asked ? RunLineDto.RoleOf(asked.AskedBy) : RunLineDto.CadeAuthor)
             with { Text = question.Asked?.Text },
         WaitingItem.Failure failure => ForTask(
@@ -55,7 +57,6 @@ internal sealed record CardDto(
         _ => throw new ArgumentOutOfRangeException(nameof(item), item, "Unknown waiting item."),
     };
 
-    // What every card of a task holds. Each case adds what only it has.
     private static CardDto ForTask(string kind, DateTimeOffset since, TaskRow task, string who) => new(
         Kind: kind,
         Since: since,

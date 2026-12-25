@@ -18,16 +18,19 @@ const emptyFeed: Feed = { events: [], hasGaps: false, ended: false };
 
 @Injectable({ providedIn: 'root' })
 export class RunFeed {
-  // Without a negotiation the connection is one WebSocket and sends no other request.
+  /** Skips the negotiation, so the connection is one WebSocket and sends no other request. */
   private readonly connection = new HubConnectionBuilder()
     .withUrl('/hub/runs', { transport: HttpTransportType.WebSockets, skipNegotiation: true })
     .build();
   private readonly followed = new Map<string, Followed>();
   private starting?: Promise<void>;
 
-  // One connection to /hub/runs serves every follower.
-  // The stream of a run is disposed when its last reader is destroyed or moves to another run.
-  // The run is a signal, because it can change while its reader stays. Null gives the empty feed.
+  /**
+   * One connection to /hub/runs serves every follower.
+   * The stream of a run is disposed when its last reader is destroyed or moves to another run.
+   * The run is a signal, because it can change while its reader stays, and null gives the empty feed.
+   * The entry is compared with the run, because until the effect has run it is the one of the run before.
+   */
   followOf(run: Signal<string | null>): Signal<Feed> {
     const current = signal<Followed | undefined>(undefined);
     effect(onCleanup => {
@@ -42,7 +45,6 @@ export class RunFeed {
     });
     return computed(() => {
       const entry = current();
-      // Until the effect has run, the entry is the one of the run before.
       return entry && entry.run === run() ? entry.feed() : emptyFeed;
     });
   }
@@ -88,7 +90,7 @@ export class RunFeed {
     return this.starting;
   }
 
-  // The only way back after a stream or the connection ended, so no run is followed twice.
+  /** The only way back after a stream or the connection ended, so that no run is followed twice. */
   private followAgain(entry: Followed): void {
     entry.stream = undefined;
     if (entry.readers === 0 || entry.feed().ended) {
@@ -111,7 +113,7 @@ export class RunFeed {
   }
 }
 
-// A follow that starts again sends every held message from the first one, so a number that is there is left out.
+/** A number that the feed holds is left out, because a follow that starts again sends every held message from the first. */
 function withMessage(feed: Feed, message: RunEventMessage): Feed {
   let at = feed.events.length;
   while (at > 0 && feed.events[at - 1].seq > message.seq) {

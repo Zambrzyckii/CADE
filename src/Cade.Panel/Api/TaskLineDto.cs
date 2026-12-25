@@ -11,7 +11,6 @@ internal sealed record TaskLineDto(
     int? PullRequest, string? PullRequestUrl, int Runs, decimal CostUsd, DateTimeOffset CreatedAt, DateTimeOffset StateSince,
     bool Interrupted)
 {
-    // The steps of the line that the pages draw, and the number for a task that left it.
     private const int QueueStep = 0;
     private const int AgentStep = 1;
     private const int ChecksStep = 2;
@@ -37,7 +36,9 @@ internal sealed record TaskLineDto(
         StateSince: task.StateSince,
         Interrupted: task.State.IsLeased && !task.HasLiveLease);
 
-    // For the states whose step follows from the state alone, which all states of an active task are.
+    /// <summary>
+    /// Only for a state that alone tells the step, which every state of an active task does. Any other state throws.
+    /// </summary>
     public static int StepOf(TaskState state) => state switch
     {
         TaskState.Queued => QueueStep,
@@ -58,7 +59,9 @@ internal sealed record TaskLineDto(
         _ => StepOf(task.State),
     };
 
-    // A stopped task stands where its newest run left it. After an approving review the delivery was next.
+    /// <summary>
+    /// A stopped task stands where its newest run left it. After an approving review that is the delivery, which was next.
+    /// </summary>
     private static int StoppedStepOf(TaskRow task) => task switch
     {
         { NewestRunKind: null } => QueueStep,
@@ -68,7 +71,10 @@ internal sealed record TaskLineDto(
         _ => AgentStep,
     };
 
-    // The kind of the card that Decisions shows for the task, by the rules of IPanelQueries.ListWaitingAsync.
+    /// <summary>
+    /// The kind of the card that Decisions shows for the task, or null for none.
+    /// The cases follow the rules of IPanelQueries.ListWaitingAsync.
+    /// </summary>
     private static string? WaitsForOf(TaskRow task) => task.State switch
     {
         TaskState.AwaitingAnswer => CardDto.QuestionKind,

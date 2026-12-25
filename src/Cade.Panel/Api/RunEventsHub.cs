@@ -8,8 +8,10 @@ namespace Cade.Panel.Api;
 
 internal sealed class RunEventsHub(RunEventLog events, FailureText failureText, ILogger<RunEventsHub> logger) : Hub
 {
-    // The events that the log holds and then each new one. The stream ends when the log cuts the follower off, and the
-    // browser then follows again.
+    /// <summary>
+    /// Gives the events that the log holds and then each new one.
+    /// The stream ends when the log cuts the follower off, and the browser then follows again.
+    /// </summary>
     public async IAsyncEnumerable<RunEventMessageDto> Follow(string? run, [EnumeratorCancellation] CancellationToken ct)
     {
         if (PanelEndpoints.RunIdOf(run) is not { } id)
@@ -24,7 +26,7 @@ internal sealed class RunEventsHub(RunEventLog events, FailureText failureText, 
         }
     }
 
-    // SignalR logs what a stream throws as it is, and a hub filter does not see it, so nothing may leave here.
+    /// <summary>Never throws, because SignalR logs what a stream throws as it is and no hub filter sees it.</summary>
     private async Task<RunEventMessageDto?> NextAsync(IAsyncEnumerator<RunEvent> followed, CancellationToken ct)
     {
         try

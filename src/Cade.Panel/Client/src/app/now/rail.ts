@@ -53,6 +53,7 @@ export class Rail {
   );
 }
 
+/** CADE has no colour of its own and shares the one of the checks, as its avatar does. */
 function colourOf(task: ActiveTask): string {
   if (task.interrupted) {
     return 'var(--bad)';
@@ -63,6 +64,5 @@ function colourOf(task: ActiveTask): string {
   }
 
   const role = roleOfTask(task);
-  // CADE has no colour of its own and shares the one of the checks, as its avatar does.
   return `var(--${role === 'cade' ? 'checks' : role})`;
 }

@@ -10,13 +10,17 @@ export interface LiveRun { id: string; kind: string; model: string; startedAt: s
 export type Role = 'writer' | 'reviewer' | 'planner' | 'sweep' | 'triage' | 'checks';
 export type RunStatus = 'live' | 'interrupted' | 'ended';
 
-// GET /api/now
 export interface NowResponse {
-  liveEvents: boolean; // false while the broker does not answer the panel, or no servers are named
-  brokerConfigured: boolean; // false when no servers are named
-  onTheLine: ActiveTask[]; // queued, leased and delivering tasks, the one that entered its state first comes first
-  waiting: number; // the number of cards on Decisions
-  lastNights: NightLine[]; // one line for each repository of the newest night
+  /** False while the broker does not answer the panel, and when no servers are named. */
+  liveEvents: boolean;
+  /** False when no servers are named. */
+  brokerConfigured: boolean;
+  /** The queued, leased and delivering tasks. The one that entered its state first comes first. */
+  onTheLine: ActiveTask[];
+  /** The number of cards on Decisions. */
+  waiting: number;
+  /** One line for each repository of the newest night. */
+  lastNights: NightLine[];
 }
 export interface ActiveTask {
   task: TaskRef;
@@ -34,37 +38,48 @@ export interface NightLine {
   night: string;
   outcome: string | null;
   runsStarted: number;
-  costUsd: number | null; // the sum of its runs, null while the night has no outcome, because a run that works has no row
-  findings: number; // the findings that the runs of this night wrote
+  /** The sum of its runs. Null while the night has no outcome, because a run that works has no row. */
+  costUsd: number | null;
+  /** The number of findings that the runs of this night wrote. */
+  findings: number;
   interrupted: boolean;
   run: LiveRun | null;
 }
 
-// GET /api/decisions
 export interface DecisionsResponse { cards: Card[] }
 export interface Card {
   kind: 'question' | 'failure' | 'merge' | 'split' | 'held-change' | 'finding';
   since: string;
-  task: TaskRef | null; // null for a finding
+  /** Null for a finding. */
+  task: TaskRef | null;
   repository: string;
-  link: string | null; // the issue, or the pull request for a merge
-  who: Role | 'cade'; // who wrote what the card quotes
-  reason: string | null; // the state reason, the category of a merge, the reason of the triage
-  text: string | null; // the question, or the text of the finding
-  path: string | null; // the file that a finding names, null for every other card
-  failedRungs: string[]; // each as "rung, summary", empty unless the checks failed
-  reviewReasons: string[]; // the reasons of the reviewer of the attempt, or of the proposal run of a merge
-  children: SplitChild[]; // empty unless kind is split
+  /** Leads to the issue, or to the pull request for a merge. */
+  link: string | null;
+  /** Who wrote what the card quotes. */
+  who: Role | 'cade';
+  /** The state reason, the category of a merge or the reason of the triage. */
+  reason: string | null;
+  /** The question, or the text of the finding. */
+  text: string | null;
+  /** The file that a finding names. Null for every other card. */
+  path: string | null;
+  /** Each as "rung, summary". Empty unless the checks failed. */
+  failedRungs: string[];
+  /** The reasons of the reviewer of the attempt, or of the proposal run of a merge. */
+  reviewReasons: string[];
+  /** Empty unless kind is split. */
+  children: SplitChild[];
   pullRequest: number | null;
 }
 export interface SplitChild { title: string; kind: string; dependsOn: number[] }
 
-// GET /api/agents
-export interface AgentsResponse { runs: RunLine[] } // live ones first, then the newest first
+/** The live runs come first, then the newest first. */
+export interface AgentsResponse { runs: RunLine[] }
 export interface RunLine {
   id: string;
   role: Role;
-  kind: string | null; // kind is null for a line of the checks
+  /** Null for a line of the checks. */
+  kind: string | null;
   task: TaskRef | null;
   job: number | null;
   attempt: number | null;
@@ -75,16 +90,18 @@ export interface RunLine {
   turns: number | null;
   toolCalls: number | null;
   status: RunStatus;
-  outcome: string | null; // outcome is "passed" or "failed" for the checks
-  verdict: string | null; // "approve" or "request_changes" for a review that stored one
+  /** For the checks it is "passed" or "failed". */
+  outcome: string | null;
+  /** "approve" or "request_changes" for a review that stored one. */
+  verdict: string | null;
   wentWrong: boolean;
-  reason: string | null; // the error of the run, or the first failed rung
-  // the run ended with a question, or with a split
+  /** The error of the run, or the first failed rung. */
+  reason: string | null;
+  /** The run ended with a question. */
   asked: boolean;
   proposedSplit: boolean;
 }
 
-// GET /api/nights
 export interface NightsResponse { nights: Night[] }
 export interface Night {
   line: NightLine;
@@ -105,10 +122,10 @@ export interface Finding {
   reason: string | null;
   issue: number | null;
   issueUrl: string | null;
-  duplicateOf: number | null; // duplicateOf is the issue it repeats
+  /** The issue that the finding repeats. */
+  duplicateOf: number | null;
 }
 
-// GET /api/tasks
 export interface TasksResponse { tasks: TaskLine[] }
 export interface TaskLine {
   task: TaskRef;
@@ -116,8 +133,10 @@ export interface TaskLine {
   state: string;
   mergeState: string | null;
   reason: string | null;
-  step: number; // 0 to 5 for Queue, Agent, Checks, Review, Gate and Delivery, 6 once the task left the line
-  waitsFor: 'question' | 'failure' | 'merge' | 'split' | 'held-change' | null; // the kind of its card on Decisions
+  /** 0 to 5 for Queue, Agent, Checks, Review, Gate and Delivery, and 6 once the task left the line. */
+  step: number;
+  /** The kind of its card on Decisions. */
+  waitsFor: 'question' | 'failure' | 'merge' | 'split' | 'held-change' | null;
   attempt: number;
   pullRequest: number | null;
   pullRequestUrl: string | null;
@@ -128,22 +147,24 @@ export interface TaskLine {
   interrupted: boolean;
 }
 
-// GET /api/tasks/{key}, 404 when no such task
-export interface TaskResponse { line: TaskLine; spec: string; attempts: Attempt[] } // the newest attempt first
-// The runs and checks of an attempt are in the order of their start.
+/** The panel answers 404 when it has no such task. The newest attempt comes first. */
+export interface TaskResponse { line: TaskLine; spec: string; attempts: Attempt[] }
+/** The runs and the checks of an attempt are in the order of their start. */
 export interface Attempt { number: number; runs: RunLine[]; question: string | null }
 
-// GET /api/runs/{id}, 404 when the run has no row and the panel holds no event of it
+/** The panel answers 404 when the run has no row and the panel holds no event of it. */
 export interface RunResponse {
   line: RunLine;
-  task: TaskLine | null; // task is null for a run of a job
+  /** Null for a run of a job. */
+  task: TaskLine | null;
   repository: string | null;
   recordPath: string | null;
   eventsHeld: number;
-  hasGaps: boolean; // a number is missing, or the run has a row and the panel holds events of it without the last one
+  /** A number is missing, or the run has a row and the panel holds events of it without the last one. */
+  hasGaps: boolean;
 }
 
-// The hub /hub/runs, method Follow
+/** A message of the method Follow of the hub at /hub/runs. */
 export interface RunEventMessage {
   seq: number;
   at: string;
