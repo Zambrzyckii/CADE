@@ -202,12 +202,13 @@ answer.
 | The last night | One row for each line of `lastNights`, with its repository, its word, the number of findings and the cost once it is known |
 
 `workingAgents` in `src/app/shared/working-agents.ts` counts the working agents for the title and for the number on the
-tab Now. It counts the live runs in `onTheLine` and `lastNights`. While `liveEvents` is false it also counts each task in
-`running`, `fixing` or `reviewing` that is not interrupted and has no run, because a run that starts then is not heard of.
+tab Now. In `onTheLine` it counts each task that has a live run, and each task in `running`, `fixing` or `reviewing` that
+is not interrupted. Postgres decides whether a task is at work, so a task counts also when no event of its run has arrived.
+In `lastNights` it counts the live runs.
 
 A panel without the setting of the broker, `Cade:Kafka:BootstrapServers`, has `brokerConfigured` and `liveEvents` false.
-The page Now shows no notice, because nothing is broken. Its cards say "No live events" and the count of working agents
-follows the states. No run is live there, because a live run is known only through its events.
+The page Now shows no notice, because nothing is broken. Its cards say "No live events". No run is live there, because a
+live run is known only through its events.
 
 The role of a task comes from the kind of its live run. A task without one gets it from its state, which is the writer in
 `running` and `fixing`, the checks in `verifying`, the reviewer in `reviewing` and CADE otherwise. An epic in `running` is
