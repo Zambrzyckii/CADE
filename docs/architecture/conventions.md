@@ -28,8 +28,13 @@ type exists today.
 - Extension order in `Program.cs` is meaningful. An extension that needs another one registered first says so with a
   guard that throws with the name of the extension to call. Host reads (environment, current directory) happen inside
   factories, never at registration.
-- One type per file. The one exception is the DTO document of a persisted file, whose nested DTOs share the document's
-  file.
+- One type per file, and the file is named for the type. That holds for every class, record, struct, interface, enum
+  and delegate, a helper of one class included. A type is nested in another type only as a case of a closed
+  hierarchy, which is an abstract type whose nested types derive from it (`StageResult` with its cases).
+- A folder holds at most 12 `.cs` files directly. A folder above that is split by the parts of its feature.
+- A file under `src` has at most 300 lines. A class that grows past that hands one responsibility to a type of its own.
+- The tests under `tests/Cade.Tests/Architecture/Readability` keep these rules, the build checks every doc comment,
+  and `DocPathTests` keeps the paths that the docs name.
 
 ## Naming
 
@@ -116,10 +121,22 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
 
 ## Comments
 
-- A C# comment states a fact the reader cannot see in the code, the "why", never the mechanics. A comment that narrates
-  a switch or restates a method name is removed.
-- A port contract comment is one rule per sentence and one sentence per line. A paragraph stays only where the rules
-  depend on each other.
+- C# and TypeScript code has no `//` and no `/* */` comment. A comment is deleted unless it states a fact that the
+  reader needs and cannot see in the code. Such a fact is a doc comment on the declaration it belongs to, `///` in C#
+  and `/** */` in TypeScript.
+- A fact is worth a doc comment when it is one of three kinds. A contract the caller relies on and the signature
+  cannot show, which is what comes back in the edge case, what is thrown and when, what happens in one transaction,
+  what is safe to repeat and what must hold before the call. The meaning of a value that its type does not carry,
+  which is a unit, an inclusive or exclusive end, or what `null` stands for. The reason for a choice that looks wrong
+  or arbitrary without it, which is an order, a call whose result is not used, or a number.
+- A doc comment never holds a sentence that restates a name or a signature, a narration of the lines below, the
+  mechanics of another layer (a port names no column and no statement of its adapter), who calls the member, or what
+  a page under `docs/` explains about the design.
+- A doc comment is one `<summary>` and nothing else. It sits on one line when it fits in 130 characters, and a longer
+  one has one sentence per line. Another member is named with `<see cref="..."/>`, which the build checks. A fact
+  about one parameter of a positional record is a sentence of the summary of the record.
+- A fact about one statement inside a body stands in the doc comment of that member and names the statement.
+- A port contract is the doc comment of its member, one rule per sentence.
 - A magic number that carries a fact is a named constant with the fact in its name (`ContinuationByteMask`,
   `VerdictKeyCount`).
 - A comment that marks a mutable member, a flag or a test hook as a necessary evil is a signal to redesign, not to keep.
@@ -151,7 +168,7 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
   every argument.
 - Enums are multi-line with a trailing comma. A class whose constructor only stores dependencies uses a primary
   constructor. Member order is constants, static fields, instance fields, public members in the order a caller uses
-  them, private helpers in first-call order, nested types last.
+  them, private helpers in first-call order, the cases of a closed hierarchy last.
 - Lines are at most 130 characters. In a validation, the predicate and the message sit on separate lines.
 - Every enum stored in a column of its own has a `<Enum>Names` table beside it, which gives each value one name. The
   SQL in the C# code of the Postgres adapter holds no quoted state, kind, status or action word. Every such value is a

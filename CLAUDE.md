@@ -182,7 +182,8 @@ on it for tests of the whole task pipeline and needs Postgres.
 [Conventions](docs/architecture/conventions.md) is the full list and defines what each type suffix means. Read it before
 you name a type. These rules come up most.
 
-- One type per file, and the namespace equals the folder. A folder is a feature, never a kind of type.
+- One type per file, and the namespace equals the folder. A folder is a feature, never a kind of type. A folder holds
+  at most 12 files. A type is nested only as a case of a closed hierarchy.
 - `InvalidInputException` is bad input from a person. `EnvironmentException` is the world not being as expected, and its
   category decides the reaction. A `TransientException` is retried and the other categories go to a human, except a
   `LeaseLostException`, which the task pipeline only logs.
@@ -191,7 +192,8 @@ you name a type. These rules come up most.
 - An identifier is a value record with a private constructor and `Parse`.
 - A stored enum has a `<Enum>Names` table beside it. SQL in C# takes those words as parameters and never quotes them.
 - Logging goes through the `Log` class of the feature folder or the adapter project.
-- A comment says why, never what. Lines are at most 130 characters.
+- No `//` comment. A fact the code cannot show is a `///` doc comment on the type or the member. Lines are at most 130
+  characters.
 - An applied migration in `src/Cade.Adapters.Postgres/Migrations` is never edited. A change is a new file with the next
   number.
 
