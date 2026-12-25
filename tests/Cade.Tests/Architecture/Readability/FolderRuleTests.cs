@@ -26,7 +26,7 @@ public sealed class FolderRuleTests
     [Fact]
     public void No_folder_holds_more_than_twelve_files()
     {
-        var offenders = ReadableProjects.Finished
+        var offenders = SourceFiles.Projects
             .SelectMany(SourceFiles.FoldersOf)
             .Select(folder => (Folder: folder, Files: SourceFiles.FilesIn(folder, ".cs").Count))
             .Where(folder => folder.Files > MostFiles)
@@ -42,7 +42,7 @@ public sealed class FolderRuleTests
     [Fact]
     public void No_folder_is_named_for_a_kind_of_type()
     {
-        var offenders = ReadableProjects.Finished
+        var offenders = SourceFiles.Projects
             .SelectMany(SourceFiles.FoldersOf)
             .Where(folder => KindNames.Contains(Path.GetFileName(folder)))
             .ToList();

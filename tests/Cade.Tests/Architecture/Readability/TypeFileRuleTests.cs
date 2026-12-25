@@ -15,7 +15,7 @@ public sealed partial class TypeFileRuleTests
     [Fact]
     public void Every_type_has_a_file_named_for_it()
     {
-        var offenders = ReadableProjects.Finished.SelectMany(FileOffendersOf).ToList();
+        var offenders = SourceFiles.Projects.SelectMany(FileOffendersOf).ToList();
 
         Assert.True(
             offenders.Count == 0,
@@ -25,7 +25,7 @@ public sealed partial class TypeFileRuleTests
     [Fact]
     public void A_type_is_nested_only_as_a_case_of_a_closed_hierarchy()
     {
-        var offenders = ReadableProjects.Finished
+        var offenders = SourceFiles.Projects
             .SelectMany(project => WrittenTypesOf(project)
                 .Where(type => type.IsNested && !IsCaseOfClosedHierarchy(type))
                 .Select(type => $"{project}: {type.FullName}"))

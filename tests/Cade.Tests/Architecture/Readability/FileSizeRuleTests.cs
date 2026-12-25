@@ -7,7 +7,7 @@ public sealed class FileSizeRuleTests
     [Fact]
     public void No_source_file_is_longer_than_300_lines()
     {
-        var offenders = ReadableProjects.Finished
+        var offenders = SourceFiles.Projects
             .Where(project => project.StartsWith("src/", StringComparison.Ordinal))
             .SelectMany(project => SourceFiles.FilesOf(project, ".cs"))
             .Select(file => (File: file, Lines: File.ReadLines(SourceFiles.FullPathOf(file)).Count()))

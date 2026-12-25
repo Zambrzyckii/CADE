@@ -4,6 +4,9 @@ internal static class SourceFiles
 {
     private static readonly string[] NeverRead = ["bin", "obj", "node_modules", "dist", ".angular", "Migrations"];
 
+    public static IReadOnlyList<string> Projects { get; } =
+        [.. ProjectRules.All.Select(rule => $"src/{rule.Project}").Append("tests/Cade.Tests")];
+
     /// <summary>Every path is relative to the root and has forward slashes.</summary>
     public static IReadOnlyList<string> FoldersOf(string folder)
     {

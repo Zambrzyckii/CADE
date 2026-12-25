@@ -2,14 +2,13 @@ namespace Cade.Tests.Architecture.Readability;
 
 public sealed class ClientCommentRuleTests
 {
-    private const string Panel = "src/Cade.Panel";
     private const string ClientSource = "src/Cade.Panel/Client/src";
 
     /// <summary>Reads lines and not tokens, so two slashes inside a text of the client are an offender too.</summary>
     [Fact]
     public void No_file_of_the_client_holds_a_comment()
     {
-        var files = ReadableProjects.Finished.Contains(Panel) ? SourceFiles.FilesOf(ClientSource, ".ts") : [];
+        var files = SourceFiles.FilesOf(ClientSource, ".ts");
 
         var offenders = files
             .SelectMany(file => File.ReadLines(SourceFiles.FullPathOf(file))
@@ -26,7 +25,7 @@ public sealed class ClientCommentRuleTests
     [Fact]
     public void No_doc_comment_has_more_than_three_lines_of_text()
     {
-        var files = ReadableProjects.Finished.Contains(Panel) ? SourceFiles.FilesOf(ClientSource, ".ts") : [];
+        var files = SourceFiles.FilesOf(ClientSource, ".ts");
 
         var offenders = files
             .SelectMany(file => DocComments.TooLongInTypeScript(File.ReadAllLines(SourceFiles.FullPathOf(file)))
