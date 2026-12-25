@@ -4,7 +4,6 @@ using Docker.DotNet;
 namespace Cade.Adapters.Docker;
 
 /// <summary>
-/// The one place where a Docker.DotNet failure becomes a CADE exception.
 /// A DockerApiException with a status of 500 or more becomes a <see cref="TransientException"/>.
 /// Any other one becomes an <see cref="UnavailableException"/>, because the machine needs an operator.
 /// A call that handles a Docker exception on purpose, such as for a container that is gone, catches it inside the guarded call.

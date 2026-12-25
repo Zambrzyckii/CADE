@@ -28,6 +28,10 @@ internal static class VerdictReader
     public static ReviewVerdict? Read(JsonElement output) =>
         output.ValueKind == JsonValueKind.Object ? Deserialize(output)?.ToVerdict() : null;
 
+    /// <summary>
+    /// Catching JsonException is enough for an escaped lone surrogate too.
+    /// The serializer rethrows as JsonException the InvalidOperationException that GetString throws for it.
+    /// </summary>
     private static VerdictDto? Deserialize(JsonElement output)
     {
         try
@@ -79,8 +83,7 @@ internal static class VerdictReader
     }
 
     /// <summary>
-    /// A null is no string, so it refuses the answer.
-    /// GetString throws InvalidOperationException for an escaped lone surrogate, which the serializer rethrows as JsonException.
+    /// A null is no string, so a present null refuses the answer, also for an optional member and for an item of an array.
     /// </summary>
     private sealed class StringConverter : JsonConverter<string>
     {

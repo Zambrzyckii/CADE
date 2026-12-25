@@ -11,7 +11,8 @@ internal static class SplitReader
     /// <summary>
     /// A key <see cref="SplitSchema"/> does not name, a key given twice or a null refuses the whole split.
     /// So no key is smuggled in beside the ones CADE reads.
-    /// The word epic is read, so that the rule of the split that refuses an epic child can name it.
+    /// The converter of <see cref="TaskKind"/> reads the word epic, which the schema does not offer.
+    /// So the rule of the split that refuses an epic child can name it.
     /// </summary>
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -27,10 +28,17 @@ internal static class SplitReader
         },
     };
 
-    /// <summary>Null for output that breaks the schema and Refused for output that breaks a rule of the split.</summary>
+    /// <summary>
+    /// Null for output that breaks <see cref="SplitSchema"/>.
+    /// <see cref="SplitAnswer.Refused"/> for output that breaks a rule of the split.
+    /// </summary>
     public static SplitAnswer? Read(JsonElement output) =>
         output.ValueKind == JsonValueKind.Object ? Deserialize(output)?.ToAnswer() : null;
 
+    /// <summary>
+    /// Catching JsonException is enough for an escaped lone surrogate too.
+    /// The serializer rethrows as JsonException the InvalidOperationException that GetString throws for it.
+    /// </summary>
     private static SplitDto? Deserialize(JsonElement output)
     {
         try
@@ -109,8 +117,7 @@ internal static class SplitReader
     }
 
     /// <summary>
-    /// A null is no string, so it refuses the answer.
-    /// GetString throws InvalidOperationException for an escaped lone surrogate, which the serializer rethrows as JsonException.
+    /// A null is no string, so a present null refuses the answer, also for an optional member and for an item of an array.
     /// </summary>
     private sealed class StringConverter : JsonConverter<string>
     {

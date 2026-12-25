@@ -13,7 +13,10 @@ namespace Cade.Adapters.Kafka;
 internal sealed class KafkaRunEventSource(IOptions<KafkaOptions> options, ILogger<KafkaRunEventSource> logger)
     : IRunEventSource
 {
-    /// <summary>The client refuses a consumer without a group. It assigns its partition itself and joins none.</summary>
+    /// <summary>
+    /// The client refuses a consumer without a group.
+    /// The consumer assigns its partition itself and joins none.
+    /// </summary>
     private const string GroupId = "cade-panel";
 
     private const int ReadAheadLimit = 256;
@@ -32,7 +35,7 @@ internal sealed class KafkaRunEventSource(IOptions<KafkaOptions> options, ILogge
     /// <summary>
     /// StartNew gives the reading a thread of its own, because Consume blocks its thread.
     /// The finally block cancels the reading also for a caller that stops reading without cancelling.
-    /// It then awaits the reading task, and the consumer is closed once that task has ended.
+    /// It awaits the reading task, because the consumer is closed only when that task ends.
     /// </summary>
     public async IAsyncEnumerable<RunEvent> ReadAllAsync([EnumeratorCancellation] CancellationToken ct)
     {

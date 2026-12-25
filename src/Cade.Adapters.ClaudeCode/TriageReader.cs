@@ -11,7 +11,8 @@ internal static class TriageReader
     /// <summary>
     /// A key <see cref="TriageSchema"/> does not name or a key given twice refuses the whole triage.
     /// So no key is smuggled in beside the ones CADE reads.
-    /// The word epic is read, so that the rule of the answer that refuses an epic can name the finding.
+    /// The converter of <see cref="TaskKind"/> reads the word epic, which the schema does not offer.
+    /// So the rule of the answer that refuses an epic can name the finding.
     /// </summary>
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -30,12 +31,16 @@ internal static class TriageReader
 
     /// <summary>
     /// Null for output that breaks <see cref="TriageSchema"/>.
-    /// Every other rule, the title of an issue included, waits for <see cref="TriageAnswer.Create"/>.
     /// The adapter does not know which findings the run was given.
+    /// So every other rule, the title of an issue included, waits for <see cref="TriageAnswer.Create"/>.
     /// </summary>
     public static UncheckedTriage? Read(JsonElement output) =>
         output.ValueKind == JsonValueKind.Object ? Deserialize(output)?.ToTriage() : null;
 
+    /// <summary>
+    /// Catching JsonException is enough for an escaped lone surrogate too.
+    /// The serializer rethrows as JsonException the InvalidOperationException that GetString throws for it.
+    /// </summary>
     private static TriageDto? Deserialize(JsonElement output)
     {
         try
@@ -96,8 +101,7 @@ internal static class TriageReader
     }
 
     /// <summary>
-    /// A null is no string, so it refuses the answer.
-    /// GetString throws InvalidOperationException for an escaped lone surrogate, which the serializer rethrows as JsonException.
+    /// A null is no string, so a present null refuses the answer, also for an optional member and for an item of an array.
     /// </summary>
     private sealed class StringConverter : JsonConverter<string>
     {

@@ -43,9 +43,8 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
             cleanup: () => RemoveAsync(spec.Name, CancellationToken.None));
 
     /// <summary>
-    /// The create of the sidecar is part of the use, so a failed create removes the container like a failed start.
-    /// No caller removes a sidecar whose start threw, because RunEnvironment records it only after this method returns.
-    /// A sandbox differs, because SandboxSession removes it after <see cref="StartAsync"/> throws.
+    /// A failed create, start or health wait removes the container here.
+    /// The caller learns of a sidecar only when this method returns.
     /// </summary>
     public async Task StartSidecarAsync(SidecarSpec spec, CancellationToken ct) =>
         await CleanUpOnFailureAsync(

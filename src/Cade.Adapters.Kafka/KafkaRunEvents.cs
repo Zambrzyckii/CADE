@@ -108,7 +108,7 @@ internal sealed class KafkaRunEvents : IRunEvents, IDisposable
         }
     }
 
-    /// <summary>Ended runs are remembered too, up to a limit, because a delivery report can come long after its run.</summary>
+    /// <summary>A run that ended stays remembered up to a limit, as a delivery report can come long after its run.</summary>
     private bool IsFirstDropOf(string run)
     {
         lock (_loggedRunsLock)

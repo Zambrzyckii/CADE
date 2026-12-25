@@ -5,12 +5,10 @@ using Octokit;
 namespace Cade.Adapters.GitHub;
 
 /// <summary>
-/// The one place where an Octokit failure becomes a CADE exception, so that no Octokit type crosses IRepositoryHost.
 /// A rate limit, a 5xx answer and a transport failure become a <see cref="TransientException"/>.
 /// So does a timeout that is not the cancellation of the caller.
 /// A 401 or 403 becomes an <see cref="UnavailableException"/>, because the token needs an operator.
 /// A 404, a 410 and every other refusal become a <see cref="StateChangedException"/>.
-/// The overload that takes missing returns it for a 404 or 410.
 /// The subject names the repository and the number that the call is about.
 /// </summary>
 internal static class GitHubCalls
@@ -35,6 +33,7 @@ internal static class GitHubCalls
         }
     }
 
+    /// <summary>Returns missing for a 404 or a 410.</summary>
     public static Task<T> Guard<T>(Func<Task<T>> call, string subject, T missing, CancellationToken ct) =>
         Guard(
             async () =>

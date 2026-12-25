@@ -207,7 +207,9 @@ internal static class StreamJsonParser
             throw new NotSupportedException();
     }
 
-    /// <summary>Named on the DTO member, because on the options it would be called again for the type it hands back.</summary>
+    /// <summary>
+    /// Named on the DTO member, because on <see cref="Options"/> it would be called again for the type it hands back.
+    /// </summary>
     private sealed class ObjectOrAbsentConverter<T> : JsonConverter<T>
         where T : class
     {

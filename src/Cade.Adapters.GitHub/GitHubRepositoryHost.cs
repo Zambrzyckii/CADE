@@ -270,7 +270,8 @@ internal sealed class GitHubRepositoryHost(IOptions<GitHubOptions> options) : IR
 
     /// <summary>
     /// Only a 404 counts as removed.
-    /// A 410 is a refusal like any other, so the overload of <see cref="GitHubCalls"/> that takes missing does not fit.
+    /// A 410 is a refusal like any other.
+    /// So <see cref="GitHubCalls.Guard{T}(Func{Task{T}}, string, T, CancellationToken)"/> does not fit.
     /// </summary>
     public async Task RemoveLabelsAsync(
         RepositoryId repository, IssueNumber number, IReadOnlyList<WritableLabel> labels, SecretSet secrets, CancellationToken ct)
