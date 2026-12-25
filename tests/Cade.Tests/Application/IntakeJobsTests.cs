@@ -188,8 +188,10 @@ public sealed class IntakeJobsTests
         return new IssueIngest(harness, Preflight(harness), _queue, _ledger, _outbox, _logger);
     }
 
-    // The six kinds that AddCadeApplication registers, so that the preflight reads the review, plan and sweep skills as it
-    // does there.
+    /// <summary>
+    /// Holds the six kinds that AddCadeApplication registers.
+    /// The preflight then reads the review, plan and sweep skills as it does in the worker.
+    /// </summary>
     private static HarnessPreflight Preflight(IHarness harness) =>
         new(
             harness,

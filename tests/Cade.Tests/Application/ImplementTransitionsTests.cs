@@ -92,7 +92,6 @@ public sealed class ImplementTransitionsTests
         return SampleRun.Report(outcome, agentRan ? agent : null, recordSaved, [.. errors]);
     }
 
-    // A requeue goes to queued, and only a requeue has a delay.
     private static (TaskState Next, string? Reason, TimeSpan Delay) Shape(StageResult result) => result switch
     {
         StageResult.Transition transition => (transition.Next, transition.Reason, TimeSpan.Zero),

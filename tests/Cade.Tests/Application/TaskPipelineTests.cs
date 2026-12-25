@@ -1654,9 +1654,11 @@ public sealed class TaskPipelineTests
 
     private const string NoSuchCommit = "0123456789abcdef0123456789abcdef01234567";
 
-    // The task as /fix leaves it: delivered once with pull request 7 and the agent branch on the remote at the pushed commit,
-    // then queued again by the command. The mirror is fetched when the workspace is created, so a test may still change the
-    // remote between this call and the run.
+    /// <summary>
+    /// Leaves the task as the command /fix does.
+    /// It was delivered once with pull request 7, the agent branch is on the remote at the pushed commit, and it is queued again.
+    /// The mirror is fetched when the workspace is created, so a test may still change the remote between this call and the run.
+    /// </summary>
     private static async Task<(Claim Claim, string Pushed)> ClaimContinuationAsync(
         PipelineFixture fixture, string slug, string mergeState = "open", string? command = "fix",
         string request = "Use a shorter name.",
@@ -2270,7 +2272,9 @@ public sealed class TaskPipelineTests
         }
     }
 
-    // Builds its result while it runs, so an exception of the constructor reaches the pipeline like one of a real stage.
+    /// <summary>
+    /// Builds its result while it runs, so an exception of that build reaches the pipeline like one of a real stage.
+    /// </summary>
     private sealed class BuildingStep(TaskState handles, Func<StageResult> build) : ITaskStage
     {
         public TaskState State => handles;

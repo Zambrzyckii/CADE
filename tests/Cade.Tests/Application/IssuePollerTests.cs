@@ -892,6 +892,10 @@ public sealed class IssuePollerTests : IAsyncLifetime
         Assert.Contains($"task/{repaired}/attempt/0/add_labels/restore-{SinceEpoch}", keys);
     }
 
+    /// <summary>
+    /// The policy file becomes a dangling link.
+    /// Such a link passes the File.Exists check of the harness, so File.ReadAllText throws an IOException.
+    /// </summary>
     [Fact]
     public async Task Unreadable_harness_file_skips_every_job_of_the_repository()
     {
@@ -904,7 +908,6 @@ public sealed class IssuePollerTests : IAsyncLifetime
         await _fixture.Execute(
             "update tasks set status = 'awaiting_answer', state_since = @since::timestamptz where slug = 'sample-issue-8'",
             new { since = Since });
-        // A dangling link passes the File.Exists check of the harness, so File.ReadAllText throws an IOException.
         var harness = _fixture.Scenario.Services.GetRequiredService<IHarness>();
         var project = Path.Combine(harness.Location.Value, "projects", "sample");
         File.Delete(Path.Combine(project, "policy.json"));

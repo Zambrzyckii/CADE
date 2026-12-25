@@ -50,8 +50,10 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
 
     public Func<Task>? BeforeListComments { get; set; }
 
-    // Registers an open pull request for the head and base, as if an earlier delivery had created it, so that publishing a
-    // draft for the same head and base updates it. Later numbers continue after it.
+    /// <summary>
+    /// Stands for a pull request that an earlier delivery created, so publishing a draft for the same head and base updates it.
+    /// Later numbers continue after its number.
+    /// </summary>
     public void AddOpenPullRequest(int number, AgentBranch head, BranchName baseBranch, string body = "")
     {
         _open[(head.Value, baseBranch.Value)] = new ExistingPullRequest(
@@ -65,8 +67,10 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
 
     public void FailIssueRead(int number, string message) => _issueReadFailures[number] = message;
 
-    // Makes the named member of this class throw InvalidOperationException for the repository. IdentityAsync has no
-    // repository, so it takes null.
+    /// <summary>
+    /// Makes the member of this class with that name throw InvalidOperationException for the repository.
+    /// IdentityAsync has no repository, so it takes null.
+    /// </summary>
     public void Fail(string member, RepositoryId? repository, string message) =>
         _memberFailures[(member, repository?.ToString())] = message;
 

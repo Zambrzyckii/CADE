@@ -12,14 +12,14 @@ using Cade.Domain.Secrets;
 
 namespace Cade.Tests.Support;
 
-// A run kind with the given steps and options name. It serves the requests whose runs record its kind and has the shape
-// of that kind, as the kinds that AddCadeApplication registers do, and renders no prompt.
+/// <summary>
+/// Its shape is the one of the kind that AddCadeApplication registers for the same RunKind.
+/// It renders no prompt.
+/// </summary>
 internal sealed class StubRunKind(
     RunKind kind, IReadOnlyList<IRunStep> steps, string optionsName = AgentProfileOptions.AgentSectionName)
     : RunKindDefinition(kind, optionsName, ShapeOf(kind), steps)
 {
-    // A review, a plan, a sweep and a triage have the shape of their own kind, and every other kind has the shape of
-    // ImplementKind.
     public static RunKindShape ShapeOf(RunKind kind) => kind switch
     {
         RunKind.Review =>

@@ -238,8 +238,6 @@ public sealed class PushHookReaderTests
                 """git "pu\sh" origin HEAD (accepted over-block, the whole command read back is git pu\sh)""",
                 Blocked,
                 """git "pu\sh" origin HEAD"""),
-            // The bypass classes that the advisor's reviews found, a ${...} or an expansion that spells git, an
-            // extglob group that names git or push and !(...).
             Command(Blocked, "${x:-git} push origin HEAD"),
             Command(Blocked, """${x-git} "push" origin HEAD"""),
             Command(Blocked, "\"${x:-git}\" \"push\" origin HEAD"),
@@ -417,7 +415,10 @@ public sealed class PushHookReaderTests
         return command;
     }
 
-    // The quoting of bash's printf %q for the only special characters Nested meets, a space, a double quote and a backslash.
+    /// <summary>
+    /// Quotes as printf %q of bash does, for the only special characters that Nested meets.
+    /// These are a space, a double quote and a backslash.
+    /// </summary>
     private static string ShellQuote(string text) =>
         string.Concat(text.Select(character => character is ' ' or '"' or '\\' ? "\\" + character : character.ToString()));
 

@@ -12,6 +12,11 @@ public sealed class RunEventPublisherTests
 {
     private static readonly string Token = ScriptedSandboxRuntime.MadeUpToken;
 
+    /// <summary>
+    /// The marker of a cut takes its bytes from the limit.
+    /// So only a token that ends close behind the limit shows a cut that ran before the redaction.
+    /// The second text, the second name and the last call hold such tokens.
+    /// </summary>
     [Fact]
     public void A_secret_is_gone_before_the_cut()
     {
@@ -19,8 +24,6 @@ public sealed class RunEventPublisherTests
         var publisher = PublisherTo(
             port, text => text.Replace(Token, "***", StringComparison.Ordinal), new CapturingLogger<RunEventPublisher>());
 
-        // The marker of a cut takes its bytes from the limit, so only a token that ends close behind the limit shows a cut
-        // that ran before the redaction. The second text, the second name and the last call hold such tokens.
         publisher.Publish(new AgentSaid(new string('x', 4090) + Token));
         publisher.Publish(new AgentSaid(new string('x', 4060) + Token));
         publisher.Publish(new ToolCalled(Token, "toolu_1", null));

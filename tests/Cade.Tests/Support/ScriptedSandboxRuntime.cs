@@ -23,7 +23,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
     private const string DefaultReviewScenario = "review-approve";
     private const string ReviewPrefix = "review-";
 
-    // Joined here, so no file holds it as one string that a secret scan matches.
+    /// <summary>Joined from two parts, so no file holds it as one text that a secret scan matches.</summary>
     public static readonly string MadeUpToken = string.Concat("ghp_", "0123456789abcdefghijklmnopqrstuvwxyz");
 
     private readonly object _gate = new();
@@ -83,8 +83,11 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
         return this;
     }
 
-    // Agent sandboxes take the queued scenarios in order and the last one repeats. A sandbox whose command asks for a
-    // verdict takes the queued review scenarios the same way and answers review-approve when none is queued.
+    /// <summary>
+    /// Agent sandboxes take the queued scenarios in order, and the last one repeats.
+    /// A sandbox whose command asks for a verdict takes the scenarios that start with review- the same way.
+    /// It answers review-approve when none is queued.
+    /// </summary>
     public ScriptedSandboxRuntime Then(string scenario)
     {
         (scenario.StartsWith(ReviewPrefix, StringComparison.Ordinal) ? _reviewScenarios : _agentScenarios).Add(scenario);
@@ -425,8 +428,9 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             });
     }
 
-    // The recording of review-changes with a first reason of 190 characters and a space, followed by LeakedSecret, so the
-    // secret crosses character 200 of the reason.
+    /// <summary>
+    /// The first reason is 190 characters and a space before LeakedSecret, so the secret crosses character 200 of the reason.
+    /// </summary>
     private IEnumerable<OutputLine> LeakingReview() =>
         Lines("review-changes.jsonl").Select(
             line => line with
