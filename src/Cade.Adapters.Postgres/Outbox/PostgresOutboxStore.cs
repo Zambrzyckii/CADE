@@ -160,7 +160,7 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
 
     /// <summary>
     /// The finally block disposes the connection and the transaction only when no claim was built.
-    /// A claim owns both from its construction.
+    /// A <see cref="PostgresOutboxClaim"/> owns both from its construction.
     /// </summary>
     private async Task<ClaimAttempt> TryClaimAsync(CancellationToken ct)
     {
@@ -254,7 +254,7 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
     }
 
     /// <summary>
-    /// A result with none of the fields that <see cref="PostgresOutboxClaim"/> writes is an action that returned Done.
+    /// A result with none of the fields that <see cref="PostgresOutboxClaim"/> writes is an <see cref="OutboxResult.Done"/>.
     /// </summary>
     private static OutboxResult ReadResult(string key, string? json)
     {

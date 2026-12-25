@@ -440,7 +440,6 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
 
     /// <summary>
     /// The conflict target of the insert is the unique index decisions_open, which keeps one open merge decision per task.
-    /// An attempt that proposes nothing writes no row, so the first proposal stands through a continuation the owner asked for.
     /// </summary>
     private static async Task InsertProposalAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, TaskKey task, MergeProposal proposal, CancellationToken ct)

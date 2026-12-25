@@ -233,7 +233,8 @@ internal sealed class PostgresOutboxClaim(
     }
 
     /// <summary>
-    /// An epic already waits for the owner when its proposal is posted, so a lost proposal parks it from AwaitingDecision.
+    /// An epic waits for the owner once its proposal is posted.
+    /// So a lost proposal parks it from <see cref="TaskState.AwaitingDecision"/>.
     /// The label of the proposal has a key of its own and parks nothing, because the owner can still read the proposal.
     /// </summary>
     private static async Task ParkTaskAsync(
@@ -272,8 +273,8 @@ internal sealed class PostgresOutboxClaim(
     }
 
     /// <summary>
-    /// The select reads no key, and the key is computed instead.
-    /// It is the key of the row, because the pipeline writes the push of an attempt without a purpose.
+    /// The select reads no key.
+    /// The key built here is that of the row, because the pipeline writes the push of an attempt without a purpose.
     /// </summary>
     private async Task<IReadOnlyList<PushBranchPayload>> PushPayloadsAsync(TaskKey task, int attempt, CancellationToken ct)
     {

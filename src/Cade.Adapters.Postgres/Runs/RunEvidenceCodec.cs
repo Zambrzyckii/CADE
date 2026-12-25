@@ -14,15 +14,18 @@ using Cade.Domain.Tasks;
 namespace Cade.Adapters.Postgres.Runs;
 
 /// <summary>
-/// Every read throws <see cref="StoredDataException"/> naming the run whose row holds the value.
-/// That covers a stored value that is no valid JSON and one that the domain refuses.
+/// A read throws <see cref="StoredDataException"/> for a stored value that is no valid JSON or that the domain refuses.
+/// The error names the run whose row holds the value.
 /// </summary>
 internal static class RunEvidenceCodec
 {
     private const string Table = "runs";
     private const string Replacement = "�";
 
-    /// <summary>The name of the checks rung in reports stored before 2026-12-16. It is read as Checks.</summary>
+    /// <summary>
+    /// The name of the checks rung in reports stored before 2026-12-16.
+    /// It is read as <see cref="ChecksRung.RungName"/>.
+    /// </summary>
     private const string RetiredChecksRungName = "Verification";
 
     /// <summary>

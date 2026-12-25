@@ -145,8 +145,7 @@ internal static class OutboxPayloadCodec
     }
 
     /// <summary>
-    /// Label holds the name of the label.
-    /// The constructor of the payload refuses agent without the approving comment, or for a finding, again on every read.
+    /// <see cref="CreateIssuePayload"/> refuses agent without the approving comment, or for a finding, again on every read.
     /// A row written before findings were filed has no finding member.
     /// </summary>
     private sealed record CreateIssueDto(

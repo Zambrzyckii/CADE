@@ -9,7 +9,7 @@ internal static class Json
     private const string Replacement = "�";
 
     /// <summary>
-    /// Not strict about a missing member or a null, because a stored evidence row may hold either.
+    /// Not strict, because a stored evidence row may omit a member or hold a null.
     /// A codec that needs the strictness copies these options and adds it.
     /// </summary>
     internal static readonly JsonSerializerOptions Database = new(JsonSerializerDefaults.Web)

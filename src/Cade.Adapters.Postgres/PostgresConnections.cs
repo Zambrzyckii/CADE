@@ -5,8 +5,7 @@ namespace Cade.Adapters.Postgres;
 
 /// <summary>
 /// Opens every connection of the adapter.
-/// An <see cref="NpgsqlException"/> whose IsTransient is true becomes a <see cref="TransientException"/>.
-/// Examples are a refused or timed-out connection and a server that accepts no more connections.
+/// A failure whose <see cref="NpgsqlException.IsTransient"/> is true becomes a <see cref="TransientException"/>.
 /// Every other failure passes unchanged.
 /// </summary>
 internal static class PostgresConnections

@@ -67,7 +67,7 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
     }
 
     /// <summary>
-    /// The last statement finds an unopened child by the key of its action.
+    /// The last select finds an unopened child by the key of its action.
     /// Its payload is no help, because an action can have failed for a payload that does not read.
     /// </summary>
     public async Task<IReadOnlyList<EpicStatus>> EpicsAsync(CancellationToken ct)
@@ -257,7 +257,7 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
 
     /// <summary>
     /// An open row can lack pushed_sha, because no check constraint ties it to merge_state.
-    /// The refusal is an InvalidInputException, the only type that TaskSql.Stored turns into the error naming the column.
+    /// The refusal is an <see cref="InvalidInputException"/>, because <see cref="TaskSql.Stored{T}"/> wraps no other type.
     /// </summary>
     private static CommitId RequiredCommit(string? sha) =>
         sha is null ? throw new InvalidInputException("Commit id is missing.") : CommitId.Parse(sha);
@@ -298,8 +298,7 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
             : null);
 
     /// <summary>
-    /// The conflict target is the unique pair of task and pull request number.
-    /// It keeps one round per pull request, whoever writes it first.
+    /// The unique pair of task and pull request number keeps one round per pull request, whoever writes it first.
     /// </summary>
     private static async Task<bool> InsertRoundAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, ReviewRound round, CancellationToken ct)
