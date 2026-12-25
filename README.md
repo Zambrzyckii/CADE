@@ -1,74 +1,143 @@
-# CADE
+<p align="center">
+<a href="https://cade.team"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.svg"><img src="docs/assets/readme/hero.svg" alt="CADE, a software factory for your open issues, the night shift, the small fixes and your backlog" width="100%"></picture></a>
+</p>
 
-CADE (Controlled Agent Development Engine) is a self-hosted harness that runs Claude Code in Docker sandboxes and
-turns tasks into pull requests. It gives the agent a fresh copy of the target repository behind an egress proxy,
-then pushes the result as an `agent/<task>` branch with a pull request that a person reviews and merges.
+<p align="center">
+<a href="https://cade.team"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/button-site-dark.svg"><img src="docs/assets/readme/button-site.svg" alt="Visit cade.team" height="42"></picture></a>
+<a href="#from-an-issue-to-a-pull-request"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/button-how-dark.svg"><img src="docs/assets/readme/button-how.svg" alt="How it works" height="42"></picture></a>
+<a href="docs/operations/setup.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/button-setup-dark.svg"><img src="docs/assets/readme/button-setup.svg" alt="Setup guide" height="42"></picture></a>
+<a href="docs/README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/button-docs-dark.svg"><img src="docs/assets/readme/button-docs.svg" alt="Documentation" height="42"></picture></a>
+</p>
 
-## Status
+<p align="center">
+<b>CADE is a software factory that runs in your own cloud.</b><br>
+You label a GitHub issue. An agent writes the change, your checks run,<br>
+a second agent reads the diff, and a pull request arrives.
+</p>
 
-Stage 0, the walking skeleton, is done. A one-shot command ran the five stage 0 tasks against Claushh, eight runs in
-all, and opened two pull requests. The command is gone. CADE is now a worker that takes tasks from a Postgres queue.
+<br>
 
-## Quick start
+<h2 align="center">From an issue to a pull request</h2>
 
-Everything runs on Linux from the repository root. [Setup](docs/operations/setup.md) has the details and the
-expected output of the checks, the proxy and the commands, and [Sandbox image](docs/architecture/sandbox-image.md) has
-those of the image build.
+<p align="center">
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/how-it-works-dark.svg"><img src="docs/assets/readme/how-it-works.svg" alt="An issue gets the label agent, a writer changes the code in a sandbox, checks and a reviewer read the commit, and the pull request is merged" width="100%"></picture>
+</p>
 
-1. Install Docker with the compose plugin, the .NET 10 SDK, a global git identity and a logged-in GitHub CLI.
-2. Create `~/.config/cade/secrets.env` with mode 600, holding `CLAUDE_CODE_OAUTH_TOKEN` and `CADE_GITHUB_TOKEN`, as
-   [Setup](docs/operations/setup.md#secrets) describes.
-3. Create the database password file `~/.config/cade/postgres.env` with mode 600, as the section
-   [Database](docs/operations/setup.md#database) of Setup describes. Compose fails without it.
-4. Check the PC.
+1. **Label an issue.** Put the label `agent` on it. CADE reads your repositories every minute and queues what is ready.
+2. **An agent writes the change.** It works on a branch of its own in a Docker sandbox, where it reads, edits and tests.
+3. **Checks, then a second agent.** The commit goes through the checks of your project. Then a reviewer reads the diff.
+   When one of them says no, a fix run starts, twice at most.
+4. **A pull request arrives.** Write `/fix` on it with what to change, and an agent goes back to work.
 
-   ```bash
-   scripts/preflight.sh
-   ```
+<br>
 
-5. Build and verify the sandbox image.
+<h2 align="center">An agent for every job</h2>
 
-   ```bash
-   scripts/build-sandbox-image.sh
-   scripts/verify-sandbox-image.sh
-   ```
+<p align="center">
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/agents-dark.svg"><img src="docs/assets/readme/agents.svg" alt="Planner, writer, reviewer, night sweep and triage pass work to each other between your issues and your pull requests" width="100%"></picture>
+</p>
 
-6. Start the proxy and the database and check the egress rules.
+No agent does everything. Each one gets a narrow job and its own limits, and hands its result to the next.
 
-   ```bash
-   docker compose -f deploy/compose.yaml up -d --wait
-   scripts/check-egress.sh
-   ```
+| Role | Its job | Runs on |
+|---|---|---|
+| **Planner** | Splits an epic into issues that you approve | Opus 5.6 |
+| **Writer** | Changes the code and runs the tests | Sonnet 5.6 |
+| **Reviewer** | Reads the diff with the review rules of your project | Sonnet 5.6 |
+| **Night sweep** | Looks for problems while nobody waits | Sonnet 5.6 |
+| **Triage** | Judges every finding and proposes the real ones as issues | Sonnet 5.6 |
 
-7. Start the worker. It applies the database migrations, cleans up after a worker that died and then waits for tasks. It
-   needs a line in `harness/projects.json` that maps the target repository to `<name>`, and the files
-   `harness/projects/<name>/CLAUDE.md` with the rules for the repository, `harness/projects/<name>/verifiers.json` with
-   its checks, `harness/projects/<name>/review-skill.md` with the review rules, `harness/projects/<name>/plan-skill.md`
-   with the rules for splitting an epic and `harness/projects/<name>/policy.json` with its policy, as [Harness](docs/architecture/harness.md#router) describes.
-   `harness/projects/claushh/` is the one for Claushh. Leave it running and use a second terminal for the next step.
+The model of each role is one line of [configuration](docs/operations/configuration.md).
 
-   ```bash
-   dotnet run --project src/Cade.Worker -- worker
-   ```
+<br>
 
-8. Enqueue a task. The worker takes it, runs it in a sandbox and delivers a pull request. Stop the worker with Ctrl+C.
+<h2 align="center">Many runs, one conversation</h2>
 
-   ```bash
-   dotnet run --project src/Cade.Worker -- enqueue --repo <owner>/<name> --task <task file> --base main
-   ```
+<p align="center">
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/network-dark.svg"><img src="docs/assets/readme/network.svg" alt="A turning sphere where every dot is one run of an agent, with you in the middle" width="100%"></picture>
+</p>
 
-   It prints `task <id> (<row id>): queued`. [Setup](docs/operations/setup.md#read-a-tasks-state) shows how to read the
-   state of the task, and [Setup](docs/operations/setup.md#retry-a-task) how to retry one that waits for you.
+<p align="center">
+Every dot is one run of an agent. The threads are what the runs hand to each other, and all of it starts with you.
+</p>
 
-Issues are the second way in. When `Cade__Intake__Repositories__0__Repository` names a repository, the worker reads the
-open issues that you opened and labelled `agent` there, queues the ready ones as tasks and comments on the others.
-[Setup](docs/operations/setup.md#enable-intake-for-a-repository) has the steps and [Intake](docs/architecture/intake.md)
-the rules.
+<br>
 
-## Documentation
+<h2 align="center">It looks for problems while you sleep</h2>
 
-[docs/README.md](docs/README.md) is the index of the architecture pages and the operations guides.
+<p align="center">
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/night-dark.svg"><img src="docs/assets/readme/night.svg" alt="A night run reads the files of a repository and turns three of five findings into issues" width="100%"></picture>
+</p>
 
-## License
+<p align="center">
+The night is a good time for long, repetitive work, because nobody has to wait for it.<br>
+A sweep reads the repository, a triage judges what it found, and in the morning you pick the issues you want.
+</p>
 
-The project's code is under the [MIT License](LICENSE).
+<br>
+
+<h2 align="center">An agent you can leave alone</h2>
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/safety-sandbox-dark.svg"><img src="docs/assets/readme/safety-sandbox.svg" alt="Containers appear, work and go away" width="100%"></picture>
+
+**A sandbox per run**<br>
+Every run gets a Docker container of its own with 4 GiB and 2 CPUs. It is thrown away after the run.
+
+</td>
+<td width="50%" valign="top">
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/safety-door-dark.svg"><img src="docs/assets/readme/safety-door.svg" alt="A run reaches the outside only through a proxy" width="100%"></picture>
+
+**One door out**<br>
+The network of a run has no route to the outside. A proxy with an allowlist is the only way out.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/safety-secrets-dark.svg"><img src="docs/assets/readme/safety-secrets.svg" alt="A scan finds a token and stops the run" width="100%"></picture>
+
+**Secrets are caught**<br>
+Every change goes through a secret scan. A run that leaked one is stopped and nothing of it is pushed.
+
+</td>
+<td width="50%" valign="top">
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/safety-merge-dark.svg"><img src="docs/assets/readme/safety-merge.svg" alt="A pull request waits before it is merged" width="100%"></picture>
+
+**It waits for you**<br>
+A project starts with every pull request waiting for you, and a change to your CI workflows is always held.
+
+</td>
+</tr>
+</table>
+
+<br>
+
+<h2 align="center">Read the code, run it yourself</h2>
+
+CADE is a .NET 10 worker in front of a Postgres queue, with Docker sandboxes behind an egress proxy. The technical side
+lives in the docs.
+
+| Page | What it answers |
+|---|---|
+| **[Setup guide](docs/operations/setup.md)** | How to get from a Linux machine to the first pull request |
+| **[Architecture](docs/architecture/overview.md)** | How a task moves through the worker, the sandbox and GitHub |
+| **[Configuration](docs/operations/configuration.md)** | Where models, limits and the night window are set |
+| **[Troubleshooting](docs/operations/troubleshooting.md)** | What a failure looks like and how to fix it |
+| **[All documentation](docs/README.md)** | Every other page, with the glossary |
+
+<br>
+
+<p align="center">
+<a href="https://cade.team"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/footer-dark.svg"><img src="docs/assets/readme/footer.svg" alt="CADE, a software factory for your backlog, in your own cloud" width="100%"></picture></a>
+</p>
+
+<p align="center">
+<a href="https://cade.team">cade.team</a> &nbsp;·&nbsp; <a href="LICENSE">MIT License</a>
+</p>
