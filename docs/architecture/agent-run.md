@@ -598,6 +598,8 @@ entry of its own.
 `TriageReader.Read` returns `null` for output that breaks the schema, and the parser then returns only `SessionFinished`.
 It takes a `null` for one of the last three fields as a missing one, and refuses every other `null`. Otherwise it returns
 an `UncheckedTriage`. The adapter does not know which findings the run was given, so it checks no rule beyond the shape.
+The word `epic` is outside the enum of the schema, but the reader reads it, so the rule of `TriageAnswer.Create` that
+refuses an epic names the finding.
 
 `TriageAnswers.For(returned, input, redact)` in `src/Cade.Application/Night/TriageAnswers.cs` checks the answer. It passes
 every text of the answer through `redact` first and then calls `TriageAnswer.Create` in
