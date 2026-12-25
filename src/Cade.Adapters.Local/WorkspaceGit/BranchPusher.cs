@@ -76,8 +76,10 @@ internal static class BranchPusher
             : (_, _, _) =>
                 new UsernamePasswordCredentials { Username = credentials.Username, Password = credentials.Password.Value };
 
-    // Reads the tip from the refs the remote advertises, without a fetch, so the git directory does not change. The git
-    // directory holds the whole history of commit, so a tip it does not hold is not in that history.
+    /// <summary>
+    /// Reads the tip from the refs the remote advertises, without a fetch, so the git directory does not change.
+    /// The git directory holds the whole history of the commit, so a tip it does not hold is not in that history.
+    /// </summary>
     private static void RefuseUnlessFastForward(
         OwnedGitDirectory owned, Remote remote, CredentialsHandler? credentials, AgentBranch branch, CommitId commit)
     {

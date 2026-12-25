@@ -1,6 +1,6 @@
 namespace Cade.Domain.Findings;
 
-// What the triage is told about a finding. Evidence and Category are null for a finding of the reviewer.
+/// <summary>Evidence and Category are null for a finding of the reviewer.</summary>
 public sealed record FindingSummary(
     FindingKey Key,
     FindingSource Source,

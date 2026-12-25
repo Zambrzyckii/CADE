@@ -133,8 +133,10 @@ internal static class CommandHostExtensions
         }
     }
 
-    // An options failure is a value the operator fixes, so only its message is printed, one line for each failed option.
-    // Any other exception that is no CadeException is a bug, so its stack goes to the log as well.
+    /// <summary>
+    /// Prints only the message of an options failure, one line for each failed option, because the operator fixes that value.
+    /// Logs the stack as well for any other exception that is no <see cref="CadeException"/>, because that one is a bug.
+    /// </summary>
     private static ExitCode ReportFailure(IHost host, Exception exception)
     {
         var output = host.Services.GetRequiredService<CommandOutput>();

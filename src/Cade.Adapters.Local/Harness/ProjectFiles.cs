@@ -124,8 +124,10 @@ internal static class ProjectFiles
 
     internal static InvalidInputException Invalid(string path, string rule) => new($"Harness file '{path}' is invalid, {rule}.");
 
-    // A modifier and not a converter, because a converter for List<T> reads the elements itself and the serializer then
-    // loses the JSON path of every error inside an element.
+    /// <summary>
+    /// A modifier and not a converter, because a converter for a list reads the elements itself.
+    /// The serializer then loses the JSON path of every error inside an element.
+    /// </summary>
     private static void RefuseNullListElements(JsonTypeInfo typeInfo)
     {
         foreach (var property in typeInfo.Properties)
@@ -139,7 +141,9 @@ internal static class ProjectFiles
 
     private static bool IsList(Type type) => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>);
 
-    // A JsonException without a message makes the serializer write its own, which names the list type and its JSON path.
+    /// <summary>
+    /// The JsonException has no message, so the serializer writes its own, which names the list type and its JSON path.
+    /// </summary>
     private static object? NonNullElements(object? list) =>
         list is IList elements && elements.Contains(null) ? throw new JsonException() : list;
 
@@ -325,6 +329,10 @@ internal static class ProjectFiles
             ? parsed
             : throw Invalid(path, $"routine category '{name}' kind '{kind}' must be one of spec, feature, fix, chore");
 
+    /// <summary>
+    /// <see cref="RejectNulls"/> checks the environment values, because RespectNullableAnnotations checks no dictionary value.
+    /// <see cref="RefuseNullListElements"/> refuses null list elements only.
+    /// </summary>
     private static SidecarDefinition Sidecar(
         string path, SidecarDocument document, HashSet<string> names, HashSet<string> variables)
     {
@@ -339,8 +347,6 @@ internal static class ProjectFiles
             throw Invalid(path, $"sidecar name '{name}' is used twice");
         }
 
-        // RespectNullableAnnotations does not check dictionary values, and RefuseNullListElements refuses null list
-        // elements only.
         RejectNulls(path, $"sidecar '{name}' environment", document.Environment.Values);
         var image = ImageWithTag(document.Image) ?? throw Invalid(path, $"sidecar '{name}' image must name a tag");
         if (document.Ready.Count == 0)

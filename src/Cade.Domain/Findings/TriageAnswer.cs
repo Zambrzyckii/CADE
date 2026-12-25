@@ -5,12 +5,15 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Domain.Findings;
 
-// The triage after CADE compared it with the findings it sent. Only Create builds an Accepted, so code that takes one never
-// sees an answer that nothing checked.
+/// <summary>
+/// Only <see cref="Create"/> builds an <see cref="Accepted"/>, so code that takes one never sees an answer that nothing checked.
+/// </summary>
 public abstract record TriageAnswer
 {
-    // TaskSpec reads "#<number>" only for the id of an issue task. The issue has no number yet, and a dependency on the
-    // number of the sample is refused like every other.
+    /// <summary>
+    /// A sample id, because <see cref="TaskSpec"/> reads a reference by issue number only for the id of an issue task.
+    /// The issue has no number yet, and a dependency on the number of the sample is refused like every other.
+    /// </summary>
     private static readonly TaskId SampleIssue = IssueTaskIds.For(project: "finding", number: 1);
 
     public sealed record Accepted : TriageAnswer
@@ -22,9 +25,11 @@ public abstract record TriageAnswer
 
     public sealed record Refused(IReadOnlyList<string> Problems) : TriageAnswer;
 
-    // The verdicts are written by an agent, so a broken rule is a problem line that names the finding and not an exception.
-    // One problem refuses the whole answer, because a partial one would leave findings half judged.
-    // Two duplicates that name each other would both be lost, so no duplicate names a finding that this answer calls one too.
+    /// <summary>
+    /// A broken rule is a problem line that names the finding and not an exception, because an agent wrote the verdicts.
+    /// One problem refuses the whole answer, because a partial one would leave findings half judged.
+    /// No duplicate names a finding that this answer calls a duplicate too, because two that name each other would both be lost.
+    /// </summary>
     public static TriageAnswer Create(
         UncheckedTriage returned, IReadOnlyList<FindingKey> toJudge, IReadOnlyList<FindingKey> context)
     {
@@ -61,8 +66,10 @@ public abstract record TriageAnswer
         return problems.Count == 0 ? new Accepted(items) : new Refused(problems);
     }
 
-    // A triage cannot give a parent or a dependency. A heading inside the text of a field can, and the issue would get it once
-    // the owner starts it. TaskSpec reads the issue here as it does in the intake, so both find the same.
+    /// <summary>
+    /// Refuses a parent or a dependency, which a heading inside the text of a field would give once the owner starts the issue.
+    /// Reads the issue with <see cref="TaskSpec"/> as the intake does, so both find the same problems.
+    /// </summary>
     public static IReadOnlyList<string> SpecProblems(IssueBody issue)
     {
         var markdown = $"# {issue.Title}\n\n{issue.Render(null, null, [])}";

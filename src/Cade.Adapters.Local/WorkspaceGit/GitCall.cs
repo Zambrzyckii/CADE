@@ -3,12 +3,12 @@ using LibGit2Sharp;
 
 namespace Cade.Adapters.Local.WorkspaceGit;
 
-// The one place where a LibGit2Sharp failure becomes a CADE exception. Every member of LibGit2WorkspaceGit and the work
-// of GitWorkspaceStore.CreateAsync and CheckOutAsync runs inside Run. A UserCancelledException while ct is cancelled is the
-// abort that a progress handler asked for, so it becomes the OperationCanceledException of ct. A NotFoundException means
-// that a branch, a commit or an object that git was asked for is missing, so it becomes a StateChangedException.
 internal static class GitCall
 {
+    /// <summary>
+    /// A UserCancelledException while ct is cancelled is the abort that a progress handler asked for.
+    /// It becomes the OperationCanceledException of ct.
+    /// </summary>
     public static T Run<T>(Func<T> call, CancellationToken ct)
     {
         try

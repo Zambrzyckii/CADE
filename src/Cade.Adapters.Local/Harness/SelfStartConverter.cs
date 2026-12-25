@@ -3,8 +3,10 @@ using System.Text.Json.Serialization;
 
 namespace Cade.Adapters.Local.Harness;
 
-// The serializer checks no member of a type that has its own converter, so this one refuses an unknown, a missing and a
-// repeated member itself.
+/// <summary>
+/// The serializer checks no member of a type that has its own converter.
+/// This one therefore refuses an unknown, a missing and a repeated member itself.
+/// </summary>
 internal sealed class SelfStartConverter : JsonConverter<SelfStartDocument>
 {
     public override SelfStartDocument Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
