@@ -378,10 +378,6 @@ for a run and `NightLoop` the others, see [Worker](worker.md#night-loop).
 The updates change only a row without an outcome, so an outcome is written once. Those of one job throw
 `InvalidOperationException` when there is no such row. `FinishAsync` removes a NUL character from `reason`.
 
-##### IJobLedger
-
-`EndInterruptedAsync` keeps the progress and the cost of every job it ends.
-
 | Column | Meaning |
 |---|---|
 | `id` | The key, `JobKey` in `src/Cade.Domain/Jobs/JobKey.cs` |
@@ -396,6 +392,10 @@ The updates change only a row without an outcome, so an outcome is written once.
 | `runs_started` | How many runs the job started, 0 by default and never negative. It counts a run that left no `runs` row too |
 | `cost_usd` | What those runs cost in US dollars, 0 by default and never negative. A run that is up or reported no cost counts with its budget, so the sum can be above that of `runs.total_cost_usd` |
 | `created_at`, `finished_at` | When the row was written, set by the database, and when the job ended, or null |
+
+##### IJobLedger
+
+`EndInterruptedAsync` keeps the progress and the cost of every job it ends.
 
 #### `findings`
 

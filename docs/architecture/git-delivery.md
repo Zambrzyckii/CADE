@@ -564,10 +564,6 @@ A 404 is mapped in two places only, and `FindIssueAsync` also maps a 410, which 
 because a label that is not on the issue is already removed. Every other failure becomes a CADE exception, see
 [Failures of GitHub](#failures-of-github).
 
-#### IRepositoryHost
-
-`Body` of a `ReviewSnapshot` and of a `ReviewCommentSnapshot` is an empty text when GitHub has none.
-
 The filter on the creator is a request parameter, and the caller still compares the author of each issue. Logins can be
 renamed and taken by another person, so code that decides who owns an issue or a comment compares `HostUser.Id` and never
 the login. Octokit 14 gives an `Issue` no author association and an `IssueComment` no issue number, so the snapshots carry

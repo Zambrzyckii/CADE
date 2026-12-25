@@ -118,13 +118,13 @@ reads the state. The issue poller writes the report with the same purpose, see [
 method reads those keys with one query for the whole list. The issue poller reads it at the start of the pass for each
 repository.
 
+`MergeStateOfAsync` returns `merge_state` of a task, or null when the task has no pull request.
+
 #### IIssueLedger
 
-`IssueTasksAsync` reads `ProposedSplit`, `ProposalPending` and the state of a task at one moment.
 The outbox records a created issue in the transaction that ends its action.
-An issue that CADE filed for the task is therefore never missing from both.
-
-`MergeStateOfAsync` returns `merge_state` of a task, or null when the task has no pull request.
+An issue that CADE filed for the task is therefore never missing from both `ProposedSplit` and `ProposalPending`.
+`AcceptFindingAsync` and `RejectFindingAsync` return `AlreadyDecided` and change nothing when the finding has no open decision.
 
 ### Claim
 
