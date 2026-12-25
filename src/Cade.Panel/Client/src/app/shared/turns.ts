@@ -18,7 +18,8 @@ export function turnsOf(events: RunEventMessage[]): Turn[] {
         break;
       case 'tool-called': {
         let turn = turns.at(-1);
-        if (!turn) {
+        // The text of this call can be among the lost events, so the call does not join the turn before the gap.
+        if (!turn || lostBefore) {
           turn = { seq: event.seq, at: event.at, say: null, calls: [], lostBefore };
           turns.push(turn);
         }

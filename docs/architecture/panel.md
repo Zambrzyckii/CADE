@@ -177,9 +177,10 @@ without one is followed again after a second, which covers a follower that the l
 lost.
 
 `turnsOf` in `src/app/shared/turns.ts` groups the messages into turns. An `agent-said` opens a turn. A `tool-called` adds
-a call to the open turn, or opens a turn without a text. A `tool-returned` ends the call with its id. `lostBefore` is true
-for a turn whose first message does not follow the number before it. A turn and a call carry the number of the message
-that brought them. `callsOf` gives every call in order.
+a call to the open turn. It opens a turn without a text when there is no turn yet or when its number does not follow the
+number before it, because its text can be among the lost events. A `tool-returned` ends the call with its id. `lostBefore`
+is true for a turn whose first message does not follow the number before it. A turn and a call carry the number of the
+message that brought them. `callsOf` gives every call in order.
 
 `src/app/shared/words.ts` turns the stored words of a state, a run, a night and a finding, and the name of a tool, into
 what a page shows. It also writes a duration, a time of day, a cost and a count, and it names the six steps of the line.
