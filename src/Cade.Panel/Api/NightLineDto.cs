@@ -8,8 +8,7 @@ internal sealed record NightLineDto(
     bool Interrupted, LiveRunDto? Run)
 {
     /// <summary>
-    /// <see cref="CostUsd"/> is null while the night has no outcome.
-    /// A run gets its row only when it ends, so the sum of an open night would leave out the run that still works.
+    /// <see cref="CostUsd"/> is null while the night has no outcome, because the sum would leave out the run that still works.
     /// </summary>
     public static NightLineDto For(NightRow night, LiveRunDto? run) => new(
         Job: night.Job.Value,

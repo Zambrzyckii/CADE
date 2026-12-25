@@ -55,7 +55,6 @@ export class TurnView {
   readonly role = input.required<Role>();
   readonly live = input.required<boolean>();
   readonly newest = input.required<boolean>();
-  /** A turn or a call with a higher number came after the page was opened and slides in. */
   readonly freshAfter = input.required<number>();
 
   protected readonly roleWord = roleWord;
@@ -65,10 +64,7 @@ export class TurnView {
   protected readonly working = computed(() => this.live() && this.newest());
   protected readonly open = computed(() => this.pinned() ?? this.working());
 
-  /**
-   * The calls of a turn that was never open stay out of the page, which keeps a long run light.
-   * Once drawn they stay, so that the fold can close over them.
-   */
+  /** Once drawn the calls stay, so that the fold can close over them. */
   protected readonly drawn = linkedSignal<boolean, boolean>({
     source: this.open,
     computation: (open, previous) => open || (previous?.value ?? false),
@@ -83,7 +79,6 @@ export class TurnView {
   });
 }
 
-/** A file that was read or changed twice counts as one file. */
 function summaryOf(calls: Call[]): string {
   const of = (verb: string) => calls.filter(call => call.verb === verb);
   const files = (verb: string) => new Set(of(verb).map(call => call.detail)).size;

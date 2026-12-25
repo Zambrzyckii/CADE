@@ -41,7 +41,6 @@ export class AgentsPage {
   });
 }
 
-/** A chosen role whose runs have left the answer has no tile. The choice stays, and all runs show until the role is back. */
 function pageOf(runs: RunLine[], chosen: Crew) {
   const wrong = runs.filter(run => run.wentWrong);
   const tiles = tilesOf(runs, wrong.length);
@@ -71,10 +70,7 @@ function subOf(runs: number, wrong: number): string {
   return `${countWord(runs, 'run')} in the last seven days, the newest on top. ${went} of them went wrong.`;
 }
 
-/**
- * A row leads to its run, and a row of the checks to its task.
- * The key holds the role, because the line of the checks can carry the id of a run.
- */
+/** The key holds the role, because the line of the checks can carry the id of a run. */
 function rowOf(run: RunLine) {
   const checks = run.role === 'checks';
   const link = checks ? (run.task ? ['/tasks', run.task.key] : null) : ['/runs', run.id];
@@ -107,7 +103,6 @@ function costOf(run: RunLine): string {
   return run.status === 'live' && run.role !== 'checks' ? 'open' : '';
 }
 
-/** The day and the time of the browser, as "today, 14:02". */
 function startedWord(at: string): string {
   const days = daysAgo(at);
   const day = days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;

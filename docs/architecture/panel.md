@@ -498,6 +498,8 @@ A run that holds the report of its checks is followed by a line with the role `c
 verifier run, or the id of the run with `/checks` when the report has none. It starts at `verifiedAt`, its outcome is
 `passed` or `failed`, and its reason is the first failed rung with its summary. Its kind, model, duration, cost, turns
 and tool calls are `null`.
+The report and `verifiedAt` are written together, so a run that holds a report without `verifiedAt` is broken data and
+throws `StoredDataException`.
 
 The `step` of a task is its place on the line of the pages, from 0 for the queue to 5 for the delivery, and 6 once the
 task left the line.

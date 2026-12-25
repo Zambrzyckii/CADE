@@ -4,10 +4,6 @@ using Cade.Domain.Runs;
 
 namespace Cade.Panel.Api;
 
-/// <summary>
-/// A member that an event does not have is left out of the JSON.
-/// The other answers of the panel write a null instead.
-/// </summary>
 internal sealed record RunEventMessageDto(int Seq, DateTimeOffset At, string Type)
 {
     private const string RunStartedType = "run-started";

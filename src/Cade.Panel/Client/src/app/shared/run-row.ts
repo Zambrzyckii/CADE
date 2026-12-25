@@ -44,7 +44,6 @@ export class RunRow {
   protected readonly resultWord = resultWord;
   protected readonly runName = runName;
 
-  /** The line colours only what went wrong and what waits for the owner. */
   protected readonly tone = computed(() => {
     const tone = runTone(this.run());
     return tone === 'bad' || tone === 'wait' ? tone : 'soft';
@@ -62,7 +61,6 @@ export class RunRow {
     return cost === null ? '' : moneyWord(cost);
   });
 
-  /** Null for an ended run, and for the checks, which have no page of their own. */
   protected readonly watching = computed(() => {
     const { role, status } = this.run();
     if (role === 'checks' || status === 'ended') {

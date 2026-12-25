@@ -1,12 +1,9 @@
 import type { RunEventMessage } from '../api/answers';
 import { otherToolVerb, toolVerb } from './words';
 
-/** seq is the number of the message that brought the call. It names the call within a run. */
 export interface Call { seq: number; id: string; verb: string; detail: string; state: 'running' | 'ok' | 'failed' }
-/** seq is the number of the message that opened the turn. It names the turn within a run. */
 export interface Turn { seq: number; at: string; say: string | null; calls: Call[]; lostBefore: boolean }
 
-/** A call after a gap opens a turn of its own, because its text can be among the lost events. */
 export function turnsOf(events: RunEventMessage[]): Turn[] {
   const turns: Turn[] = [];
   const calls = new Map<string, Call>();
@@ -48,7 +45,6 @@ export function callsOf(events: RunEventMessage[]): Call[] {
   return turnsOf(events).flatMap(turn => turn.calls);
 }
 
-/** The name of a tool without a verb of its own stands before the detail, because it would not be told apart otherwise. */
 function callOf(event: RunEventMessage): Call {
   const tool = event.tool ?? '';
   const detail = event.detail ?? '';

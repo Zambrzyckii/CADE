@@ -27,7 +27,6 @@ internal static class PanelEndpoints
         routes.MapGet("/api/runs/{id}", RunAsync);
     }
 
-    /// <summary>Null for a text that is no run id.</summary>
     public static RunId? RunIdOf(string? text)
     {
         if (text is null)
@@ -79,11 +78,7 @@ internal static class PanelEndpoints
             rows.Select(RunLineDto.LinesOf).Concat(unfinished.Select(line => (IReadOnlyList<RunLineDto>)[line])));
     }
 
-    /// <summary>
-    /// The lines without a row get no task, because a night shows only the runs of its job and a run of a job names no task.
-    /// The nights are read a second time after <see cref="HeldRuns.ReadAsync"/>, which states the reason.
-    /// The live run of a night is dropped when that second read holds its row, because it ended between the two reads.
-    /// </summary>
+    /// <summary>The nights are read a second time after <see cref="HeldRuns.ReadAsync"/>, which states the reason.</summary>
     private static async Task<NightsResponseDto> NightsAsync(
         IPanelQueries queries, RunEventLog log, IOptions<PanelOptions> options, CancellationToken ct)
     {
@@ -150,10 +145,6 @@ internal static class PanelEndpoints
             : Results.NotFound();
     }
 
-    /// <summary>
-    /// <see cref="RunResponseDto.HasGaps"/> is also true when the last event is missing.
-    /// The row says that the run has ended, so the events are not all of them.
-    /// </summary>
     private static async Task<RunResponseDto> ResponseOfRowAsync(
         IPanelQueries queries, RunRow row, RunSummary? summary, CancellationToken ct)
     {
@@ -184,10 +175,6 @@ internal static class PanelEndpoints
             HasGaps: run.HasGaps);
     }
 
-    /// <summary>
-    /// An event names a task by its id, and the port finds one by its key.
-    /// Only an active task gives its key, so any other task is looked up in the list of tasks.
-    /// </summary>
     private static async Task<TaskRow?> FindTaskRowAsync(
         IPanelQueries queries, IReadOnlyList<ActiveTaskRow> active, TaskId task, CancellationToken ct) =>
         active.FirstOrDefault(row => row.Id == task) is { } found

@@ -44,7 +44,6 @@ export class FeedView {
   readonly events = input.required<RunEventMessage[]>();
   readonly role = input.required<Role>();
   readonly status = input.required<RunStatus>();
-  /** True when the panel misses events of the run. Where no turn shows the place, the line stands at the end. */
   readonly gaps = input.required<boolean>();
   readonly freshAfter = input.required<number>();
 

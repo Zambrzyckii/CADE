@@ -34,10 +34,6 @@ export class NowPage {
   });
 }
 
-/**
- * The worker counts as stopped only when every lease has run out.
- * One live lease shows a worker that lives, also when no agent works, as in the checks or at the gate.
- */
 function pageOf(now: NowResponse) {
   const nightCards = now.lastNights.flatMap(night => (night.run ? [workOfNight(night, night.run)] : []));
   const working = workingAgents(now);
@@ -91,7 +87,6 @@ function subOf(now: NowResponse): string {
   return sentences.join(' ');
 }
 
-/** The cost is left out while the night has no outcome, because it is not known until then. */
 function resultOf(night: NightLine): string {
   const findings = countWord(night.findings, 'finding');
   return night.costUsd === null ? findings : `${findings}, ${moneyWord(night.costUsd)}`;
