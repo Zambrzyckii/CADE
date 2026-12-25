@@ -1,5 +1,6 @@
 using System.Globalization;
 using Cade.Domain.Errors;
+using Cade.Domain.Tasks.SpecReading;
 
 namespace Cade.Domain.Tasks;
 
@@ -225,59 +226,4 @@ public sealed record TaskSpec(
         line.StartsWith(DependencyMarker, StringComparison.Ordinal)
             ? ParseReference(text: line[DependencyMarker.Length..], issueProject: issueProject)
             : null;
-
-    private sealed class Sections
-    {
-        private readonly Dictionary<string, List<List<string>>> _occurrences = new(StringComparer.Ordinal);
-
-        public List<string> AddOccurrence(string name)
-        {
-            if (!_occurrences.TryGetValue(name, out var found))
-            {
-                found = [];
-                _occurrences[name] = found;
-            }
-
-            List<string> lines = [];
-            found.Add(lines);
-            return lines;
-        }
-
-        public void TreatNoResponseAsEmpty()
-        {
-            foreach (var lines in _occurrences.Values.SelectMany(found => found))
-            {
-                if (lines.TrueForAll(line => line == NoResponse))
-                {
-                    lines.Clear();
-                }
-            }
-        }
-
-        public int Occurrences(string name) => _occurrences.TryGetValue(name, out var found) ? found.Count : 0;
-
-        public List<string>? FirstOccurrence(string name) =>
-            _occurrences.TryGetValue(name, out var found) ? found[0] : null;
-
-        public string? FirstLine(string name) => FirstOccurrence(name)?.FirstOrDefault();
-    }
-
-    private sealed class ReadingDraft
-    {
-        public List<string> Problems { get; } = [];
-
-        public TaskTitle? Title { get; set; }
-
-        public TaskKind Kind { get; set; }
-
-        public TaskId? Parent { get; set; }
-
-        public IReadOnlyList<TaskId> DependsOn { get; set; } = [];
-    }
-
-    private abstract record Reading;
-
-    private sealed record ValidReading(TaskTitle Title, TaskKind Kind, TaskId? Parent, IReadOnlyList<TaskId> DependsOn) : Reading;
-
-    private sealed record InvalidReading(IReadOnlyList<string> Problems) : Reading;
 }
