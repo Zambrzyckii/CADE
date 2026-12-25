@@ -231,25 +231,4 @@ internal sealed class PostgresFindingStore(NpgsqlDataSource db) : IFindingStore
         NewFinding.FromSweep swept => (FindingSource.Sweep, null, swept.Job.Value),
         _ => throw new ArgumentOutOfRangeException(nameof(finding), finding, "Unknown new finding."),
     };
-
-    private sealed class FindingRow
-    {
-        public long Id { get; set; }
-
-        public string Source { get; set; } = "";
-
-        public string Text { get; set; } = "";
-
-        public string? Path { get; set; }
-
-        public string? Evidence { get; set; }
-
-        public string? Category { get; set; }
-
-        public DateTime CreatedAt { get; set; }
-
-        public string Verdict { get; set; } = "";
-
-        public string VerdictReason { get; set; } = "";
-    }
 }

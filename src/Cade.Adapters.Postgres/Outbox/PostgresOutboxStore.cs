@@ -1,6 +1,8 @@
 using Cade.Adapters.Postgres.Connection;
 using Cade.Adapters.Postgres.Jsonb;
+using Cade.Adapters.Postgres.Outbox.Claiming;
 using Cade.Adapters.Postgres.Outbox.Payloads;
+using Cade.Adapters.Postgres.Outbox.Results;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
@@ -119,7 +121,7 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
         await using var connection = await db.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
-        var current = await connection.QuerySingleOrDefaultAsync<TaskRow>(
+        var current = await connection.QuerySingleOrDefaultAsync<TaskLockRow>(
             """select attempt, status from tasks where id = @taskId for update""",
             new { taskId = task },
             transaction,
@@ -268,58 +270,4 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
         OutboxActionTypeNames.TryParse(type, out var parsed)
             ? parsed
             : throw TaskSql.Unknown(table: "outbox_actions", key: key, column: "type", value: type);
-
-    private sealed class ResultRow
-    {
-        public string IdempotencyKey { get; set; } = "";
-
-        public string? Result { get; set; }
-    }
-
-    private sealed record ResultDto(int? Issue, long? CommentId, PullRequestResultDto? PullRequest);
-
-    private sealed record PullRequestResultDto(int Number, string Url);
-
-    private sealed class TaskRow
-    {
-        public int Attempt { get; set; }
-
-        public string Status { get; set; } = "";
-    }
-
-    private sealed class ActionRow
-    {
-        public long Id { get; set; }
-
-        public long? TaskId { get; set; }
-
-        public int? Attempt { get; set; }
-
-        public long? IssueId { get; set; }
-
-        public long? FindingId { get; set; }
-
-        public int Seq { get; set; }
-
-        public string Type { get; set; } = "";
-
-        public string IdempotencyKey { get; set; } = "";
-
-        public string Payload { get; set; } = "";
-
-        public int Attempts { get; set; }
-
-        public int MaxAttempts { get; set; }
-
-        public string? TraceParent { get; set; }
-    }
-
-    private abstract record ClaimAttempt
-    {
-        public sealed record Claimed(PostgresOutboxClaim Claim) : ClaimAttempt;
-
-        public sealed record NothingLeft : ClaimAttempt;
-
-        public sealed record TryAgain : ClaimAttempt;
-    }
 }

@@ -1,4 +1,5 @@
 using Cade.Adapters.Postgres.Connection;
+using Cade.Adapters.Postgres.Delivery.Epics;
 using Cade.Adapters.Postgres.Delivery.ExternalReview;
 using Cade.Adapters.Postgres.Outbox;
 using Cade.Adapters.Postgres.Queue;
@@ -405,83 +406,5 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
             },
             transaction,
             ct);
-    }
-
-    private sealed class OpenDeliveryRow
-    {
-        public long Id { get; set; }
-
-        public string Slug { get; set; } = "";
-
-        public string Repo { get; set; } = "";
-
-        public int PullRequestNumber { get; set; }
-
-        public string? PushedSha { get; set; }
-
-        public string Status { get; set; } = "";
-
-        public int Attempt { get; set; }
-
-        public DateTime StateSince { get; set; }
-    }
-
-    private sealed class ReviewWindowRow
-    {
-        public long Id { get; set; }
-
-        public string Slug { get; set; } = "";
-
-        public string Repo { get; set; } = "";
-
-        public int PullRequestNumber { get; set; }
-
-        public DateTime StateSince { get; set; }
-
-        public bool ListensToOwner { get; set; }
-    }
-
-    private sealed class EpicRow
-    {
-        public long Id { get; set; }
-
-        public string Slug { get; set; } = "";
-
-        public string Repo { get; set; } = "";
-
-        public int Attempt { get; set; }
-
-        public int Issue { get; set; }
-
-        public string? ProposalRunId { get; set; }
-
-        public string? Payload { get; set; }
-    }
-
-    private sealed class ChildRow
-    {
-        public long ParentId { get; set; }
-
-        public string Slug { get; set; } = "";
-
-        public int Issue { get; set; }
-
-        public string Status { get; set; } = "";
-
-        public string? MergeState { get; set; }
-    }
-
-    private sealed class MergeDecisionCountsRow
-    {
-        public int Total { get; set; }
-
-        public int MergedAsIs { get; set; }
-    }
-
-    private sealed class BlockedRow
-    {
-        public string TaskSlug { get; set; } = "";
-
-        public string DependencySlug { get; set; } = "";
     }
 }

@@ -2,7 +2,6 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Cade.Adapters.Postgres.Jsonb;
 using Cade.Application.Verification;
-using Cade.Application.Verification.Checks;
 using Cade.Application.Verification.Ladder;
 using Cade.Application.Verification.Ladder.Rungs;
 using Cade.Domain.Errors;
@@ -168,29 +167,4 @@ internal static class RunEvidenceCodec
         OutOfScope: issue.OutOfScope);
 
     private static string RungNameOf(string? stored) => stored == RetiredChecksRungName ? ChecksRung.RungName : stored ?? "";
-
-    private sealed record ReportDto(string? VerifierRun, bool Passed, RungDto[]? Rungs);
-
-    private sealed record RungDto(string Rung, RungStatus Status, string Summary, string? Details, string[]? Fired);
-
-    private sealed record VerdictDto(
-        ReviewApproval Decision, string[]? Reasons, MergeRecommendation Recommendation, FindingDto[]? Findings);
-
-    private sealed record FindingDto(string Text, string? Path);
-
-    private sealed record SplitDto(SplitChildDto?[]? Children);
-
-    private sealed record SplitChildDto(
-        string Title, string Goal, string AcceptanceCriteria, TaskKind Kind, string? Area, string? OutOfScope, int[]? DependsOn);
-
-    private sealed record TriageItemDto(
-        long Finding,
-        FindingVerdict Verdict,
-        string Reason,
-        TriageIssueDto? Issue = null,
-        long? DuplicateOfFinding = null,
-        int? DuplicateOfIssue = null);
-
-    private sealed record TriageIssueDto(
-        string Title, string Goal, string AcceptanceCriteria, TaskKind Kind, string? Area, string? OutOfScope);
 }

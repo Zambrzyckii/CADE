@@ -1,5 +1,6 @@
 using Cade.Adapters.Postgres.Connection;
 using Cade.Adapters.Postgres.Delivery;
+using Cade.Adapters.Postgres.Intake.Commands;
 using Cade.Adapters.Postgres.Outbox;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Adapters.Postgres.Runs.Evidence;
@@ -330,56 +331,4 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
         OwnerCommandKind.Approve or OwnerCommandKind.Reject => state == TaskState.AwaitingDecision && task.OpenSplit,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
-
-    private sealed class IssueTaskRow
-    {
-        public long TaskId { get; set; }
-
-        public string Slug { get; set; } = "";
-
-        public long IssueRow { get; set; }
-
-        public int Issue { get; set; }
-
-        public string Status { get; set; } = "";
-
-        public int Attempt { get; set; }
-
-        public DateTime StateSince { get; set; }
-
-        public string? StatusReason { get; set; }
-
-        public int? PullRequestNumber { get; set; }
-
-        public string? MergeState { get; set; }
-
-        public int? ProposedSplit { get; set; }
-
-        public bool ProposalPending { get; set; }
-    }
-
-    private sealed class FiledIssueRow
-    {
-        public long FindingId { get; set; }
-
-        public int Issue { get; set; }
-    }
-
-    private sealed class CommandTargetRow
-    {
-        public string Status { get; set; } = "";
-
-        public int Attempt { get; set; }
-
-        public string? MergeState { get; set; }
-
-        public bool OpenSplit { get; set; }
-    }
-
-    private sealed class OpenSplitRow
-    {
-        public string? ProposalRunId { get; set; }
-
-        public string? Payload { get; set; }
-    }
 }

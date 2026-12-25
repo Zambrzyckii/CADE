@@ -11,7 +11,4 @@ internal static class ReviewTextCodec
             Source: text.Source, Id: text.Id, AuthorId: text.Author.Id, AuthorLogin: text.Author.Login, At: text.At,
             Body: text.Body)),
         Json.Database);
-
-    private sealed record ReviewTextDto(
-        string Source, long Id, long AuthorId, string AuthorLogin, DateTimeOffset At, string Body);
 }

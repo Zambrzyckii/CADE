@@ -18,39 +18,12 @@ internal sealed class PostgresRepositoryLock(NpgsqlDataSource db) : IRepositoryL
                 new { repo = key },
                 transaction: null,
                 ct);
-            return new Handle(connection, key);
+            return new RepositoryLockHandle(connection, key);
         }
         catch
         {
             await connection.DisposeAsync();
             throw;
-        }
-    }
-
-    private sealed class Handle(NpgsqlConnection connection, string repo) : IAsyncDisposable
-    {
-        private bool _released;
-
-        public async ValueTask DisposeAsync()
-        {
-            if (_released)
-            {
-                return;
-            }
-
-            _released = true;
-            try
-            {
-                await connection.ExecuteAsync(
-                    """select pg_advisory_unlock(hashtextextended('mirror:' || @repo, 0))""",
-                    new { repo },
-                    transaction: null,
-                    CancellationToken.None);
-            }
-            finally
-            {
-                await connection.DisposeAsync();
-            }
         }
     }
 }

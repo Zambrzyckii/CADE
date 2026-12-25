@@ -138,21 +138,6 @@ internal sealed class PostgresRunEvidenceStore(NpgsqlDataSource db) : IRunEviden
         RequireRow(updated, run);
     }
 
-    private sealed class AttemptRow
-    {
-        public string Id { get; set; } = "";
-
-        public string? Verification { get; set; }
-
-        public string? Verdict { get; set; }
-
-        public string? Question { get; set; }
-
-        public string? Split { get; set; }
-
-        public string? SplitProblems { get; set; }
-    }
-
     private static void RequireRow(int updated, RunId run)
     {
         if (updated == 0)

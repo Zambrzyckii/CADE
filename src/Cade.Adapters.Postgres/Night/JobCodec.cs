@@ -10,6 +10,4 @@ internal static class JobCodec
         new GateDto(
             Open: gate.IsOpen, Count: gate.Total, MergedAsIs: gate.MergedAsIs, Share: gate.SharePercent, Rule: gate.Rule),
         Json.Database);
-
-    private sealed record GateDto(bool Open, int Count, int MergedAsIs, int? Share, string Rule);
 }

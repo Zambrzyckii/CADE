@@ -1,5 +1,7 @@
 using Cade.Adapters.Postgres.Connection;
 using Cade.Adapters.Postgres.Delivery;
+using Cade.Adapters.Postgres.Queue.Claiming;
+using Cade.Adapters.Postgres.Queue.Enqueueing;
 using Cade.Adapters.Postgres.Runs.Evidence;
 using Cade.Application.Intake;
 using Cade.Application.Outbox;
@@ -509,63 +511,5 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
         var status = await connection.QuerySingleOrDefaultAsync<string>(
             """select status from tasks where slug = @slug""", new { slug = task.Value }, transaction: null, ct);
         return status is null ? null : TaskSql.StoredState(key: task.Value, status: status);
-    }
-
-    private sealed class StateRow
-    {
-        public long Id { get; set; }
-
-        public string Status { get; set; } = "";
-    }
-
-    private sealed class LinkedRow
-    {
-        public long Id { get; set; }
-
-        public string Slug { get; set; } = "";
-
-        public string Kind { get; set; } = "";
-    }
-
-    private sealed class ClaimRow
-    {
-        public long Id { get; set; }
-
-        public string Slug { get; set; } = "";
-
-        public string Repo { get; set; } = "";
-
-        public string BaseBranch { get; set; } = "";
-
-        public string Spec { get; set; } = "";
-
-        public int Attempt { get; set; }
-
-        public string[] Labels { get; set; } = [];
-
-        public int? PullRequestNumber { get; set; }
-
-        public string? PushedSha { get; set; }
-
-        public string? MergeState { get; set; }
-
-        public string ContinuationSource { get; set; } = "";
-
-        public int? Issue { get; set; }
-
-        public string? ReviewRequest { get; set; }
-
-        public string? OwnerRequest { get; set; }
-
-        public bool RetriedAfterFinish { get; set; }
-
-        public int SplitRejections { get; set; }
-    }
-
-    private sealed class ReapedRow
-    {
-        public long Id { get; set; }
-
-        public string Status { get; set; } = "";
     }
 }
