@@ -5,8 +5,6 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Application.Night;
 
-// The run pipeline names a run, its branch and its log scope after a TaskSpec. A run of a job has no task, so CADE writes
-// the spec, and TaskSpec.Parse checks it against the rules of every other spec.
 public static class JobSpecs
 {
     public static TaskSpec For(ProjectName project, RunKind kind, DateOnly night)

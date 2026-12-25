@@ -7,10 +7,11 @@ namespace Cade.Application.Night;
 
 public static class TriageAnswers
 {
-    // The triage runs in a sandbox that holds the Claude token and its text is agent influenced, so the whole answer is
-    // redacted before it is checked, stored or filed. A redaction that breaks a rule therefore refuses the answer.
-    // Each issue is checked again as it will be filed, because the outbox and the intake would refuse it only after the
-    // verdict is stored, and a finding is judged once.
+    /// <summary>
+    /// The whole answer is redacted before it is checked, stored or filed, so a redaction that breaks a rule refuses the answer.
+    /// Each issue is checked again as it will be filed, because a finding is judged once.
+    /// The outbox and the intake would refuse the issue only after the verdict is stored.
+    /// </summary>
     public static TriageAnswer For(UncheckedTriage returned, TriageInput input, Func<string, string> redact)
     {
         var answer = TriageAnswer.Create(

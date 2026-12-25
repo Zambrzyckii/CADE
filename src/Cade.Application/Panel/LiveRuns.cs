@@ -4,7 +4,6 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Application.Panel;
 
-// Says which run of the log works now. Postgres decides, and an event alone makes nothing live.
 public static class LiveRuns
 {
     public static RunLiveness Of(

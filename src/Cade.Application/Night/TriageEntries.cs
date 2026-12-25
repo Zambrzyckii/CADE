@@ -3,15 +3,20 @@ using Cade.Domain.Findings;
 
 namespace Cade.Application.Night;
 
-// The text of one entry of the triage prompt. TriageInput measures an entry with the text that TriagePrompt renders.
-// Everything an agent or a GitHub user wrote stands in a fence or on one line, so it cannot look like an entry of its own.
+/// <summary>
+/// <see cref="TriageInput"/> measures an entry with the text that the triage prompt renders.
+/// Everything an agent or a GitHub user wrote stands in a fence or on one line, so it cannot look like an entry of its own.
+/// </summary>
 internal static class TriageEntries
 {
     public const string Separator = "\n\n";
     public const string IssueSeparator = "\n";
 
-    // The longest path Linux takes. The path of a reviewer's finding has no limit of its own, so without this one a single
-    // finding could pass the byte budget and wait for ever.
+    /// <summary>
+    /// The longest path Linux takes.
+    /// The path of a reviewer's finding has no limit of its own.
+    /// Without this one a single finding could pass the byte budget and wait for ever.
+    /// </summary>
     public const int MaxPathBytes = 4096;
 
     private const int MaxIssueTitleLength = 120;
@@ -28,8 +33,10 @@ internal static class TriageEntries
         return string.Join(Separator, blocks);
     }
 
-    // The heading differs from the one of a finding to judge, so that nobody takes it for one. The evidence stays out,
-    // because the verdict is already given.
+    /// <summary>
+    /// The heading differs from the one of a finding to judge, so that nobody takes it for one.
+    /// The evidence stays out, because the verdict is already given.
+    /// </summary>
     public static string ForJudgedFinding(JudgedFinding judged) => string.Join(
         Separator,
         $"### Judged finding {judged.Finding.Key}",

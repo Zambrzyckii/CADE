@@ -4,7 +4,6 @@ public abstract record RunPreparationResult
 {
     public sealed record Prepared(PreparedRun Run) : RunPreparationResult;
 
-    // The rendered prompt is over PromptTemplate.MaxPromptBytes, so no run exists. Problem names the kind, the size and the
-    // limit.
+    /// <summary>No run exists.</summary>
     public sealed record OversizedPrompt(string Problem) : RunPreparationResult;
 }

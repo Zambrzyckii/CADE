@@ -2,13 +2,15 @@ using System.Globalization;
 
 namespace Cade.Application.Night;
 
-// Start belongs to the window and End does not. Night is the local date of the start, also after midnight.
+/// <summary>Start belongs to the window and End does not. Night is the local date of the start, also after midnight.</summary>
 public sealed record NightWindow(DateOnly Night, DateTimeOffset Start, DateTimeOffset End)
 {
     internal const string TimeFormat = "HH:mm";
 
-    // The window that contains localNow, or null. A window whose start is after its end crosses midnight, so the one that
-    // started yesterday can still be open.
+    /// <summary>
+    /// Null when no window contains localNow.
+    /// A window whose start is after its end crosses midnight, so the one that started yesterday can still be open.
+    /// </summary>
     public static NightWindow? For(NightOptions options, DateTimeOffset localNow, TimeZoneInfo zone)
     {
         var today = DateOnly.FromDateTime(localNow.DateTime);
@@ -35,8 +37,11 @@ public sealed record NightWindow(DateOnly Night, DateTimeOffset Start, DateTimeO
             ? time
             : throw new InvalidOperationException($"'{value}' passed the validation and is no {TimeFormat} time.");
 
-    // Each end gets the offset of its own time, so a clock change between them does not move either. A time that the change
-    // skips becomes the first time after the gap. For a time that it repeats, GetUtcOffset gives the second one.
+    /// <summary>
+    /// Each end gets the offset of its own time, so a clock change between them moves neither.
+    /// A time that the change skips becomes the first time after the gap.
+    /// For a time that it repeats, GetUtcOffset gives the second one.
+    /// </summary>
     private static DateTimeOffset At(DateOnly date, TimeOnly time, TimeZoneInfo zone)
     {
         var local = date.ToDateTime(time);

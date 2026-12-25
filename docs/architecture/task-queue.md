@@ -120,6 +120,12 @@ repository.
 
 `MergeStateOfAsync` returns `merge_state` of a task, or null when the task has no pull request.
 
+#### IIssueLedger
+
+The outbox records a created issue in the transaction that ends its action.
+An issue that CADE filed for the task is therefore never missing from both `ProposedSplit` and `ProposalPending`.
+`AcceptFindingAsync` and `RejectFindingAsync` return `AlreadyDecided` and change nothing when the finding has no open decision.
+
 ### Claim
 
 `ClaimAsync` is one statement. It selects the best claimable task and marks it `running` in the same step.

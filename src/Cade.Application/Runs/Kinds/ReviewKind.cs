@@ -8,9 +8,11 @@ using Cade.Domain.Secrets;
 
 namespace Cade.Application.Runs.Kinds;
 
-// Claude Code loads CLAUDE.md and .claude/ from its working directory, so a checkout of the agent's commit would let the
-// agent write the instructions of its own reviewer. The review therefore gets no workspace and, with no checkout to check,
-// no sidecars.
+/// <summary>
+/// Claude Code loads CLAUDE.md and .claude/ from its working directory.
+/// A checkout of the agent's commit would therefore let the agent write the instructions of its own reviewer.
+/// So the review gets no workspace and, with no checkout to check, no sidecars.
+/// </summary>
 public sealed class ReviewKind(AgentRunner agents, IHarness harness)
     : RunKindDefinition(
         RunKind.Review,

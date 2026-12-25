@@ -7,30 +7,25 @@ using Cade.Domain.Workspaces;
 
 namespace Cade.Application.Ports;
 
-// Where git itself reports a missing branch, commit or object, a member throws StateChangedException.
+/// <summary>Every commit that a member takes must be in the orchestrator's git directory of the workspace.</summary>
 public interface IWorkspaceGit
 {
     CommitId? CommitChanges(Workspace workspace, TaskTitle message, CommitAuthor author, DateTimeOffset when);
 
     SecretNeedle? FindSecret(Workspace workspace, CommitId commit, IReadOnlyList<SecretNeedle> needles);
 
-    // StateChangedException unless the agent branch in the orchestrator's git directory is at commit. Pushes from that
-    // git directory, never from the workspace. With PushMode.FastForward the push never moves the remote branch to a commit
-    // that does not contain the remote's current one. Every refusal, in either mode, is a PushRejectedException.
+    /// <summary>
+    /// The agent branch in the orchestrator's git directory must be at commit.
+    /// Otherwise it throws <see cref="Cade.Domain.Errors.StateChangedException"/>.
+    /// </summary>
     Task PushBranchAsync(Workspace workspace, CommitId commit, RemoteTarget target, PushMode mode, CancellationToken ct);
 
-    // The merge base of the agent branch and refs/heads/<baseBranch> in the orchestrator git directory of workspace.
-    // StateChangedException "The branch <branch> has no merge base with <base>." when none exists, and when either
-    // branch is missing from the git directory.
     CommitId MergeBase(Workspace workspace, BranchName baseBranch);
 
-    // True when ancestor is descendant or lies in its history. Both commits must be in the git directory.
+    /// <summary>True also when ancestor is descendant.</summary>
     bool IsAncestor(Workspace workspace, CommitId ancestor, CommitId descendant);
 
-    // Reads only the orchestrator's git directory. Rename detection never depends on a config the agent wrote.
-    // Both commits must be in the git directory.
     ChangeSet Compare(Workspace workspace, CommitId from, CommitId to);
 
-    // What sits at path in commit, as one case of FileAtCommit. The commit must be in the git directory.
     FileAtCommit ReadFile(Workspace workspace, CommitId commit, string path);
 }

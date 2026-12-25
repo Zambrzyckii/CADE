@@ -6,7 +6,9 @@ internal static class ItemList
 {
     public const int MaxShown = 5;
 
-    // Items are paths and names that an agent can choose, so '|' and line breaks cannot reach a summary or a table cell.
+    /// <summary>
+    /// Items are paths and names that an agent can choose, so '|' and line breaks must not reach a summary or a table cell.
+    /// </summary>
     public static string Format(IReadOnlyList<string> items)
     {
         var shown = string.Join(", ", items.Take(MaxShown).Select(OneLine));

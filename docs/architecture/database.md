@@ -393,6 +393,10 @@ The updates change only a row without an outcome, so an outcome is written once.
 | `cost_usd` | What those runs cost in US dollars, 0 by default and never negative. A run that is up or reported no cost counts with its budget, so the sum can be above that of `runs.total_cost_usd` |
 | `created_at`, `finished_at` | When the row was written, set by the database, and when the job ended, or null |
 
+##### IJobLedger
+
+`EndInterruptedAsync` keeps the progress and the cost of every job it ends.
+
 #### `findings`
 
 One row per finding, a problem in a repository that a run reported. `IFindingStore` in

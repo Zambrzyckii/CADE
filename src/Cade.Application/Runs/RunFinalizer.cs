@@ -9,6 +9,10 @@ namespace Cade.Application.Runs;
 public sealed class RunFinalizer(
     IWorkspaceStore workspaces, IRunRecordStore records, ProvenanceFactory provenance, ILogger<RunFinalizer> logger)
 {
+    /// <summary>
+    /// The record is saved with CancellationToken.None, because a cancelled run must still leave its record.
+    /// A failed save is caught and reported in <see cref="RunReport.Save"/>, because it must not hide the run from the pipeline.
+    /// </summary>
     public async Task<RunReport> FinishAsync(RunContext context, TimeSpan duration)
     {
         var run = context.Run;
@@ -22,7 +26,6 @@ public sealed class RunFinalizer(
             run.Telemetry,
             new RunResult(outcome, [.. run.Errors.Select(secrets.Redact)], run.StartedAt, duration));
 
-        // A cancelled run must still leave its record. A save failure must not hide the run from the pipeline.
         SaveResult save;
         try
         {

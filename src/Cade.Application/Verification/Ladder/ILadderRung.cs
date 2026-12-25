@@ -1,6 +1,6 @@
 namespace Cade.Application.Verification.Ladder;
 
-// A pure policy. It never throws for evidence it does not use. A new rung is one class and one registration line.
+/// <summary>A pure policy. It never throws for evidence it does not use.</summary>
 public interface ILadderRung
 {
     string Name { get; }

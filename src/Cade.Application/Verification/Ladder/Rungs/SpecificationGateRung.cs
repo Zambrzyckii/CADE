@@ -44,8 +44,10 @@ public sealed class SpecificationGateRung : ILadderRung
         };
     }
 
-    // A missing file and one that is not regular have no lines. The verifying stage throws for a binary file at the base
-    // before the gate runs.
+    /// <summary>
+    /// A missing file and one that is not regular have no lines.
+    /// The verifying stage throws for a binary file at the base before the gate runs.
+    /// </summary>
     private static string? TextAtBase(FileAtCommit? file) => file switch
     {
         FileAtCommit.Text text => text.Content,
@@ -55,7 +57,7 @@ public sealed class SpecificationGateRung : ILadderRung
         _ => throw new InvalidOperationException($"Unknown file at commit {file.GetType().Name}."),
     };
 
-    // A file that is not regular or is binary at the head fails the gate before its text is read.
+    /// <summary>A file that is not regular or is binary at the head fails the gate before its text is read.</summary>
     private static string? TextAtHead(FileAtCommit? file) => file switch
     {
         FileAtCommit.Text text => text.Content,

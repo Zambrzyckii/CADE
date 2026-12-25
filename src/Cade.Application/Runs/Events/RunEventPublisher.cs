@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Cade.Application.Runs.Events;
 
-// The only code that builds a run event. One instance serves one run.
+/// <summary>The only code that builds a run event. One instance serves one run.</summary>
 public sealed class RunEventPublisher(
     IRunEvents events, RunId run, Func<string, string> redact, TimeProvider clock, ILogger logger)
 {
@@ -46,13 +46,15 @@ public sealed class RunEventPublisher(
     public void Finished(RunOutcome outcome, TimeSpan duration, int? turns, decimal? costUsd) =>
         Send(() => new RunEventContent.Finished(outcome, duration, turns, costUsd));
 
-    // The number is taken before anything can fail, so a dropped event leaves a gap that a reader can see. Every exception
-    // is caught, because one that left here would end the run of the agent.
+    /// <summary>
+    /// The number is taken before anything can fail, so a dropped event leaves a gap that a reader can see.
+    /// Every exception is caught, because one that left here would end the run of the agent.
+    /// After a failed redaction the early return drops every event with agent text.
+    /// </summary>
     private void Send(Func<RunEventContent> content, bool holdsAgentText = false)
     {
         var sequence = ++_sequence;
 
-        // A pattern that timed out once would hold every later line of the agent for as long again.
         if (holdsAgentText && _redactionFailed)
         {
             return;
@@ -68,7 +70,7 @@ public sealed class RunEventPublisher(
         }
     }
 
-    // Redacted before the cut, because a cut through a token leaves a start of it that no pattern finds.
+    /// <summary>Redacted before the cut, because a cut through a token leaves a start of it that no pattern finds.</summary>
     private string Clean(string text, int maxBytes)
     {
         string redacted;
@@ -85,7 +87,10 @@ public sealed class RunEventPublisher(
         return Text.Shorten(redacted, maxBytes);
     }
 
-    // Only the type of the exception is logged, because its message and its members can hold the text of the event.
+    /// <summary>
+    /// Only the type of the exception is logged, because its message and its members can hold the text of the event.
+    /// The catch around the log call is empty on purpose, because a logger that fails must not end the run either.
+    /// </summary>
     private void LogFirstFailure(int sequence, Exception exception)
     {
         if (_failureLogged)
@@ -100,7 +105,6 @@ public sealed class RunEventPublisher(
         }
         catch (Exception)
         {
-            // A logger that fails must not end the run either.
         }
     }
 }

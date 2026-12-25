@@ -10,13 +10,15 @@ using Microsoft.Extensions.Options;
 
 namespace Cade.Application.Night;
 
-// Every run of a night starts here, so that the caps count what was started and not what was recorded.
+/// <summary>Every run of a night starts here, so that the caps count what was started and not what was recorded.</summary>
 public sealed class NightRuns(
     RunService runs, IEnumerable<RunKindDefinition> kinds, IOptionsMonitor<AgentProfileOptions> profiles, IJobLedger jobs,
     ISecretStore secrets, ILogger<NightRuns> logger)
 {
-    // The job carries the whole budget before the run starts, and nothing runs when that write fails. A run that reports no
-    // cost stays at its budget, because it may have spent all of it.
+    /// <summary>
+    /// The job carries the whole budget before the run starts, and nothing runs when that write fails.
+    /// A run that reports no cost stays at its budget, because it may have spent all of it.
+    /// </summary>
     public async Task<RunServiceResult> RunAsync(JobKey job, RunRequest request, CancellationToken ct)
     {
         var definition = RunKindDefinition.For(kinds, request);
@@ -31,8 +33,7 @@ public sealed class NightRuns(
         return ran;
     }
 
-    // A failure is only logged, because the caller still has to store what the run has paid for. The budget then stays on the
-    // job, which is never too little for the caps.
+    /// <summary>A failure is only logged, because the caller still has to store what the run has paid for.</summary>
     private async Task TryRecordCostAsync(JobKey job, RunKind kind, decimal budgetUsd, decimal costUsd)
     {
         try

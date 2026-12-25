@@ -16,7 +16,10 @@ public sealed class VerifierRunner(
 {
     public const int MaxOutputBytes = 64 * 1024;
 
-    // Added to a check's own timeout before the session stops its container. cade-check stops the check first.
+    /// <summary>
+    /// Added to the timeout of a check before the session stops its container.
+    /// cade-check stops the check first.
+    /// </summary>
     public static readonly TimeSpan ContainerGrace = TimeSpan.FromSeconds(60);
 
     public async Task<VerifierRun> RunAsync(VerifierRunRequest request, CancellationToken ct)

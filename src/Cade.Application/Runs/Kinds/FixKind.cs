@@ -6,8 +6,6 @@ using Cade.Domain.Secrets;
 
 namespace Cade.Application.Runs.Kinds;
 
-// Serves both the fix of an attempt and the continuation of an open pull request. Both record RunKind.Fix and make their
-// commit with the steps of an implement run.
 public sealed class FixKind(ImplementKind implement)
     : RunKindDefinition(
         RunKind.Fix,
