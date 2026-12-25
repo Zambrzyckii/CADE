@@ -8,9 +8,11 @@ namespace Cade.Application.Intake;
 
 public sealed class FindingVerdicts(IRepositoryHost host, IIssueLedger issueLedger, ILogger<IssuePoller> logger)
 {
-    // The owner accepts a filed issue with the label agent, which puts it in the pass's list, and rejects it by closing it.
-    // The pass reads its list before the filed issues, so an issue filed in between is missing from the list and still open,
-    // which decides nothing.
+    /// <summary>
+    /// The owner accepts a filed issue with the label agent, which puts it in listed, and rejects it by closing it.
+    /// listed must be read before this call, so an issue filed in between is missing and still open, which decides nothing.
+    /// The catch around <see cref="RejectClosedAsync"/> lets the later jobs of the pass run after a failed list of proposals.
+    /// </summary>
     public async Task WriteAsync(
         RepositoryId repository, IReadOnlyList<IssueSnapshot> listed, HostUser owner, SecretSet loaded, CancellationToken ct)
     {
@@ -28,7 +30,6 @@ public sealed class FindingVerdicts(IRepositoryHost host, IIssueLedger issueLedg
             return;
         }
 
-        // A failed list of proposals must not keep the later jobs of the pass from the repository.
         try
         {
             await RejectClosedAsync(repository, unlisted, owner, loaded, ct);
@@ -43,7 +44,9 @@ public sealed class FindingVerdicts(IRepositoryHost host, IIssueLedger issueLedg
         }
     }
 
-    // One list covers every proposal that still waits, so only an issue that is no longer an open proposal costs a request.
+    /// <summary>
+    /// One list covers every waiting proposal, so only an issue that is no open proposal any more costs a request.
+    /// </summary>
     private async Task RejectClosedAsync(
         RepositoryId repository, IReadOnlyList<FiledIssue> unlisted, HostUser owner, SecretSet loaded, CancellationToken ct)
     {

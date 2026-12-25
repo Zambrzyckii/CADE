@@ -22,10 +22,12 @@ public sealed class LeaseKeeper : IAsyncDisposable
 
     public bool Lost => _lost;
 
-    // Renews every `every` until disposed, also after `stopping` is cancelled, because the attempt still has to hand the
-    // task back under a live lease. The token is cancelled when `stopping` is cancelled or a renewal finds the lease
-    // lost, which also sets Lost and ends the renewals. Any other renewal error is logged and the next tick tries again,
-    // because the lease is still held until it expires.
+    /// <summary>
+    /// Renews until disposed, also after stopping is cancelled, because the task is handed back under a live lease.
+    /// <see cref="Token"/> is cancelled with stopping, or when a renewal finds the lease lost.
+    /// A lost lease also sets <see cref="Lost"/> and ends the renewals.
+    /// Any other renewal error is logged and the next tick tries again, because the lease is held until it expires.
+    /// </summary>
     public static LeaseKeeper Start(
         ITaskQueue queue, Lease lease, TimeSpan duration, TimeSpan every, ILogger logger, CancellationToken stopping) =>
         new(queue: queue, lease: lease, duration: duration, every: every, logger: logger, stopping: stopping);

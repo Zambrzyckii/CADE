@@ -10,7 +10,6 @@ using Microsoft.Extensions.Options;
 
 namespace Cade.Application.Delivery;
 
-// Reads once, after the window that follows a delivery, what the listed external reviewers wrote on the pull request.
 public sealed class ReviewRounds(
     IDeliveryLedger ledger, IRepositoryHost host, IHarness harness, ISecretStore secrets, IOptions<DeliveryOptions> options,
     TimeProvider clock, ILogger<MergeObserver> logger)
@@ -75,8 +74,10 @@ public sealed class ReviewRounds(
         Log.ReviewWindowRead(logger, window.PullRequestNumber.Value, window.Task.Value, texts.Count, result);
     }
 
-    // The start of a round would make the owner's /fix older than the state of the task, and the poller would then never
-    // apply it. So the window waits for the poller, also for a /fix written after its end.
+    /// <summary>
+    /// A round that starts would make the owner's /fix older than the state of the task, and the poller would never apply it.
+    /// So the window waits for the poller, also for a /fix written after its end.
+    /// </summary>
     private async Task<bool> HasWaitingFixAsync(
         ReviewWindow window, IReadOnlyList<IssueCommentSnapshot> comments, SecretSet loaded, CancellationToken ct)
     {
@@ -98,8 +99,10 @@ public sealed class ReviewRounds(
         return fixes.Any(comment => comment.Author.Id == owner.Id);
     }
 
-    // A text starts a paid run, so it counts only when a listed account wrote it inside the window. The account is compared
-    // by its id. A comment that CADE posted never counts, also when the policy lists the account of CADE's own token.
+    /// <summary>
+    /// A text starts a paid run, so it counts only when a listed account wrote it inside the window.
+    /// A comment that CADE posted never counts, also when the policy lists the account of CADE's own token.
+    /// </summary>
     private async Task<IReadOnlyList<ReviewText>> TextsAsync(
         ReviewWindow window, DateTimeOffset end, IReadOnlyList<long> reviewers, IReadOnlyList<IssueCommentSnapshot> comments,
         SecretSet loaded, CancellationToken ct)

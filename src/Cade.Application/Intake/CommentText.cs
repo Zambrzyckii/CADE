@@ -10,7 +10,7 @@ public static partial class CommentText
 
     private const int MinimumFence = 3;
 
-    // A fence that is never closed runs to the end of the text, as on GitHub.
+    /// <summary>An unclosed fence matches to the end of the text, because GitHub reads it that way.</summary>
     private const string FencedBlock =
         @"^[ \t]*(?<fence>(?>`{3,}(?=[^`\n]*$)|~{3,}))(?s:.*?)(^[ \t]*\k<fence>[`~]*[ \t\r]*$|\z)";
     private const string CodeSpan = @"(?<!`)(?<run>(?>`+))[^\n]*?(?<!`)\k<run>(?!`)";
@@ -22,8 +22,10 @@ public static partial class CommentText
         return $"{fence}{info}\n{text}\n{fence}";
     }
 
-    // A code span whose backtick run is longer than any run inside the text, so the text cannot close it. A text that
-    // starts or ends with a backtick gets one space inside the span on both sides, as CommonMark asks.
+    /// <summary>
+    /// The backtick run of the span is longer than any run in the text, so the text cannot close it.
+    /// A text that starts or ends with a backtick gets a space on both sides, as CommonMark asks.
+    /// </summary>
     public static string InlineCode(string text)
     {
         var fence = new string('`', LongestBacktickRun(text) + 1);
@@ -31,11 +33,13 @@ public static partial class CommentText
         return $"{fence}{padding}{text}{padding}{fence}";
     }
 
-    // Markdown of an agent without an HTML comment, a tag, a mention that notifies somebody or a bracket that opens a link, an
-    // image, a reference definition or a footnote. GitHub hides a definition and fetches an image. The opening of a comment is
-    // escaped everywhere, also in code, because GitHub may see code where the pattern does not and the other way round.
-    // The rest is best effort. A text crafted so that GitHub sees code elsewhere can still get a mention, an image or a
-    // definition through. Invisible characters, the words after the language of a fence and surplus table cells stay hidden.
+    /// <summary>
+    /// The result has no HTML comment, tag or notifying mention, and no bracket that opens a link, image, definition or footnote.
+    /// A bracket matters because GitHub hides a reference definition and fetches an image.
+    /// The opening of an HTML comment is escaped inside code too, because GitHub may see code where the pattern sees none.
+    /// The rest is best effort, so a text crafted to make GitHub see code elsewhere can still get a mention or an image through.
+    /// Invisible characters, the words after the language of a fence and surplus table cells stay as they are.
+    /// </summary>
     public static string Inert(string text) =>
         CodeMentionTagOrBracket().Replace(
             text.Replace("<!--", "&lt;!--", StringComparison.Ordinal),
@@ -47,6 +51,7 @@ public static partial class CommentText
                 _ => match.Value,
             });
 
+    /// <summary>The check allows a budget of -1, because a marker that stands alone needs no byte for the line break.</summary>
     public static string Cut(string text, int maxBytes)
     {
         if (Encoding.UTF8.GetByteCount(text) <= maxBytes)
@@ -56,8 +61,6 @@ public static partial class CommentText
 
         var marker = $"[cut at {maxBytes.ToString(CultureInfo.InvariantCulture)} bytes]";
         var budget = maxBytes - Encoding.UTF8.GetByteCount(marker) - 1;
-        // The budget holds back one byte for the line break before the marker. When no line fits, the marker stands alone
-        // without that break, so at -1 the marker alone still fits, and only below -1 does it overflow maxBytes.
         if (budget < -1)
         {
             return "";
@@ -92,7 +95,7 @@ public static partial class CommentText
         return longest;
     }
 
-    // The atomic groups keep a run of backticks whole, so a long run is not tried again at every shorter length.
+    /// <summary>The atomic groups keep a backtick run whole, so a long run is not tried again at every shorter length.</summary>
     [GeneratedRegex(
         $"{FencedBlock}|{CodeSpan}|{Mention}|[<\\[]",
         RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture | RegexOptions.Multiline)]

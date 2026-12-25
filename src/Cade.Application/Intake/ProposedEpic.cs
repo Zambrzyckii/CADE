@@ -9,8 +9,7 @@ public static class ProposedEpic
 {
     internal static readonly OutboxPurpose Purpose = OutboxPurpose.For("proposal");
 
-    // The create_issue action of the epic that CADE proposes in place of an issue whose change stayed too large. The epic
-    // has the label agent:proposed, so nothing runs before the owner adds the label agent.
+    /// <summary>The epic gets the label agent:proposed, so nothing runs before the owner adds the label agent.</summary>
     public static NewOutboxAction ActionFor(RepositoryId repository, TaskKey task, TaskSpec spec, IssueNumber source) => new(
         OutboxActionType.CreateIssue,
         new CreateIssuePayload(

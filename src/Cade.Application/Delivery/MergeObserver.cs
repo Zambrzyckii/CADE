@@ -86,9 +86,10 @@ public sealed class MergeObserver(
             delivery.Repository, IssueTarget.Issue(delivery.PullRequestNumber.Value), [WritableLabel.AwaitingOwner]),
         FinishedPurpose);
 
-    // The labels come from the read above and the state from the delivery list, so the outbox call checks the state again
-    // under the row lock and writes nothing for a task that has moved on. The purpose holds the state_since of the state
-    // that was read, so a repair runs at most once per waiting period.
+    /// <summary>
+    /// The labels and the state come from two reads, so the outbox checks the state again and skips a task that moved on.
+    /// The purpose holds the start of the state that was read, so a repair runs at most once in a waiting period.
+    /// </summary>
     private async Task RepairAwaitingLabelAsync(OpenDelivery delivery, PullRequestSnapshot state, CancellationToken ct)
     {
         if (!LabelRepair.Applies(delivery.State))

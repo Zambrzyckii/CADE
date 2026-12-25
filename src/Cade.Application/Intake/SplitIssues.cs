@@ -9,9 +9,10 @@ public static class SplitIssues
 {
     private const string ChildPurpose = "child";
 
-    // The create_issue actions of an approved split, in creation order, so that the outbox opens every child after the
-    // children it depends on. A child names its dependencies by the keys of their actions, which the ledger writes for the
-    // same task and attempt, and the handler reads their issue numbers from those keys.
+    /// <summary>
+    /// The actions are in creation order, so that the outbox opens every child after the children it depends on.
+    /// A child names its dependencies by the keys of their actions, which belong to the same task and attempt.
+    /// </summary>
     public static IReadOnlyList<PurposedOutboxAction> ActionsFor(
         RepositoryId repository, TaskKey epic, int attempt, IssueNumber epicIssue, SplitProposal split, long commentId) =>
     [
@@ -32,7 +33,6 @@ public static class SplitIssues
         }),
     ];
 
-    // The delivery ledger finds the children whose create_issue action did not succeed by it, so both agree on one key.
     public static string KeyOf(TaskKey epic, int attempt, int position) =>
         OutboxKeys.For(epic, attempt, OutboxActionType.CreateIssue, PurposeOf(position));
 

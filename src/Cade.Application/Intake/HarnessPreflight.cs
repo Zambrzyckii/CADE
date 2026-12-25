@@ -7,9 +7,7 @@ namespace Cade.Application.Intake;
 
 public sealed class HarnessPreflight(IHarness harness, IEnumerable<RunKindDefinition> kinds)
 {
-    // Reads every harness file of the repository and every prompt template, then the project skill of every registered kind
-    // whose shape names one. Each read validates its file and throws on the first problem, so the order of the reads decides
-    // which problem a harness with several broken files reports.
+    /// <summary>Each read throws on its first problem, so the order of the reads decides which problem is reported.</summary>
     public void Check(RepositoryId repository)
     {
         harness.ReadProjectInstructions(repository);

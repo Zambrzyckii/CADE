@@ -4,9 +4,10 @@ namespace Cade.Application.Outbox;
 
 internal static class CommentDraft
 {
-    // A stage prepares the comment it writes with a transition here, so that PostCommentHandler, which keeps the same
-    // check as the outbox boundary, never refuses a stage comment and leaves the task waiting without one. The reason
-    // passed to withheld never holds the body.
+    /// <summary>
+    /// Gives the redacted body, or the result of withheld when the check refuses that body.
+    /// The reason passed to withheld never holds the body.
+    /// </summary>
     public static string Prepare(string body, SecretSet secrets, Func<string, string> withheld)
     {
         var redacted = secrets.Redact(body);

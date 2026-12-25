@@ -10,8 +10,7 @@ namespace Cade.Application.Intake;
 
 public sealed class IssueClosures(IRepositoryHost host, IIssueLedger issueLedger, ILogger<IssuePoller> logger)
 {
-    // Returns the tasks this call moved to closed. A task whose issue is in the list has an open issue, so only the other
-    // tasks cost a request.
+    /// <summary>Returns the tasks this call closed. A task whose issue is in listed is open and costs no request.</summary>
     public async Task<IReadOnlySet<TaskKey>> CloseAsync(
         RepositoryId repository, IReadOnlyList<IssueTask> tasks, IReadOnlyList<IssueSnapshot> listed, SecretSet loaded,
         CancellationToken ct)

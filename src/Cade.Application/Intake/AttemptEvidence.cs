@@ -5,10 +5,11 @@ using Cade.Domain.Runs;
 
 namespace Cade.Application.Intake;
 
-// What runs.result holds for one attempt. RunIds lists the attempt's runs by start time. Verification is the latest
-// stored report, Verdict the latest verdict, Question the latest question, Split the latest accepted split and
-// SplitProblems the problems of the latest refused split of any run of the attempt. Only the plan run of an epic stores
-// a split, so the evidence of any other attempt leaves both out.
+/// <summary>
+/// RunIds are in start order, and the other values are the latest that a run of the attempt stored.
+/// SplitProblems belong to the latest refused split.
+/// Only the plan run of an epic stores a split, so any other attempt leaves Split and SplitProblems null.
+/// </summary>
 public sealed record AttemptEvidence(
     IReadOnlyList<RunId> RunIds,
     VerificationReport? Verification,

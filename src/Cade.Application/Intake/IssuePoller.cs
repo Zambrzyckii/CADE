@@ -22,8 +22,7 @@ public sealed class IssuePoller(
 {
     private HostUser? _loggedOwner;
 
-    // One pass over every configured repository, in configuration order. A repository that fails is logged with its
-    // redacted message and the pass goes on, so the report sums the repositories that finished.
+    /// <summary>A repository that fails is logged and skipped, so the report sums only the repositories that finished.</summary>
     public async Task<IntakeReport> PollOnceAsync(CancellationToken ct)
     {
         var repositories = options.Value.Repositories;
@@ -54,7 +53,7 @@ public sealed class IssuePoller(
         return total;
     }
 
-    // The host caches the identity per token. The log names it on the first pass and again only when it changes.
+    /// <summary>Asks the host on every pass, because the host caches the identity for each token.</summary>
     private async Task<HostUser> OwnerAsync(SecretSet loaded, CancellationToken ct)
     {
         var user = await host.IdentityAsync(loaded, ct);
@@ -67,8 +66,10 @@ public sealed class IssuePoller(
         return user;
     }
 
-    // The list is read before the tasks, which the label repairs rely on. The commands come last and skip the tasks that the
-    // closures closed in this pass, so a closing remark on a closed issue gets no reply.
+    /// <summary>
+    /// The issue list is read before the tasks, because the label repairs rely on that order.
+    /// The commands run last and skip the tasks that this pass closed, so a closing remark on a closed issue gets no reply.
+    /// </summary>
     private async Task<IntakeReport> PollRepositoryAsync(
         IntakeRepository configured, HostUser owner, SecretSet loaded, CancellationToken ct)
     {

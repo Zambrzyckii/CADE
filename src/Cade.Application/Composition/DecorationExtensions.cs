@@ -4,8 +4,10 @@ namespace Cade.Application.Composition;
 
 public static class DecorationExtensions
 {
-    // Replaces the last registration of TService with a singleton decorator(provider, inner). inner is built the way the
-    // replaced registration said, from its implementation type, its factory or its instance.
+    /// <summary>
+    /// Replaces the last registration of TService with a singleton, whatever its lifetime was.
+    /// The inner service is built the way the replaced registration said.
+    /// </summary>
     public static IServiceCollection Decorate<TService>(
         this IServiceCollection services, Func<IServiceProvider, TService, TService> decorator) where TService : class
     {

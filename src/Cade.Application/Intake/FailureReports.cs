@@ -10,9 +10,10 @@ namespace Cade.Application.Intake;
 
 public sealed class FailureReports(IRunEvidenceStore results, IOutboxStore outbox, ILogger<IssuePoller> logger)
 {
-    // One report for each waiting period of a task in needs_human. The key holds the attempt and the state_since, so a
-    // task that fails again is reported again and a repeated pass writes nothing. A task whose proposed epic is not filed
-    // yet waits for a later pass, so that its report can name the issue.
+    /// <summary>
+    /// Safe to repeat, because the key of a report holds the attempt and the start of the waiting period.
+    /// A task whose proposed epic is not filed yet waits for a later pass, so that its report can name the issue.
+    /// </summary>
     public async Task WriteAsync(RepositoryId repository, IReadOnlyList<IssueTask> tasks, SecretSet loaded, CancellationToken ct)
     {
         foreach (var task in tasks.Where(
@@ -32,9 +33,10 @@ public sealed class FailureReports(IRunEvidenceStore results, IOutboxStore outbo
         }
     }
 
-    // A stored document that no longer passes the domain checks must not keep the owner without a report or an answer, so
-    // the evidence falls back to empty. The report then holds the state reason alone, and an answer the text that the
-    // question was not recorded. Any other failure, such as a lost connection, fails the step and is retried.
+    /// <summary>
+    /// Gives empty evidence for a stored document that fails the domain checks, so the owner still gets a report.
+    /// Any other failure, such as a lost connection, is thrown and a later pass tries again.
+    /// </summary>
     internal async Task<AttemptEvidence> ReadEvidenceAsync(
         RepositoryId repository, IssueTask task, SecretSet loaded, CancellationToken ct)
     {

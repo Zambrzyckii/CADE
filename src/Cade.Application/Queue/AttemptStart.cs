@@ -5,9 +5,11 @@ namespace Cade.Application.Queue;
 
 public abstract record AttemptStart
 {
-    // The pull request is read when the task is claimed, and only an open one is continued. retriedAfterFinish is true when an
-    // explicit retry, by the owner's /retry or by cade retry, came after the pull request was merged or closed. A closed pull
-    // request is then started afresh from the base branch.
+    /// <summary>
+    /// Only an open pull request is continued.
+    /// retriedAfterFinish is true when an explicit retry, by /retry or by cade retry, came after the pull request finished.
+    /// A closed pull request then starts afresh from the base branch.
+    /// </summary>
     public static AttemptStart For(
         PullRequestLink? link, CommitId? lastPushed, string? request, ContinuationSource source, bool retriedAfterFinish)
     {
@@ -29,8 +31,10 @@ public abstract record AttemptStart
 
     public sealed record Fresh : AttemptStart;
 
-    // For Owner the request is the owner's text, and it is null when no /fix and no /retry with text was applied to the task.
-    // For ExternalReview it is the brief that the review round of this pull request recorded.
+    /// <summary>
+    /// For Owner the request is the owner's text, and null when no /fix and no /retry with text was applied to the task.
+    /// For ExternalReview it is the brief that the review round of this pull request recorded.
+    /// </summary>
     public sealed record ContinuePullRequest(
         PullRequestNumber Number, CommitId LastPushed, string? Request, ContinuationSource Source) : AttemptStart;
 

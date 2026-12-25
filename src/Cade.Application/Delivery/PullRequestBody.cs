@@ -113,8 +113,10 @@ public static class PullRequestBody
             : $"{letter} {path} {counts}";
     }
 
-    // The text budget reserves the shortest list, so a task text that is shown never pushes the body past maxBytes.
-    // The list budget is measured after the text is placed, so the list gets every byte a short or replaced text leaves.
+    /// <summary>
+    /// The budget of the task text reserves the shortest list, so a task text that is shown never pushes the body past maxBytes.
+    /// The budget of the list is measured after the text is placed, so the list gets every byte a short or replaced text leaves.
+    /// </summary>
     private static (string TaskText, string List) Fit(BodyParts parts, int maxBytes)
     {
         var fixedBytes = Bytes(Assemble(parts, taskText: "", list: ""));

@@ -1,8 +1,11 @@
 namespace Cade.Application.Delivery;
 
-// A note shows its result inside a code span unless it was built through Trusted, so a note that holds agent or check
-// text cannot reach the pull request raw by default. The flag, the factory and the setter of Result are internal, so
-// code outside this assembly can neither set the flag nor carry it to new text with a with expression.
+/// <summary>
+/// Result is shown inside a code span unless the note came from <see cref="Trusted"/>.
+/// So agent or check text cannot reach the pull request raw by default.
+/// <see cref="IsCadeText"/>, the factory and the setter of Result are internal.
+/// So code outside the assembly can neither set the flag nor carry it to a new text in a with expression.
+/// </summary>
 public sealed record StageNote
 {
     public StageNote(string stage, string result)
