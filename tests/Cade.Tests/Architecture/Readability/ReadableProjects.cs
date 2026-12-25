@@ -9,5 +9,6 @@ internal static class ReadableProjects
         "src/Cade.Adapters.Local", "src/Cade.Worker",
         "src/Cade.Adapters.ClaudeCode", "src/Cade.Adapters.Docker", "src/Cade.Adapters.GitHub", "src/Cade.Adapters.Kafka",
         "src/Cade.Adapters.OpenTelemetry",
+        "tests/Cade.Tests",
     ];
 }
