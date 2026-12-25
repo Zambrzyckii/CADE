@@ -5,6 +5,8 @@ using Cade.Domain.Jobs;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 using Cade.Panel.Api.Tasks;
+using Cade.Panel.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace Cade.Panel.Api.Runs;
 
@@ -30,6 +32,9 @@ internal sealed class HeldRuns(
         return new HeldRuns(log, runs, active, nights, ended);
     }
 
+    public static TimeSpan RunLimitOf(IOptions<PanelOptions> options) =>
+        TimeSpan.FromSeconds(options.Value.NightRunLimitSeconds);
+
     public RunSummary? Find(RunId run) => runs.FirstOrDefault(summary => summary.Run == run);
 
     public LiveRunDto? LiveRunOf(TaskId task) =>
@@ -43,7 +48,7 @@ internal sealed class HeldRuns(
         var refs = active.ToDictionary(task => task.Id, TaskRefDto.For);
         if (WithoutRow().Select(TaskOf).OfType<TaskId>().Any(task => !refs.ContainsKey(task)))
         {
-            foreach (var task in await queries.ListTasksAsync(PanelEndpoints.TasksListed, ct))
+            foreach (var task in await queries.ListTasksAsync(TasksEndpoints.TasksListed, ct))
             {
                 refs.TryAdd(task.Id, TaskRefDto.For(task));
             }

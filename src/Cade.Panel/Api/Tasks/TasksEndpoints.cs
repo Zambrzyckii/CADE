@@ -1,0 +1,37 @@
+using Cade.Application.Panel;
+using Cade.Application.Ports;
+using Cade.Domain.Tasks;
+using Cade.Panel.Api.Runs;
+using Cade.Panel.Hosting;
+using Microsoft.Extensions.Options;
+
+namespace Cade.Panel.Api.Tasks;
+
+internal static class TasksEndpoints
+{
+    public const int TasksListed = 500;
+
+    public static async Task<TasksResponseDto> TasksAsync(IPanelQueries queries, CancellationToken ct)
+    {
+        var tasks = await queries.ListTasksAsync(TasksListed, ct);
+        return new TasksResponseDto([.. tasks.Select(TaskLineDto.For)]);
+    }
+
+    public static async Task<IResult> TaskAsync(
+        long key, IPanelQueries queries, RunEventLog log, IOptions<PanelOptions> options, CancellationToken ct)
+    {
+        var held = await HeldRuns.ReadAsync(queries, log, HeldRuns.RunLimitOf(options), nightsListed: 1, ct);
+
+        if (await queries.FindTaskAsync(new TaskKey(key), ct) is not { } detail)
+        {
+            return Results.NotFound();
+        }
+
+        var reference = TaskRefDto.For(detail.Task);
+        var withRow = detail.Runs.Select(row => row.Id.Value).ToHashSet();
+        var unfinished = held.LinesWithoutRow(task => task == detail.Task.Id ? reference : null)
+            .Where(line => line.Task is not null && !withRow.Contains(line.Id));
+        return Results.Ok(new TaskResponseDto(
+            Line: TaskLineDto.For(detail.Task), Spec: detail.Spec, Attempts: AttemptDto.ListFor(detail, unfinished)));
+    }
+}

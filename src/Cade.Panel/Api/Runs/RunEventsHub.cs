@@ -10,7 +10,7 @@ internal sealed class RunEventsHub(RunEventLog events, FailureText failureText, 
 {
     public async IAsyncEnumerable<RunEventMessageDto> Follow(string? run, [EnumeratorCancellation] CancellationToken ct)
     {
-        if (PanelEndpoints.RunIdOf(run) is not { } id)
+        if (RunsEndpoints.RunIdOf(run) is not { } id)
         {
             yield break;
         }
