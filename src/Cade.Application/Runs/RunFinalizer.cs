@@ -11,7 +11,7 @@ public sealed class RunFinalizer(
 {
     /// <summary>
     /// The record is saved with CancellationToken.None, because a cancelled run must still leave its record.
-    /// A failed save is caught and reported in Save, because it must not hide the run from the pipeline.
+    /// A failed save is caught and reported in <see cref="RunReport.Save"/>, because it must not hide the run from the pipeline.
     /// </summary>
     public async Task<RunReport> FinishAsync(RunContext context, TimeSpan duration)
     {

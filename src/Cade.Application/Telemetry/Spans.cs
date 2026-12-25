@@ -14,7 +14,6 @@ namespace Cade.Application.Telemetry;
 /// <summary>
 /// The only code that starts a span or sets an attribute, so a reviewer finds every attribute in this one file.
 /// The types of the parameters do not keep free text out.
-/// RunReport and StepResult carry error texts, and OutboxAction carries a payload.
 /// The methods read only ids, names and numbers from the records they get.
 /// </summary>
 public static class Spans
@@ -124,16 +123,15 @@ public static class Spans
     /// <summary>A description would be the text of an exception, so the status has none.</summary>
     public static void Fail(Activity? span) => span?.SetStatus(ActivityStatusCode.Error);
 
-    /// <summary>Adds an event to the current span, which is the agent step.</summary>
+    /// <summary>The current span is the agent step.</summary>
     public static void MarkEnvironmentReady() => Activity.Current?.AddEvent(new ActivityEvent("environment-ready"));
 
-    /// <summary>Adds an event to the current span, which is the agent step.</summary>
+    /// <summary>The current span is the agent step.</summary>
     public static void MarkFirstOutput() => Activity.Current?.AddEvent(new ActivityEvent("first-output"));
 
     /// <summary>
     /// Marks the span failed when an exception leaves the work, except an OperationCanceledException while ct is cancelled.
     /// Without a cancelled token no stop caused it, so a timeout counts as a failure.
-    /// The exception goes on unchanged.
     /// </summary>
     public static async Task<T> InsideAsync<T>(Activity? span, Func<Task<T>> work, CancellationToken ct)
     {

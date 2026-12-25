@@ -14,11 +14,9 @@ public static class FindingIssues
     internal static readonly OutboxPurpose FilePurpose = OutboxPurpose.For("file");
 
     /// <summary>
-    /// Every line of the finding is quoted, because TaskSpec reads headings and knows no fence.
-    /// The fence keeps GitHub from rendering a mention, a link or an image in the finding.
-    /// The fields of the triage stay Markdown, so CommentText.Inert escapes what it can, and invisible characters still pass.
+    /// Every line of the finding is quoted, because <see cref="TaskSpec"/> reads headings and knows no fence.
     /// Anthropic keys are masked, because the outbox refuses an issue that holds the prefix of one for good.
-    /// Each text is masked on its own and before Inert, because the mask can take a whole line and Inert must see what is left.
+    /// Each text is masked on its own and before <see cref="CommentText.Inert"/>, because the mask can take a whole line.
     /// </summary>
     public static IssueBody BodyFor(IssueBody fromTriage, FindingSummary finding) => fromTriage with
     {
@@ -50,7 +48,7 @@ public static class FindingIssues
             : "";
 
     /// <summary>
-    /// Empty when the mask leaves no word, so that TriageAnswers finds the section missing and refuses the answer.
+    /// Empty when the mask leaves no word, so that <see cref="TriageAnswers"/> finds the section missing and refuses the answer.
     /// </summary>
     private static string RequiredField(string text)
     {

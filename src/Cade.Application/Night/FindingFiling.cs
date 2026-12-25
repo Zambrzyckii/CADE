@@ -8,7 +8,6 @@ namespace Cade.Application.Night;
 
 public sealed class FindingFiling(IFindingStore findings)
 {
-    /// <summary>judged are the findings that the triage was given. Returns the number of filed findings.</summary>
     public Task<int> FileAsync(
         JobKey job, RunId triageRun, RepositoryId repository, TriageAnswer.Accepted answer,
         IReadOnlyList<FindingSummary> judged, CancellationToken ct)

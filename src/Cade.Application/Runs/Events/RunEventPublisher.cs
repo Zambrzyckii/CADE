@@ -50,7 +50,6 @@ public sealed class RunEventPublisher(
     /// The number is taken before anything can fail, so a dropped event leaves a gap that a reader can see.
     /// Every exception is caught, because one that left here would end the run of the agent.
     /// After a failed redaction the early return drops every event with agent text.
-    /// A pattern that timed out once would hold every later line of the agent for as long again.
     /// </summary>
     private void Send(Func<RunEventContent> content, bool holdsAgentText = false)
     {

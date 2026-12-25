@@ -18,12 +18,11 @@ public interface IHarness
 
     ProjectInstructions ReadProjectInstructions(RepositoryId repository);
 
-    /// <summary>Throws InvalidInputException when the project has no skill for the kind or the skill holds no text.</summary>
     string ReadSkill(RepositoryId repository, RunKind kind);
 
     /// <summary>
-    /// Null when the project has no skill for the kind.
-    /// Throws InvalidInputException when the skill holds no text.
+    /// Null only when the file is missing.
+    /// A file that holds no text throws <see cref="Cade.Domain.Errors.InvalidInputException"/>.
     /// </summary>
     string? FindSkill(RepositoryId repository, RunKind kind);
 

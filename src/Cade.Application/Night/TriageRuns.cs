@@ -13,7 +13,6 @@ public sealed class TriageRuns(
     NightRuns runs, IFindingStore findings, IRepositoryHost host, IRunEvidenceStore evidence, FindingFiling filing,
     ISecretStore secrets, TimeProvider clock, ILogger<TriageRuns> logger)
 {
-    /// <summary>A finding counts whatever run and night reported it.</summary>
     public async Task<bool> HasWaitingAsync(RepositoryId repository, CancellationToken ct) =>
         await findings.UntriagedCountAsync(repository, ct) > 0;
 

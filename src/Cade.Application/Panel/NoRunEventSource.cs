@@ -4,7 +4,6 @@ using Cade.Application.Runs.Events;
 
 namespace Cade.Application.Panel;
 
-/// <summary>The default of the port, for a panel that no servers are named for.</summary>
 public sealed class NoRunEventSource : IRunEventSource
 {
     public bool IsReachable => false;

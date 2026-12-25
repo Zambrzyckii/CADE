@@ -4,7 +4,7 @@ using Cade.Domain.Findings;
 namespace Cade.Application.Night;
 
 /// <summary>
-/// TriageInput measures an entry with the text that TriagePrompt renders.
+/// <see cref="TriageInput"/> measures an entry with the text that the triage prompt renders.
 /// Everything an agent or a GitHub user wrote stands in a fence or on one line, so it cannot look like an entry of its own.
 /// </summary>
 internal static class TriageEntries

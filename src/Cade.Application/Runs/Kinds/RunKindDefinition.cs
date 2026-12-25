@@ -9,8 +9,7 @@ using Cade.Domain.Secrets;
 namespace Cade.Application.Runs.Kinds;
 
 /// <summary>
-/// Kind is the RunKind the run records, and Steps run in order until one finishes the run.
-/// OptionsName names the AgentProfileOptions that ProfileFrom turns into the AgentProfile of the run.
+/// Steps run in order until one finishes the run.
 /// A kind that has no step that commits, scans or pushes lets nothing it changes in the workspace leave the sandbox.
 /// Such a kind gets no sidecars, because it runs no checks.
 /// </summary>

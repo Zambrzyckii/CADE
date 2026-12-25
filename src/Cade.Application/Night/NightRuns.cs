@@ -33,10 +33,7 @@ public sealed class NightRuns(
         return ran;
     }
 
-    /// <summary>
-    /// A failure is only logged, because the caller still has to store what the run has paid for.
-    /// The budget then stays on the job, which is never too little for the caps.
-    /// </summary>
+    /// <summary>A failure is only logged, because the caller still has to store what the run has paid for.</summary>
     private async Task TryRecordCostAsync(JobKey job, RunKind kind, decimal budgetUsd, decimal costUsd)
     {
         try

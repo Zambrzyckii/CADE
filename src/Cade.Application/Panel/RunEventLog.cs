@@ -21,7 +21,7 @@ public sealed class RunEventLog
 
     /// <summary>
     /// Ignores an event whose run and number the log already holds, so a second read of the topic changes nothing.
-    /// The run that leaves above MaxRuns is the oldest by the time of its events and not of their arrival.
+    /// The run that leaves above <see cref="MaxRuns"/> is the oldest by the time of its events and not of their arrival.
     /// A second read brings old runs again.
     /// </summary>
     public void Append(RunEvent runEvent)
@@ -65,9 +65,8 @@ public sealed class RunEventLog
     }
 
     /// <summary>
-    /// The events that the log holds, in the order of their numbers, and then each new one as it arrives, until ct is cancelled.
     /// A number that arrives after a higher one comes late, so the reader sorts.
-    /// The sequence ends early when the follower falls FollowerBacklog events behind.
+    /// The sequence ends early when the follower falls <see cref="FollowerBacklog"/> events behind.
     /// One lock covers the copy and the new follower, so no event is missed or doubled between the copy and the first new one.
     /// </summary>
     public async IAsyncEnumerable<RunEvent> FollowAsync(RunId run, [EnumeratorCancellation] CancellationToken ct)
@@ -109,7 +108,7 @@ public sealed class RunEventLog
         }
     }
 
-    /// <summary>A follower with a full buffer is ended here, so that Append never waits.</summary>
+    /// <summary>A follower with a full buffer is ended here, so that <see cref="Append"/> never waits.</summary>
     private void Offer(RunEvent runEvent)
     {
         if (!_followers.TryGetValue(runEvent.Run, out var followers))

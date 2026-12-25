@@ -7,10 +7,7 @@ using Cade.Domain.Secrets;
 
 namespace Cade.Application.Runs.Kinds.Triage;
 
-/// <summary>
-/// The triage reads a checkout of the base branch and answers once with a verdict for each finding it was given.
-/// Its answer is an UncheckedTriage, which its caller checks and redacts with TriageAnswers.For.
-/// </summary>
+/// <summary>Its answer is unchecked, so its caller checks and redacts it before it is used.</summary>
 public sealed class TriageKind(CreateWorkspaceStep workspace, AgentRunner agents)
     : RunKindDefinition(
         RunKind.Triage,

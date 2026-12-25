@@ -14,9 +14,9 @@ internal sealed class OutputTail(int maxBytes)
     private long _bytes;
 
     /// <summary>
-    /// Size counts a line break after every line and ToString writes none after the last.
-    /// So the loop compares _bytes - 1, which is the byte length of the joined text.
-    /// The last line stays even when it alone is over the limit, because ToString cuts to the tail.
+    /// <see cref="Size"/> counts a line break after every line and <see cref="ToString"/> writes none after the last.
+    /// So the loop compares <see cref="_bytes"/> - 1, which is the byte length of the joined text.
+    /// The last line stays even when it alone is over the limit, because <see cref="ToString"/> cuts to the tail.
     /// </summary>
     public void Add(string line)
     {

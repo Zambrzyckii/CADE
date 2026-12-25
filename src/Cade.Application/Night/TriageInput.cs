@@ -6,8 +6,8 @@ using Cade.Domain.Repositories;
 namespace Cade.Application.Night;
 
 /// <summary>
-/// Only For builds one, so every part is within its count and its byte budget.
-/// The three budgets leave 16000 of PromptTemplate.MaxPromptBytes.
+/// Only <see cref="For"/> builds one, so every part is within its count and its byte budget.
+/// The three budgets leave 16000 of <see cref="Cade.Application.Prompts.PromptTemplate.MaxPromptBytes"/>.
 /// That is room for the template, the project instructions and the size limit.
 /// </summary>
 public sealed record TriageInput
@@ -41,10 +41,8 @@ public sealed record TriageInput
     public int Waiting { get; }
 
     /// <summary>
-    /// Each list comes in the order in which its entries go in.
-    /// That is the oldest finding to judge, the newest judged finding and the oldest issue first.
+    /// Each list comes in entry order, the oldest finding to judge, the newest judged finding and the oldest issue first.
     /// The first entry that does not fit ends its part, so no finding is passed over for a younger one.
-    /// The limits of a finding keep one entry far below MaxToJudgeBytes, so at least one finding is always judged.
     /// untriagedCount is the count of every untriaged finding of the repository, which can be more than the list holds.
     /// </summary>
     public static TriageInput For(

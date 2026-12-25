@@ -3,10 +3,7 @@ using Cade.Domain.Findings;
 
 namespace Cade.Application.Night;
 
-/// <summary>
-/// Only a Filed carries an action, and it always does.
-/// So no finding is stored as filed without the issue that the outbox opens for it.
-/// </summary>
+/// <summary>Only a Filed carries an action, and it always does.</summary>
 public abstract record TriagedFinding
 {
     public abstract FindingVerdictItem Item { get; }

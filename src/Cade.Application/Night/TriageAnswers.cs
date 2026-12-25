@@ -9,7 +9,6 @@ public static class TriageAnswers
 {
     /// <summary>
     /// The whole answer is redacted before it is checked, stored or filed, so a redaction that breaks a rule refuses the answer.
-    /// The triage runs in a sandbox that holds the Claude token, and an agent shapes its text.
     /// Each issue is checked again as it will be filed, because a finding is judged once.
     /// The outbox and the intake would refuse the issue only after the verdict is stored.
     /// </summary>

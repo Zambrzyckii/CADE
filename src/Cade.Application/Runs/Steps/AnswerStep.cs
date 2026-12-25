@@ -3,9 +3,6 @@ using Cade.Domain.Runs;
 
 namespace Cade.Application.Runs.Steps;
 
-/// <summary>
-/// answered is the outcome of a run that answered, and noAnswer the error of a clean session without an answer.
-/// </summary>
 public sealed class AnswerStep(AgentRunner agents, RunOutcome answered, string noAnswer) : IRunStep
 {
     public async Task<StepResult> RunAsync(RunContext context, CancellationToken ct)
