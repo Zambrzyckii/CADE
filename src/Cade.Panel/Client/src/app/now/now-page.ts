@@ -37,14 +37,16 @@ export class NowPage {
 function pageOf(now: NowResponse) {
   const nightCards = now.lastNights.flatMap(night => (night.run ? [workOfNight(night, night.run)] : []));
   const working = workingAgents(now);
-  const stopped = working === 0 && now.onTheLine.some(task => task.interrupted);
+  const leased = now.onTheLine.filter(isLeased);
+  // One live lease shows a worker that lives, also when no agent works, as in the checks or at the gate.
+  const stopped = working === 0 && leased.length > 0 && leased.every(task => task.interrupted);
   return {
     title: stopped ? 'The worker has stopped' : titleOf(working),
     sub: stopped ? 'Its leases have run out. Start it, and it takes the tasks up again.' : subOf(now),
     stopped,
     liveEvents: now.liveEvents,
     onTheLine: now.onTheLine,
-    cards: [...now.onTheLine.filter(isLeased).map(workOfTask), ...nightCards],
+    cards: [...leased.map(workOfTask), ...nightCards],
     queued: now.onTheLine.filter(task => task.state === 'queued'),
     nights: now.lastNights.map(night => ({
       job: night.job,

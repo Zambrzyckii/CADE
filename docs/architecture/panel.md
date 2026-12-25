@@ -192,7 +192,7 @@ answer.
 
 | Part | What it shows |
 |---|---|
-| Title | The number of working agents. "The worker has stopped" when a task is interrupted and no agent is working |
+| Title | The number of working agents. "The worker has stopped" when no agent is working, at least one task is in a leased state and every such task is interrupted |
 | Line under it | The tasks in `verifying` and in `queued`. With nothing on the line it names the repository of a live night run, or says how a task gets here. For a stopped worker it says to start it |
 | Notice | Shown while `liveEvents` is false |
 | Rail, `cade-rail` | One pin for each task of `onTheLine` at its `step`, in the colour of its role. A queued pin is grey and an interrupted one red |
