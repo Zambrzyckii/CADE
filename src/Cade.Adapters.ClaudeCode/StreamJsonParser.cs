@@ -104,6 +104,7 @@ internal static class StreamJsonParser
             : [finished];
     }
 
+    /// <summary>Absent also for an escaped lone surrogate, for which GetString throws InvalidOperationException.</summary>
     private static string? StringOrAbsent(Utf8JsonReader reader)
     {
         if (reader.TokenType != JsonTokenType.String)

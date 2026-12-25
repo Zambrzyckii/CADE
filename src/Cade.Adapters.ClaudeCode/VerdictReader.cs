@@ -73,6 +73,7 @@ internal static class VerdictReader
             throw new NotSupportedException();
     }
 
+    /// <summary>A present null refuses the answer, also for an optional member and for an item of an array.</summary>
     private sealed class StringConverter : JsonConverter<string>
     {
         public override bool HandleNull => true;
