@@ -278,6 +278,7 @@ day on the page is in the time zone of the browser. The night itself is the date
 |---|---|
 | Title | "The night is running" while the job has no outcome and is not interrupted. Otherwise the number of findings, as "Last night found 3 problems" when the night is dated today or yesterday in the time zone of the browser. An older newest night and a job opened from its row read "The night of 22 December found 3 problems". A job with an outcome that started no run and has no finding says that the night did not run |
 | Line under it | For a job with an outcome, the repository, the time it ended when it started a run, and the word of the night. Without an outcome, the time it started and the repository, then what the live agent does or "Interrupted" |
+| Notice, `cade-notice` | `reason` of the night as it is stored, when the night has one |
 | Sky, `cade-sky` | One star for each of the first twelve findings, at the place of its order, joined by lines. The label is the first line of the text, cut off when it is long, with the word of the finding |
 | Bar under the stars | How much of the window has passed, from `windowStart` to `windowEnd`, and when the night ran or ended |
 | Four numbers, `cade-count` | The findings, those with an issue, `runsStarted` and the cost, which reads "open" while it is null. A number counts up when it appears, unless the visitor asked for less motion |

@@ -1,6 +1,7 @@
 import { Component, computed, input } from '@angular/core';
 
 import type { Night } from '../api/answers';
+import { Notice } from '../shared/notice';
 import { RunRow } from '../shared/run-row';
 import { findingTone } from '../shared/tones';
 import { daysAgo, findingWord, nightWord, timeWord } from '../shared/words';
@@ -34,7 +35,7 @@ const minuteMs = 60_000;
 // One job of a night, as the page Night of the draft draws it.
 @Component({
   selector: 'cade-night-view',
-  imports: [Count, RunRow, Sky],
+  imports: [Count, Notice, RunRow, Sky],
   template: `
     @let shown = view();
     @if (older()) {
@@ -43,6 +44,9 @@ const minuteMs = 60_000;
       <h1 class="ptitle">{{ shown.title }}</h1>
     }
     <p class="psub">{{ shown.sub }}</p>
+    @if (night().reason; as reason) {
+      <cade-notice [words]="reason" />
+    }
     <cade-sky [stars]="shown.stars" [used]="shown.used" [words]="shown.window" [from]="shown.from" [to]="shown.to" />
     <div class="stats">
       @for (number of shown.numbers; track $index) {
