@@ -4,7 +4,7 @@ internal static class SourceFiles
 {
     private static readonly string[] NeverRead = ["bin", "obj", "node_modules", "dist", ".angular", "Migrations"];
 
-    /// <summary>The folder itself comes first. Every path is relative to the root and has forward slashes.</summary>
+    /// <summary>Every path is relative to the root and has forward slashes.</summary>
     public static IReadOnlyList<string> FoldersOf(string folder)
     {
         var below = Directory.GetDirectories(FullPathOf(folder))

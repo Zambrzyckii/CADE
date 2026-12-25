@@ -12,7 +12,6 @@ public sealed partial class TypeFileRuleTests
         "Microsoft.CodeAnalysis.EmbeddedAttribute",
     ];
 
-    /// <summary>Keeps three rules, one type per file, the name of the file, and that the namespace equals the folder.</summary>
     [Fact]
     public void Every_type_has_a_file_named_for_it()
     {
