@@ -4,7 +4,6 @@ using Cade.Application.Tasks;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
-using Cade.Tests.Support;
 
 namespace Cade.Tests.Application;
 

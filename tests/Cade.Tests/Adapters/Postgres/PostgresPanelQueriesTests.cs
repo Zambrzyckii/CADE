@@ -4,7 +4,6 @@ using Cade.Adapters.Postgres.Runs.Evidence;
 using Cade.Application.Panel;
 using Cade.Domain.Planning;
 using Cade.Domain.Tasks;
-using Cade.Tests.Support;
 using Dapper;
 
 namespace Cade.Tests.Adapters.Postgres;

@@ -2,10 +2,9 @@ using Cade.Application;
 using Cade.Application.Verification.Ladder;
 using Cade.Application.Verification.Ladder.Rungs;
 using Cade.Domain.Runs;
-using Cade.Tests.Support;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using static Cade.Tests.Support.LadderSamples;
+using static Cade.Tests.Support.Verification.LadderSamples;
 
 namespace Cade.Tests.Application;
 

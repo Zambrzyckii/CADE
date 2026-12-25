@@ -20,7 +20,6 @@ using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 using Cade.Domain.Tasks.Lifecycle;
 using Cade.Domain.Workspaces;
-using Cade.Tests.Support;
 
 namespace Cade.Tests.Application;
 

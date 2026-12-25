@@ -6,7 +6,6 @@ using Cade.Application.Agents;
 using Cade.Domain.Agents;
 using Cade.Domain.Reviews;
 using Cade.Domain.Secrets;
-using Cade.Tests.Support;
 
 namespace Cade.Tests.Adapters.ClaudeCode;
 

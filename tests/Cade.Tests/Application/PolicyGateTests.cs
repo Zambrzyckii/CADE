@@ -4,8 +4,7 @@ using Cade.Application.Verification.Changes;
 using Cade.Application.Verification.Ladder;
 using Cade.Application.Verification.Ladder.Rungs;
 using Cade.Domain.Tasks;
-using Cade.Tests.Support;
-using static Cade.Tests.Support.LadderSamples;
+using static Cade.Tests.Support.Verification.LadderSamples;
 
 namespace Cade.Tests.Application;
 

@@ -5,7 +5,7 @@ using Cade.Application.Verification.Changes;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
-using static Cade.Tests.Support.LadderSamples;
+using static Cade.Tests.Support.Verification.LadderSamples;
 
 namespace Cade.Tests.Application;
 

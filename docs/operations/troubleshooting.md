@@ -185,7 +185,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 - Symptom: a local push fails with `local push doesn't (yet) support pushing to non-bare repos`.
 - Fix: a push target on the local disk must be bare. `RunScenario` creates the remote with `TempRepo.Create(bare: true)`
-  (`tests/Cade.Tests/Support/RunScenario.cs`), pushes the seed repository's `main` into it and gives its path to
+  (`tests/Cade.Tests/Support/RunScenarios/RunScenario.cs`), pushes the seed repository's `main` into it and gives its path to
   `FakeRepositoryHost`, which returns it as the clone URL and the push target.
 
 ### A check of the agent's `.git` could miss a way to redirect git

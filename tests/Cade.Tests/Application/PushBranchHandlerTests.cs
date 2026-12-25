@@ -7,7 +7,6 @@ using Cade.Domain.Repositories;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
-using Cade.Tests.Support;
 using LibGit2Sharp;
 
 namespace Cade.Tests.Application;

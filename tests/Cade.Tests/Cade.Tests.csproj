@@ -8,7 +8,19 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
-    <Using Include="Cade.Tests.Support" />
+    <Using Include="Cade.Tests.Support.CommandLine" />
+    <Using Include="Cade.Tests.Support.Containers" />
+    <Using Include="Cade.Tests.Support.Database" />
+    <Using Include="Cade.Tests.Support.FileSystem" />
+    <Using Include="Cade.Tests.Support.Logging" />
+    <Using Include="Cade.Tests.Support.Panel" />
+    <Using Include="Cade.Tests.Support.Pipeline" />
+    <Using Include="Cade.Tests.Support.RepositoryHost" />
+    <Using Include="Cade.Tests.Support.RunScenarios" />
+    <Using Include="Cade.Tests.Support.Runs" />
+    <Using Include="Cade.Tests.Support.Sandbox" />
+    <Using Include="Cade.Tests.Support.Verification" />
+    <Using Include="Cade.Tests.Support.Workspaces" />
   </ItemGroup>
 
   <ItemGroup>

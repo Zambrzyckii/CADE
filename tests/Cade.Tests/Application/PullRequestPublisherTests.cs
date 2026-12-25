@@ -8,7 +8,6 @@ using Cade.Domain.Repositories;
 using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
-using Cade.Tests.Support;
 using Microsoft.Extensions.Options;
 
 namespace Cade.Tests.Application;

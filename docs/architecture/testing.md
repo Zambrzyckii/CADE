@@ -382,7 +382,7 @@ against the real container.
 
 ### Task pipeline
 
-`PipelineFixture` in `tests/Cade.Tests/Support/PipelineFixture.cs` is built on `RunScenario`. `CreateAsync(scenario)`
+`PipelineFixture` in `tests/Cade.Tests/Support/Pipeline/PipelineFixture.cs` is built on `RunScenario`. `CreateAsync(scenario)`
 creates a test database and calls `ConfigureServices`, so the scenario also composes `AddPostgres` over the test data
 source. `PostgresRunRecordStore` then decorates the record store of the scenario and every run writes its `runs` row.
 `AddPostgres` registers `PostgresTaskQueue` and the two ledgers, and `AddCadeApplication` registers `TaskPipeline` and

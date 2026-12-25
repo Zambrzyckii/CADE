@@ -3,7 +3,7 @@ using Cade.Application.Intake.PostedComments;
 using Cade.Application.Outbox;
 using Cade.Application.Outbox.Comments;
 using Cade.Domain.Secrets;
-using static Cade.Tests.Support.LadderSamples;
+using static Cade.Tests.Support.Verification.LadderSamples;
 
 namespace Cade.Tests.Application;
 
