@@ -4,7 +4,6 @@ using System.Text;
 
 namespace Cade.Tests.Support;
 
-/// <summary>A route is the path without /api/v3, which Octokit adds for a base address other than github.com.</summary>
 public sealed class StubGitHubServer : IAsyncDisposable
 {
     private const string ApiPrefix = "/api/v3";
@@ -126,5 +125,4 @@ public sealed class StubGitHubServer : IAsyncDisposable
     }
 }
 
-/// <summary>Path has no /api/v3 in front, and Query is the raw query string without the question mark.</summary>
 public sealed record StubRequest(string Method, string Path, string Query, string? Authorization, string Body);

@@ -53,7 +53,6 @@ public sealed class PollingServiceTests
         Assert.Equal("The reaper loop failed and goes on", Assert.Single(logger.Entries).Message);
     }
 
-    /// <summary>The four claims are the three due actions and the empty claim after them, all in the first tick.</summary>
     [Fact]
     public async Task Dispatcher_drains_before_waiting()
     {
