@@ -27,7 +27,7 @@ public static class PullRequestBody
         return Assemble(parts, taskText: taskText, list: list);
     }
 
-    private static BodyParts Compose(
+    private static PullRequestBodyParts Compose(
         TaskSpec task, int? issue, ChangeSet? changes, RunIdentity identity, RunProvenance provenance, AgentTelemetry agent,
         IReadOnlyList<StageNote> notes)
     {
@@ -71,7 +71,7 @@ public static class PullRequestBody
         evidence.AddRange(notes.Select(note => Row(note.Stage, note.IsCadeText ? Cell(note.Result) : QuotedCell(note.Result))));
 
         var files = changes?.Files.Select(Describe).ToList();
-        return new BodyParts(Head: head, TaskText: text, Files: files, Evidence: evidence);
+        return new PullRequestBodyParts(Head: head, TaskText: text, Files: files, Evidence: evidence);
     }
 
     private static string WithState(TreeVersion tree) =>
@@ -114,7 +114,7 @@ public static class PullRequestBody
             : $"{letter} {path} {counts}";
     }
 
-    private static (string TaskText, string List) Fit(BodyParts parts, int maxBytes)
+    private static (string TaskText, string List) Fit(PullRequestBodyParts parts, int maxBytes)
     {
         var fixedBytes = Bytes(Assemble(parts, taskText: "", list: ""));
         var listMinimum = parts.Files is null ? Bytes(NotRecorded) : Bytes(ChangeList(parts.Files, 0));
@@ -129,7 +129,7 @@ public static class PullRequestBody
         return (shown, parts.Files is null ? NotRecorded : ChangeList(parts.Files, listBudget));
     }
 
-    private static string Assemble(BodyParts parts, string taskText, string list) =>
+    private static string Assemble(PullRequestBodyParts parts, string taskText, string list) =>
         string.Join('\n', parts.Head) + "\n" + taskText + "\n\n## What changed\n\n" + list + "\n" +
         string.Join('\n', parts.Evidence) + "\n";
 
@@ -163,7 +163,4 @@ public static class PullRequestBody
     }
 
     private static string MoreFiles(int count) => string.Create(CultureInfo.InvariantCulture, $"and {count} more files");
-
-    private sealed record BodyParts(
-        IReadOnlyList<string> Head, string TaskText, List<string>? Files, IReadOnlyList<string> Evidence);
 }

@@ -29,8 +29,3 @@ public static class CommentChecks
             : null;
     }
 }
-
-public sealed record CommentRefusal(string Reason, SecretNeedle? Secret)
-{
-    public string Message => $"Comment refused, {Reason}.";
-}
