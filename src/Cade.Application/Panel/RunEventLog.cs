@@ -59,8 +59,9 @@ public sealed class RunEventLog
         }
     }
 
-    // The events of the run in the order of their numbers, first those the log holds and then each new one, until ct is
-    // cancelled. The sequence ends early when the follower falls FollowerBacklog events behind.
+    // The events that the log holds, in the order of their numbers, and then each new one as it arrives, until ct is
+    // cancelled. A number that arrives after a higher one comes late, so the reader sorts. The sequence ends early when the
+    // follower falls FollowerBacklog events behind.
     public async IAsyncEnumerable<RunEvent> FollowAsync(RunId run, [EnumeratorCancellation] CancellationToken ct)
     {
         var follower = Channel.CreateBounded<RunEvent>(FollowerBacklog);
