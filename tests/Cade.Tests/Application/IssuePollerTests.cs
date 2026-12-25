@@ -1,6 +1,15 @@
 using System.Runtime.Versioning;
 using Cade.Application.Intake;
+using Cade.Application.Intake.Commands;
+using Cade.Application.Intake.Failures;
+using Cade.Application.Intake.FiledIssues;
+using Cade.Application.Intake.Labels;
+using Cade.Application.Intake.OwnerComments;
+using Cade.Application.Intake.PostedComments;
 using Cade.Application.Outbox;
+using Cade.Application.Outbox.Comments;
+using Cade.Application.Outbox.Issues;
+using Cade.Application.Outbox.Labels;
 using Cade.Application.Ports;
 using Cade.Domain.Errors;
 using Cade.Domain.Issues;

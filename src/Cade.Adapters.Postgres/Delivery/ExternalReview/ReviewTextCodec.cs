@@ -1,6 +1,6 @@
 using System.Text.Json;
 using Cade.Adapters.Postgres.Jsonb;
-using Cade.Application.Delivery;
+using Cade.Application.Delivery.ExternalReview;
 
 namespace Cade.Adapters.Postgres.Delivery.ExternalReview;
 

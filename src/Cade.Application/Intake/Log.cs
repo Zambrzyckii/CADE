@@ -1,3 +1,4 @@
+using Cade.Application.Intake.Commands;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks.Lifecycle;
 using Microsoft.Extensions.Logging;

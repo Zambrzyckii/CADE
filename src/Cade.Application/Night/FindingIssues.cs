@@ -1,6 +1,8 @@
 using System.Globalization;
-using Cade.Application.Intake;
+using Cade.Application.Intake.Commands;
+using Cade.Application.Intake.PostedComments;
 using Cade.Application.Outbox;
+using Cade.Application.Outbox.Issues;
 using Cade.Domain.Findings;
 using Cade.Domain.Planning;
 using Cade.Domain.Repositories;

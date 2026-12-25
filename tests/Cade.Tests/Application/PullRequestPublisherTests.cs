@@ -1,7 +1,8 @@
 using System.Web;
 using Cade.Adapters.GitHub;
-using Cade.Application.Delivery;
+using Cade.Application.Delivery.PullRequests;
 using Cade.Application.Outbox;
+using Cade.Application.Outbox.Issues;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Repositories.PullRequests;

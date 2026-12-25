@@ -1,4 +1,4 @@
-using Cade.Application.Intake;
+using Cade.Application.Intake.Commands;
 using Cade.Domain.Tasks;
 
 namespace Cade.Tests.Application;

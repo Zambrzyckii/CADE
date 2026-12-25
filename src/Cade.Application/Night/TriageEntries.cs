@@ -1,4 +1,4 @@
-using Cade.Application.Intake;
+using Cade.Application.Intake.PostedComments;
 using Cade.Domain.Findings;
 
 namespace Cade.Application.Night;

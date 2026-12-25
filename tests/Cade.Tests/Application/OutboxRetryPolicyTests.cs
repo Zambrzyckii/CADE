@@ -1,4 +1,4 @@
-using Cade.Application.Outbox;
+using Cade.Application.Outbox.Dispatch;
 
 namespace Cade.Tests.Application;
 

@@ -1,4 +1,6 @@
 using Cade.Application.Delivery;
+using Cade.Application.Delivery.Epics;
+using Cade.Application.Delivery.ExternalReview;
 using Cade.Application.Outbox;
 using Cade.Application.Queue;
 using Cade.Domain.Repositories;

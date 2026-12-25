@@ -1,6 +1,6 @@
 using Cade.Adapters.Postgres.Connection;
 using Cade.Adapters.Postgres.Runs.Evidence;
-using Cade.Application.Intake;
+using Cade.Application.Intake.Failures;
 using Cade.Application.Ports;
 using Cade.Application.Verification;
 using Cade.Domain.Findings.Triage;

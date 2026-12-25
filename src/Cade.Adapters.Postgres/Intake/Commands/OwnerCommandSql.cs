@@ -1,7 +1,7 @@
 using Cade.Adapters.Postgres.Connection;
 using Cade.Adapters.Postgres.Delivery;
 using Cade.Adapters.Postgres.Queue;
-using Cade.Application.Intake;
+using Cade.Application.Intake.Commands;
 using Cade.Application.Queue;
 using Cade.Domain.Repositories;
 using Cade.Domain.Repositories.PullRequests;

@@ -1,5 +1,6 @@
 using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Queue;
+using Cade.Application.Queue.Leases;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Dapper;

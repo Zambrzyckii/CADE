@@ -1,4 +1,4 @@
-using Cade.Application.Delivery;
+using Cade.Application.Delivery.PullRequests;
 using Cade.Application.Queue;
 using Cade.Domain.Repositories;
 using Cade.Domain.Repositories.PullRequests;

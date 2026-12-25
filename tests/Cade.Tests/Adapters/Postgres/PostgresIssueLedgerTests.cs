@@ -1,7 +1,8 @@
 using Cade.Adapters.Postgres.Intake;
 using Cade.Adapters.Postgres.Queue;
-using Cade.Application.Intake;
+using Cade.Application.Intake.Commands;
 using Cade.Application.Queue;
+using Cade.Application.Queue.Leases;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Cade.Domain.Tasks.Lifecycle;

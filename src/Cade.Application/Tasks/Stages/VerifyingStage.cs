@@ -1,4 +1,4 @@
-using Cade.Application.Intake;
+using Cade.Application.Intake.Failures;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
 using Cade.Application.Verification.Changes;

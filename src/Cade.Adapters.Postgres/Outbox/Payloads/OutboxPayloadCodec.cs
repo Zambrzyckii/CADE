@@ -1,6 +1,10 @@
 using System.Text.Json;
 using Cade.Adapters.Postgres.Jsonb;
 using Cade.Application.Outbox;
+using Cade.Application.Outbox.Comments;
+using Cade.Application.Outbox.Issues;
+using Cade.Application.Outbox.Labels;
+using Cade.Application.Outbox.PullRequests;
 using Cade.Domain.Errors;
 
 namespace Cade.Adapters.Postgres.Outbox.Payloads;

@@ -1,4 +1,5 @@
 using Cade.Application.Outbox;
+using Cade.Application.Outbox.Labels;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 

@@ -1,4 +1,4 @@
-using Cade.Application.Outbox;
+using Cade.Application.Outbox.PullRequests;
 using Cade.Domain.Repositories;
 using Cade.Domain.Workspaces;
 

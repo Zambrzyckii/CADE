@@ -1,4 +1,4 @@
-using Cade.Application.Queue;
+using Cade.Application.Queue.Recovery;
 using Cade.Application.Workspaces;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;

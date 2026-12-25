@@ -1,6 +1,10 @@
-using Cade.Application.Delivery;
-using Cade.Application.Intake;
+using Cade.Application.Delivery.PullRequests;
+using Cade.Application.Intake.PostedComments;
 using Cade.Application.Outbox;
+using Cade.Application.Outbox.Comments;
+using Cade.Application.Outbox.Issues;
+using Cade.Application.Outbox.Labels;
+using Cade.Application.Outbox.PullRequests;
 using Cade.Application.Queue;
 using Cade.Domain.Repositories.PullRequests;
 

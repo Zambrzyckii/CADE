@@ -1,5 +1,5 @@
 using Cade.Application.Ports;
-using Cade.Application.Queue;
+using Cade.Application.Queue.Leases;
 using Cade.Application.Tasks.Stages;
 using Cade.Application.Telemetry;
 using Cade.Application.Workspaces;

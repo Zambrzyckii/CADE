@@ -251,7 +251,7 @@ only when the call returns `Applied`.
 ### Filed issues and the owner's verdict
 
 The owner judges a [filed finding](#the-filed-finding) on its issue, and `FindingVerdicts` in
-`src/Cade.Application/Intake/FindingVerdicts.cs` records his answer on the `file_finding` decision of the finding.
+`src/Cade.Application/Intake/FiledIssues/FindingVerdicts.cs` records his answer on the `file_finding` decision of the finding.
 `IIssueLedger.FiledIssuesAsync` gives the issues of the repository that CADE filed for a finding whose decision is open. A
 finding whose `create_issue` action has not finished or has failed has no issue, so it is not among them.
 
@@ -551,7 +551,7 @@ has to write it again. So the server runs with NTP time.
 
 ### Issues CADE creates
 
-An approved split becomes one issue per child. `SplitIssues.ActionsFor` in `src/Cade.Application/Intake/SplitIssues.cs`
+An approved split becomes one issue per child. `SplitIssues.ActionsFor` in `src/Cade.Application/Intake/Commands/SplitIssues.cs`
 builds one `create_issue` action per child of the open split, in the order of `SplitProposal.CreationOrder`, so every
 child comes after the children it depends on. Its payload is a `CreateIssuePayload` with the fields of the child, the
 issue of the epic as the parent, the label kind `Start`, the id of the approving comment and the idempotency keys of the
@@ -584,7 +584,7 @@ creator `cade` and the approving comment in either order of the enqueue and the 
 
 An issue task whose change is still over the size limit after its size round stops in `needs_human`, see
 [Task pipeline](task-pipeline.md#fix-policy). The same transition writes one `create_issue` action with the purpose
-`proposal`, which `ProposedEpic.ActionFor` in `src/Cade.Application/Intake/ProposedEpic.cs` builds.
+`proposal`, which `ProposedEpic.ActionFor` in `src/Cade.Application/Intake/Failures/ProposedEpic.cs` builds.
 
 | Field | Value |
 |---|---|
@@ -707,7 +707,8 @@ file has no issue. It goes to `needs_human` with the first line of the question 
 
 `PostCommentHandler` refuses a body over `CommentText.MaxBytes`, which is 60 000 bytes, see [Outbox](outbox.md#handlers).
 A comment that carries one part of untrusted text therefore cuts that part through `CommentBudget.Fit` in
-`src/Cade.Application/Intake/CommentBudget.cs`. The composer gives it a function that builds the comment with the part cut
+`src/Cade.Application/Intake/PostedComments/CommentBudget.cs`. The composer gives it a function that builds the comment with the
+part cut
 to a given room by `CommentText.Cut`, which keeps whole lines and ends a cut part with the line `[cut at <room> bytes]`.
 A room of 0 leaves the part empty, so the first room is the limit less the size of the comment with an empty part. The
 fence around the part is longer than any run of backticks in it, and at least three, so a part that fits its room can

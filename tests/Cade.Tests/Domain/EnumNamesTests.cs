@@ -1,6 +1,6 @@
 using System.Text.Json;
 using Cade.Adapters.ClaudeCode;
-using Cade.Application.Intake;
+using Cade.Application.Intake.Commands;
 using Cade.Application.Outbox;
 using Cade.Application.Queue;
 using Cade.Domain.Findings;

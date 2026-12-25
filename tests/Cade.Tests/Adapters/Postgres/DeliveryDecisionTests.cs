@@ -1,8 +1,12 @@
 using Cade.Adapters.Postgres.Delivery;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Outbox;
+using Cade.Application.Outbox.Comments;
+using Cade.Application.Outbox.Issues;
+using Cade.Application.Outbox.Labels;
 using Cade.Application.Policy;
 using Cade.Application.Queue;
+using Cade.Application.Queue.Leases;
 using Cade.Domain.Repositories;
 using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Reviews;

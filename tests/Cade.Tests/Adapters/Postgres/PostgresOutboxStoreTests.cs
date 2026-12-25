@@ -1,6 +1,8 @@
 using Cade.Adapters.Postgres.Outbox;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Outbox;
+using Cade.Application.Outbox.Comments;
+using Cade.Application.Outbox.Issues;
 using Cade.Application.Queue;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;

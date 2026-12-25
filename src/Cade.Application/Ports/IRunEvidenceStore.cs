@@ -1,4 +1,4 @@
-using Cade.Application.Intake;
+using Cade.Application.Intake.Failures;
 using Cade.Application.Verification;
 using Cade.Domain.Findings.Triage;
 using Cade.Domain.Planning;

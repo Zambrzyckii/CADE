@@ -1,5 +1,8 @@
-using Cade.Application.Delivery;
+using Cade.Application.Delivery.ExternalReview;
 using Cade.Application.Outbox;
+using Cade.Application.Outbox.Comments;
+using Cade.Application.Outbox.Issues;
+using Cade.Application.Outbox.Labels;
 using Cade.Application.Queue;
 using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Tasks.Lifecycle;

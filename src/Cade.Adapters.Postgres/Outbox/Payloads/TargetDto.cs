@@ -1,4 +1,4 @@
-using Cade.Application.Outbox;
+using Cade.Application.Outbox.Issues;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using static Cade.Adapters.Postgres.Outbox.Payloads.OutboxPayloadCodec;

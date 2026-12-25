@@ -1,5 +1,6 @@
 using System.Text;
-using Cade.Application.Intake;
+using Cade.Application.Intake.Failures;
+using Cade.Application.Intake.PostedComments;
 using Cade.Application.Verification;
 using Cade.Application.Verification.Ladder;
 using Cade.Domain.Reviews;

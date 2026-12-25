@@ -1,6 +1,6 @@
 using System.Text;
-using Cade.Application.Delivery;
-using Cade.Application.Intake;
+using Cade.Application.Delivery.ExternalReview;
+using Cade.Application.Intake.PostedComments;
 using Cade.Application.Verification;
 using Cade.Application.Verification.Ladder;
 using Cade.Domain.Reviews;

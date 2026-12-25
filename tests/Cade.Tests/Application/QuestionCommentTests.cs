@@ -1,5 +1,5 @@
 using System.Text;
-using Cade.Application.Intake;
+using Cade.Application.Intake.PostedComments;
 
 namespace Cade.Tests.Application;
 

@@ -1,5 +1,6 @@
 using Cade.Application.Delivery;
 using Cade.Application.Outbox;
+using Cade.Application.Outbox.PullRequests;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Workspaces;

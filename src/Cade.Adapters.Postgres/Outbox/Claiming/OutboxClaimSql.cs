@@ -2,6 +2,7 @@ using Cade.Adapters.Postgres.Connection;
 using Cade.Adapters.Postgres.Outbox.Payloads;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Outbox;
+using Cade.Application.Outbox.Dispatch;
 using Cade.Domain.Findings;
 using Cade.Domain.Tasks;
 using Npgsql;

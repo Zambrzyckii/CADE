@@ -1,7 +1,10 @@
 using System.Globalization;
-using Cade.Application.Delivery;
-using Cade.Application.Intake;
+using Cade.Application.Delivery.PullRequests;
+using Cade.Application.Intake.PostedComments;
 using Cade.Application.Outbox;
+using Cade.Application.Outbox.Comments;
+using Cade.Application.Outbox.Issues;
+using Cade.Application.Outbox.Labels;
 using Cade.Application.Policy;
 using Cade.Application.Ports;
 using Cade.Application.Queue;

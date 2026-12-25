@@ -1,4 +1,5 @@
-using Cade.Application.Outbox;
+using Cade.Application.Outbox.Dispatch;
+using Cade.Application.Outbox.PullRequests;
 
 namespace Cade.Application.Ports;
 

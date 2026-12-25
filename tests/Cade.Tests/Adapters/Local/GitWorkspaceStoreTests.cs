@@ -7,6 +7,7 @@ using Cade.Adapters.Local.WorkspaceGit;
 using Cade.Adapters.Local.Workspaces;
 using Cade.Application.Delivery;
 using Cade.Application.Outbox;
+using Cade.Application.Outbox.PullRequests;
 using Cade.Application.Workspaces;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;

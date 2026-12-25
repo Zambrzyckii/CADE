@@ -1,4 +1,5 @@
 using Cade.Application.Outbox;
+using Cade.Application.Outbox.Issues;
 using Cade.Domain.Findings.Triage;
 using Cade.Domain.Planning;
 using Cade.Domain.Secrets;

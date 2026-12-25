@@ -2,6 +2,7 @@ using System.Collections.Specialized;
 using System.Web;
 using Cade.Adapters.GitHub;
 using Cade.Application.Outbox;
+using Cade.Application.Outbox.Labels;
 using Cade.Domain.Errors;
 using Cade.Domain.Issues;
 using Cade.Domain.Repositories;

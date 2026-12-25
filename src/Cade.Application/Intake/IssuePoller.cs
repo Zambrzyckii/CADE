@@ -1,3 +1,7 @@
+using Cade.Application.Intake.Commands;
+using Cade.Application.Intake.Failures;
+using Cade.Application.Intake.FiledIssues;
+using Cade.Application.Intake.Labels;
 using Cade.Application.Ports;
 using Cade.Domain.Issues;
 using Cade.Domain.Repositories;

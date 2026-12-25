@@ -439,7 +439,7 @@ proposal replaces the open decision.
 #### The end of an epic
 
 The `/approve` closes the epic task, and the issue of the epic stays open until its children are done. `EpicLifecycle` in
-`src/Cade.Application/Delivery/EpicLifecycle.cs` watches them. The merge observer calls it on every pass, after it has
+`src/Cade.Application/Delivery/Epics/EpicLifecycle.cs` watches them. The merge observer calls it on every pass, after it has
 recorded the finished pull requests, see [Worker](worker.md#merge-observer). It reads the epics with
 `IDeliveryLedger.EpicsAsync` and writes these actions under the epic task with `IOutboxStore.EnqueueForTaskAsync`.
 
@@ -571,7 +571,8 @@ continuation pushed a commit is recorded as merged after changes. After a `/fix`
 
 An external reviewer is an account whose numeric id stands in `externalReviewers` of the project's `policy.json`, such as a
 review bot, see [Harness](harness.md#project-policy). CADE answers what such reviewers wrote on a pull request once.
-`ReviewRounds` in `src/Cade.Application/Delivery/ReviewRounds.cs` does it, and the merge observer calls it on every pass,
+`ReviewRounds` in `src/Cade.Application/Delivery/ExternalReview/ReviewRounds.cs` does it, and the merge observer calls it on every
+pass,
 see [Worker](worker.md#merge-observer).
 
 ```mermaid

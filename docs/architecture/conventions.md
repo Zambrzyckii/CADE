@@ -192,7 +192,8 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
   its marker inside the budget, `PullRequestBody` keeps the room of its `and <n> more files` line inside the budget of
   the change list, `OutputTail` keeps the end of a check's output and `ItemList` turns `|` and line breaks into `?`.
 - A comment built around one part of untrusted text fits that part through `CommentBudget.Fit` in
-  `src/Cade.Application/Intake/CommentBudget.cs`, so that the comment stays within `CommentText.MaxBytes`, above which
+  `src/Cade.Application/Intake/PostedComments/CommentBudget.cs`, so that the comment stays within `CommentText.MaxBytes`, above
+  which
   `PostCommentHandler` refuses it. The composer passes a function that builds the comment with the part cut to a given
   room by `CommentText.Cut`. `GateComment`, `QuestionComment`, `ReadinessComment` and `WorkflowHoldComment` fit their
   part this way, and so does `EpicLifecycle` for the titles of the children that are not confirmed as opened. Two comments with
@@ -200,7 +201,7 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
   `OwnerCommands` to an unknown command quotes the first word of the owner's comment, which is at most
   `OwnerComment.MaxTextBytes` of 8 KiB, because `OwnerComment.Parse` gives `InvalidComment` for a longer comment.
 - A stage prepares the comment it writes with a transition, and `PostCommentHandler` checks it. When the secrets load,
-  the stage passes the comment to `CommentDraft.Prepare` in `src/Cade.Application/Outbox/CommentDraft.cs`, which
+  the stage passes the comment to `CommentDraft.Prepare` in `src/Cade.Application/Outbox/Comments/CommentDraft.cs`, which
   redacts it with the secret set and runs `CommentChecks.Check`, the check of the handler. When that check refuses the
   redacted comment, `Prepare` gives the stage's withheld comment with the reason of the refusal, which never holds the
   comment. Because both run the same check, the handler refuses a prepared comment only when the secrets changed in

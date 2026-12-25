@@ -1,4 +1,4 @@
-using Cade.Application.Outbox;
+using Cade.Application.Outbox.Issues;
 using Cade.Domain.Repositories;
 
 namespace Cade.Adapters.Postgres.Outbox.Payloads;

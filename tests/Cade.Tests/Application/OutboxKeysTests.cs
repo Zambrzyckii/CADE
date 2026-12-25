@@ -1,5 +1,8 @@
 using Cade.Application.Delivery;
 using Cade.Application.Intake;
+using Cade.Application.Intake.Commands;
+using Cade.Application.Intake.Labels;
+using Cade.Application.Intake.PostedComments;
 using Cade.Application.Outbox;
 using Cade.Application.Tasks;
 using Cade.Application.Tasks.Stages;

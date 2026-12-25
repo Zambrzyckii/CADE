@@ -1,5 +1,5 @@
 using Cade.Adapters.Postgres.Connection;
-using Cade.Application.Intake;
+using Cade.Application.Intake.PostedComments;
 using Cade.Application.Outbox;
 using Cade.Domain.Tasks;
 using Cade.Domain.Tasks.Lifecycle;

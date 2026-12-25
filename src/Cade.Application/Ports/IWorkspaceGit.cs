@@ -1,5 +1,5 @@
 using Cade.Application.Delivery;
-using Cade.Application.Outbox;
+using Cade.Application.Outbox.PullRequests;
 using Cade.Application.Verification.Changes;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;

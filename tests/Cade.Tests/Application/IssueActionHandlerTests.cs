@@ -1,9 +1,14 @@
 using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.GitHub;
 using Cade.Application.Delivery;
-using Cade.Application.Intake;
+using Cade.Application.Intake.Labels;
+using Cade.Application.Intake.PostedComments;
 using Cade.Application.Night;
 using Cade.Application.Outbox;
+using Cade.Application.Outbox.Comments;
+using Cade.Application.Outbox.Dispatch;
+using Cade.Application.Outbox.Issues;
+using Cade.Application.Outbox.Labels;
 using Cade.Application.Ports;
 using Cade.Domain.Errors;
 using Cade.Domain.Findings;

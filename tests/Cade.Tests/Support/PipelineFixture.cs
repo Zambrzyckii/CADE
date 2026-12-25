@@ -5,6 +5,7 @@ using Cade.Adapters.Postgres.Outbox.Payloads;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;
 using Cade.Application.Queue;
+using Cade.Application.Queue.Leases;
 using Cade.Application.Tasks;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;

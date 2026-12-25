@@ -1,5 +1,6 @@
-using Cade.Application.Intake;
-using Cade.Application.Outbox;
+using Cade.Application.Intake.Labels;
+using Cade.Application.Outbox.Issues;
+using Cade.Application.Outbox.Labels;
 using Cade.Domain.Errors;
 using Cade.Domain.Planning;
 using Cade.Domain.Repositories;

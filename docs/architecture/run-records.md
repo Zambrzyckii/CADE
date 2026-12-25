@@ -331,7 +331,8 @@ whole run, and `BaseCommit` is empty when the failure came before the workspace 
 ### Pull request body
 
 `PullRequestBody.Build(task, issue, changes, identity, provenance, agent, notes)` in
-`src/Cade.Application/Delivery/PullRequestBody.cs` returns the body of the pull request. The sections before the table
+`src/Cade.Application/Delivery/PullRequests/PullRequestBody.cs` returns the body of the pull request. The sections before the
+table
 are in [Git delivery](git-delivery.md#pull-request-body). The table follows the heading `## Evidence` and a blank line. It
 has the header `| Field | Value |` and these rows.
 

@@ -1,6 +1,8 @@
 using Cade.Adapters.Postgres.Delivery;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Outbox;
+using Cade.Application.Outbox.Issues;
+using Cade.Application.Outbox.Labels;
 using Cade.Application.Queue;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;

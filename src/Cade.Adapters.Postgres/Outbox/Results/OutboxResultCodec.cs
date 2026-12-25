@@ -1,6 +1,6 @@
 using System.Text.Json;
 using Cade.Adapters.Postgres.Jsonb;
-using Cade.Application.Outbox;
+using Cade.Application.Outbox.Dispatch;
 using Cade.Domain.Repositories;
 using Cade.Domain.Repositories.PullRequests;
 

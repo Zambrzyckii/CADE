@@ -1,4 +1,5 @@
 using Cade.Application.Queue;
+using Cade.Application.Queue.Recovery;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
