@@ -8,8 +8,9 @@ type exists today.
 
 - Each technology gets an adapter project of its own, and the framework that hosts an application stays in that
   application. A project is added only when a design asks for it. An interface an adapter project implements lives in
-  `Cade.Application/Ports/`. An internal seam lives with its feature (`IOutboxHandler` in `Outbox/Dispatch/`,
-  `ILadderRung` in `Verification/Ladder/`, `IRunStep` in `Runs/Steps/`, the task stage interface in `Tasks/Stages/`).
+  `Cade.Application/Ports/` or a sub-folder of it. An internal seam lives with its feature (`IOutboxHandler` in
+  `Outbox/Dispatch/`, `ILadderRung` in `Verification/Ladder/`, `IRunStep` in `Runs/Steps/`, the task stage interface in
+  `Tasks/Stages/`).
 - Every folder is one concern and the namespace equals the folder, in every project. The exception is `Migrations/`,
   where the migrator expects the SQL files. A folder named for a kind of type (`Names/`) is not allowed.
 - Types that are the language of a port live with the feature that consumes them, not with the port (`Claim` and

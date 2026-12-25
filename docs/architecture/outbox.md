@@ -204,7 +204,7 @@ the same reason.
 
 `OutboxDispatcher` in `src/Cade.Application/Outbox/Dispatch/OutboxDispatcher.cs` handles one action per call of
 `DispatchOnceAsync(ct)` and returns `false` when no action is eligible. It reads the actions through the port
-`IOutboxStore` and `IOutboxClaim` in `src/Cade.Application/Ports/`, and `PostgresOutboxStore` and `PostgresOutboxClaim`
+`IOutboxStore` and `IOutboxClaim` in `src/Cade.Application/Ports/Tasks/`, and `PostgresOutboxStore` and `PostgresOutboxClaim`
 in `src/Cade.Adapters.Postgres/Outbox/` implement them.
 
 1. `IOutboxStore.ClaimNextAsync` begins a transaction and locks one action row with the statement below. When it returns

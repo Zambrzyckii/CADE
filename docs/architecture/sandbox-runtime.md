@@ -3,7 +3,7 @@
 ## Purpose
 
 The sandbox runtime starts one container for one run, hands back its output as lines, reports its exit code and
-removes it. The port is `ISandboxRuntime` in `src/Cade.Application/Ports/`. `DockerSandboxRuntime` in
+removes it. The port is `ISandboxRuntime` in `src/Cade.Application/Ports/Runs/`. `DockerSandboxRuntime` in
 `src/Cade.Adapters.Docker/` is its Docker adapter, and `SandboxSpec` in `src/Cade.Application/Sandbox/` describes what
 to run. The runtime knows nothing about Claude Code. It runs any image with any command, so the agent logic stays
 outside it.

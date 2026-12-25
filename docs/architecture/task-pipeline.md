@@ -127,8 +127,8 @@ problem as the message. The pipeline therefore logs no `Attempt of task <id> fai
 ### Run step lists
 
 `RunPipeline` runs the steps of one run. It takes every `RunKindDefinition`, resolves the one that serves the request of
-the run with `RunKindDefinition.For` and runs its `Steps`. `AddCadeApplication` registers six definitions from
-`src/Cade.Application/Runs/Kinds` and its folders `Plan`, `Sweep` and `Triage`, one `AddRunKind<T>` line each.
+the run with `RunKindDefinition.For` and runs its `Steps`. `AddCadeApplication` registers six definitions, one from each
+folder of `src/Cade.Application/Runs/Kinds`, one `AddRunKind<T>` line each.
 
 | Definition | Serves | Records | Profile | Prompt kind | Shape | Steps |
 |---|---|---|---|---|---|---|

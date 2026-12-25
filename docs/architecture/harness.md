@@ -451,8 +451,8 @@ The limit of 2000 is `ReviewVerdict.MaxTextLength`. Every value is trimmed befor
 absent for the three optional members. `FindingLines` in `src/Cade.Adapters.Local/Runs/` parses the lines and refuses an
 unknown member, a member given twice and a value of another JSON type.
 
-`ReadFindings` returns a `FindingsFile` in `src/Cade.Application/Night/`, or `null` when the file is missing, empty or not a
-regular file. A line that breaks a rule never costs the other lines and never throws.
+`ReadFindings` returns a `FindingsFile` in `src/Cade.Application/Night/Sweep/`, or `null` when the file is missing, empty or
+not a regular file. A line that breaks a rule never costs the other lines and never throws.
 
 | Member of `FindingsFile` | Content |
 |---|---|

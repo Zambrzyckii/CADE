@@ -724,9 +724,9 @@ a clean session without an answer, as `ReviewKind` does with `Reviewed` and `Rev
 without an answer runs `RunAgentStep`, which lets a clean session continue, and needs a last step that finishes the run, as `FinishCommittedStep` does with `Committed` and
 `FinishSweptStep` with `Swept`.
 
-A new kind touches the places in this checklist. `ImplementKind`, `FixKind` and `ReviewKind` keep their definitions in
-`src/Cade.Application/Runs/Kinds/` and their requests and inputs in `src/Cade.Application/Runs/`. A new kind gets a
-folder of its own, as `PlanKind` has `src/Cade.Application/Runs/Kinds/Plan/` with `PlanRequest`, `PlanInput` and
+A new kind touches the places in this checklist. A new kind gets a folder of its own. `ImplementKind`, `FixKind`
+and `ReviewKind` keep their definitions, requests and inputs in `Implement/`, `Fix/` and `Review/` under
+`src/Cade.Application/Runs/Kinds/`, `PlanKind` has `src/Cade.Application/Runs/Kinds/Plan/` with `PlanRequest`, `PlanInput` and
 `PlanPrompt`, `SweepKind` has `src/Cade.Application/Runs/Kinds/Sweep/` with `SweepRequest` and `SweepPrompt`, and `TriageKind`
 has `src/Cade.Application/Runs/Kinds/Triage/` with `TriageRequest` and `TriagePrompt`.
 
