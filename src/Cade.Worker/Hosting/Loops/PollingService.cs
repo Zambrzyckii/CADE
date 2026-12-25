@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
-namespace Cade.Worker.Hosting;
+namespace Cade.Worker.Hosting.Loops;
 
 internal abstract class PollingService(string name, TimeSpan wait, ILogger logger) : BackgroundService
 {

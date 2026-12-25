@@ -17,7 +17,7 @@ using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 using Cade.Domain.Tasks.Lifecycle;
 using Cade.Domain.Workspaces;
-using Cade.Worker.Hosting;
+using Cade.Worker.Hosting.Loops;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;

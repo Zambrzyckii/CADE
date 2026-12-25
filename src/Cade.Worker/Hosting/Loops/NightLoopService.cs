@@ -2,7 +2,7 @@ using Cade.Application.Night;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-namespace Cade.Worker.Hosting;
+namespace Cade.Worker.Hosting.Loops;
 
 internal sealed class NightLoopService(
     NightLoop loop, StartupSignal startup, IOptions<NightOptions> options, ILogger<NightLoopService> logger)

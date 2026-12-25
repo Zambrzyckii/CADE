@@ -3,7 +3,7 @@ using Cade.Application.Queue.Recovery;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
-namespace Cade.Worker.Hosting;
+namespace Cade.Worker.Hosting.Loops;
 
 internal sealed class QueueWorkerService(
     StartupSweep sweep, QueueWorker worker, IOptions<QueueOptions> options, WorkerFailure failure, StartupSignal startup)

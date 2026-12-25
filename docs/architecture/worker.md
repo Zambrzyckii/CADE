@@ -97,7 +97,7 @@ before it claims again, so one failing task does not stop the worker or spin it.
 ### Polling services
 
 `ReaperService`, `OutboxDispatcherService`, `MergeObserverService`, `IssuePollerService` and `NightLoopService` derive from
-`PollingService` in `src/Cade.Worker/Hosting/PollingService.cs`, which runs the same loop for all five. Each service passes the name of
+`PollingService` in `src/Cade.Worker/Hosting/Loops/PollingService.cs`, which runs the same loop for all five. Each service passes the name of
 its loop, its wait and its logger to the base, and its `TickAsync` runs one pass of the type it drives. Each service
 reads its interval once, in its constructor. The loop runs the first tick as soon as the host starts the service and
 waits after every tick, so a wait runs from the end of one tick to the start of the next. An `OperationCanceledException`

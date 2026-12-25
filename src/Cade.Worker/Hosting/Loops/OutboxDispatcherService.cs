@@ -3,7 +3,7 @@ using Cade.Application.Queue;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-namespace Cade.Worker.Hosting;
+namespace Cade.Worker.Hosting.Loops;
 
 internal sealed class OutboxDispatcherService(
     OutboxDispatcher dispatcher, IOptions<QueueOptions> options, ILogger<OutboxDispatcherService> logger)

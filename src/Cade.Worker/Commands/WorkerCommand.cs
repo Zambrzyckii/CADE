@@ -1,5 +1,5 @@
 using Cade.Worker.CommandLine;
-using Cade.Worker.Hosting;
+using Cade.Worker.Hosting.Loops;
 using Microsoft.Extensions.Hosting;
 
 namespace Cade.Worker.Commands;

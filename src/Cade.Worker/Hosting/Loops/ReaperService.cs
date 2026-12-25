@@ -3,7 +3,7 @@ using Cade.Application.Queue.Recovery;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-namespace Cade.Worker.Hosting;
+namespace Cade.Worker.Hosting.Loops;
 
 internal sealed class ReaperService(Reaper reaper, IOptions<QueueOptions> options, ILogger<ReaperService> logger)
     : PollingService("reaper", TimeSpan.FromSeconds(options.Value.ReaperPollSeconds), logger)

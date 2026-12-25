@@ -1,6 +1,6 @@
 using System.Runtime.ExceptionServices;
 
-namespace Cade.Worker.Hosting;
+namespace Cade.Worker.Hosting.Loops;
 
 internal sealed class WorkerFailure : IDisposable
 {

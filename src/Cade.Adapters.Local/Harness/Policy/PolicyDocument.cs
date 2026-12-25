@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace Cade.Adapters.Local.Harness;
+namespace Cade.Adapters.Local.Harness.Policy;
 
 internal sealed class PolicyDocument
 {

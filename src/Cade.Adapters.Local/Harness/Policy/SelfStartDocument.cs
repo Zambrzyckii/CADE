@@ -1,4 +1,4 @@
-namespace Cade.Adapters.Local.Harness;
+namespace Cade.Adapters.Local.Harness.Policy;
 
 internal abstract record SelfStartDocument
 {

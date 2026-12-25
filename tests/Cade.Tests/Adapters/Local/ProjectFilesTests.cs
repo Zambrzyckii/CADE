@@ -102,7 +102,7 @@ public sealed class ProjectFilesTests : IDisposable
     {
         {
             Verifiers("null"),
-            NullElement("Cade.Adapters.Local.Harness.CheckDocument", "$.verifiers", 1, 21)
+            NullElement("Cade.Adapters.Local.Harness.Verification.CheckDocument", "$.verifiers", 1, 21)
         },
         {
             WithVerifiersReplaced("\"testFiles\": [\"tests/**\"]", "\"testFiles\": [null]"),
@@ -140,7 +140,10 @@ public sealed class ProjectFilesTests : IDisposable
 
     public static TheoryData<string, string> NullSidecarEntries => new()
     {
-        { """{ "sidecars": [null] }""", NullElement("Cade.Adapters.Local.Harness.SidecarDocument", "$.sidecars", 0, 20) },
+        {
+            """{ "sidecars": [null] }""",
+            NullElement("Cade.Adapters.Local.Harness.Sidecars.SidecarDocument", "$.sidecars", 0, 20)
+        },
         { Sidecars("""{ "ready": [null] }"""), NullElement("System.String", "$.sidecars[0].ready", 0, 114) },
         { Sidecars("""{ "tmpfs": [null] }"""), NullElement("System.String", "$.sidecars[0].tmpfs", 0, 137) },
         { Sidecars("""{ "environment": { "X": null } }"""), "sidecar 'db' environment must not hold null" },
@@ -156,22 +159,22 @@ public sealed class ProjectFilesTests : IDisposable
         {
             Path.Combine("projects", "sample", "verifiers.json"),
             WithVerifiersReplaced("\"architecture\": [", "\"architecture\": [null, "),
-            NullElement("Cade.Adapters.Local.Harness.CheckDocument", "$.architecture", 2, 95)
+            NullElement("Cade.Adapters.Local.Harness.Verification.CheckDocument", "$.architecture", 2, 95)
         },
         {
             Path.Combine("projects", "sample", "policy.json"),
             """{ "neverAlone": [null], "defaultCategory": "code" }""",
-            NullElement("Cade.Adapters.Local.Harness.NeverAloneDocument", "$.neverAlone", 0, 22)
+            NullElement("Cade.Adapters.Local.Harness.Policy.NeverAloneDocument", "$.neverAlone", 0, 22)
         },
         {
             Path.Combine("projects", "sample", "policy.json"),
             """{ "routine": [null], "defaultCategory": "code" }""",
-            NullElement("Cade.Adapters.Local.Harness.RoutineDocument", "$.routine", 0, 19)
+            NullElement("Cade.Adapters.Local.Harness.Policy.RoutineDocument", "$.routine", 0, 19)
         },
         {
             Path.Combine("projects", "sample", "sidecars.json"),
             Sidecars("{}").Replace("}]}", "},null]}", StringComparison.Ordinal),
-            NullElement("Cade.Adapters.Local.Harness.SidecarDocument", "$.sidecars", 0, 285)
+            NullElement("Cade.Adapters.Local.Harness.Sidecars.SidecarDocument", "$.sidecars", 0, 285)
         },
         {
             ProjectRouter.FileName,

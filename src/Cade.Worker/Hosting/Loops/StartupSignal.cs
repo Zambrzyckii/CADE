@@ -1,4 +1,4 @@
-namespace Cade.Worker.Hosting;
+namespace Cade.Worker.Hosting.Loops;
 
 /// <summary>
 /// The startup sweep removes every sandbox on the host.

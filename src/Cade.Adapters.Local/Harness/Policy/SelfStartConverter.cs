@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Cade.Adapters.Local.Harness;
+namespace Cade.Adapters.Local.Harness.Policy;
 
 /// <summary>
 /// The serializer checks no member of a type that has its own converter.
