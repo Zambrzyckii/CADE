@@ -12,8 +12,7 @@ public sealed class LabelRepairs(FailureReports failureReports, ILogger<IssuePol
     internal static readonly OutboxPurpose ClearNeedsSpecPurpose = OutboxPurpose.For("clear-needs-spec");
     internal static readonly OutboxPurpose ClearProposedPurpose = OutboxPurpose.For("clear-proposed");
 
-    // Compares the labels of the pass's list with the state each task had when the pass read the tasks. The pass reads the
-    // labels before the tasks, so a repair can only follow the newer state, and EnqueueForTaskAsync checks the state again.
+    /// <summary>listed must be read before tasks, so a repair follows the newer state, which the outbox checks again.</summary>
     public async Task WriteAsync(
         RepositoryId repository, IReadOnlyList<IssueTask> tasks, IReadOnlyList<IssueSnapshot> listed, SecretSet loaded,
         CancellationToken ct)
@@ -40,12 +39,15 @@ public sealed class LabelRepairs(FailureReports failureReports, ILogger<IssuePol
         }
     }
 
+    /// <summary>
+    /// A task in needs_human waits for the owner only once its failure report is written, and that report adds the label.
+    /// So the switch neither restores nor clears the label before <see cref="IssueTask.FailureReported"/>.
+    /// The removal of the proposed label has a purpose of its own, because a used key of the needs-spec removal would hide it.
+    /// </summary>
     private static List<PurposedOutboxAction> RepairsFor(RepositoryId repository, IssueTask task, IReadOnlyList<string> labels)
     {
         var actions = new List<PurposedOutboxAction>();
         var target = IssueTarget.Issue(task.Issue.Value);
-        // A task in needs_human waits for the owner once its failure report is written, and the report adds the label
-        // itself, so before the report the label is neither restored nor cleared.
         switch (task.State, labels.Contains(AgentLabels.AwaitingOwner), task.FailureReported)
         {
             case (TaskState.AwaitingAnswer or TaskState.AwaitingDecision, false, _):
@@ -71,7 +73,6 @@ public sealed class LabelRepairs(FailureReports failureReports, ILogger<IssuePol
                 ClearNeedsSpecPurpose));
         }
 
-        // A purpose of its own, because a used key of clear-needs-spec would hide this removal for the whole attempt.
         if (labels.Contains(AgentLabels.Proposed))
         {
             actions.Add(new PurposedOutboxAction(

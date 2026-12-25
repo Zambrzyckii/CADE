@@ -15,8 +15,6 @@ public sealed class VerifyingStage(
 {
     public TaskState State => TaskState.Verifying;
 
-    // The check output comes from containers that run the project's code, so the report is redacted whole before it is stored
-    // or used. The fallback is one line without '|', which keeps a summary valid for the PR body and a task reason.
     public async Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct)
     {
         var head = attempt.RequiredLatestRun;

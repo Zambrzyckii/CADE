@@ -8,8 +8,6 @@ namespace Cade.Application.Composition;
 
 public static class OptionsExtensions
 {
-    // Binds TOptions to the section, validates it with TValidator and validates it once more when the host starts. A named
-    // registration uses the section as the options name, so that one options class can serve several sections.
     public static IServiceCollection AddValidatedOptions<TOptions, TValidator>(
         this IServiceCollection services, IConfiguration configuration, string section, bool named = false)
         where TOptions : class
@@ -25,9 +23,6 @@ public static class OptionsExtensions
         return services;
     }
 
-    // The one place where a configuration binder failure becomes a CADE exception. The binder runs when the options are
-    // first read, which ValidateOnStart does before the host starts, and it reports a value it cannot convert to the type
-    // of its option as InvalidOperationException.
     private static void Bind(IConfiguration values, object options, string section)
     {
         try

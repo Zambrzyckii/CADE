@@ -11,9 +11,7 @@ public static class ReviewRoundTransitions
     public const string NoChange = "external review needed no change";
     public const string NoChangeComment = "CADE read the review on this pull request and changed nothing.";
 
-    // The pull request is as it was delivered, so the task waits for the owner again with the decision it already has. A
-    // pull request that finished during the run waits for nobody. The merge observer has already cleared its label and reads
-    // it no more, so a label written now would stay.
+    /// <summary>A finished pull request gets no label. The merge observer reads it no more, so the label would stay.</summary>
     public static StageResult.Transition NoChangeFor(Attempt attempt, PullRequestState? pullRequest)
     {
         if (pullRequest != PullRequestState.Open)

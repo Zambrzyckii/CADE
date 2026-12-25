@@ -24,7 +24,6 @@ public sealed class CloseIssueHandler(IRepositoryHost host) : IOutboxHandler
             throw new OutboxRefusedException(refusal.Message);
         }
 
-        // A comment with the marker is the one of an earlier try that crashed before it closed the issue.
         var marker = OutboxMarker.ForKey(action.IdempotencyKey);
         if (await host.FindCommentAsync(payload.Repository, payload.Number, marker, secrets, ct) is null)
         {

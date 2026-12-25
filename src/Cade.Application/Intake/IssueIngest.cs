@@ -17,10 +17,6 @@ public sealed class IssueIngest(
     internal static readonly OutboxPurpose NoProjectPurpose = OutboxPurpose.For("no-project");
     internal static readonly OutboxPurpose ReadyPurpose = OutboxPurpose.For("ready");
 
-    // No issue is queued while the read of a harness file of its repository fails, because its task would fail at its first
-    // claim. The fault is the operator's and not the issue author's, so the skip logs one line, posts nothing on the issues
-    // and counts no issue. Only an issue whose step finished counts in Enqueued or NotReady, so an issue whose step fails
-    // counts in Issues alone.
     public async Task<(int Issues, int Enqueued, int NotReady)> IngestAsync(
         RepositoryId repository, BranchName baseBranch, IReadOnlyList<IssueSnapshot> listed, IReadOnlyList<IssueTask> tasks,
         HostUser owner, SecretSet loaded, CancellationToken ct)
@@ -69,8 +65,6 @@ public sealed class IssueIngest(
     internal static PurposedOutboxAction Comment(RepositoryId repository, int number, string body, OutboxPurpose purpose) =>
         new(OutboxActionType.PostComment, new PostCommentPayload(repository, IssueTarget.Issue(number), body), purpose);
 
-    // A repository without a project is not checked, so that each of its issues gets the NoProject comment. Only an
-    // InvalidInputException is a harness file problem, and any other exception reaches the repository guard of the poller.
     private string? HarnessProblem(RepositoryId repository)
     {
         try
@@ -88,7 +82,6 @@ public sealed class IssueIngest(
         }
     }
 
-    // Returns true when the issue has its task, and false when it is not ready or its repository has no project.
     private async Task<bool> EnqueueIssueAsync(
         RepositoryId repository, BranchName baseBranch, IssueSnapshot issue, CancellationToken ct)
     {
@@ -120,8 +113,6 @@ public sealed class IssueIngest(
         return false;
     }
 
-    // EnqueueAsync can still refuse a spec that parses, for example for a dependency that is no task. The message of the
-    // refusal becomes the one problem of the issue, and no problem means that the issue has its task.
     private async Task<IReadOnlyList<string>> TryEnqueueAsync(
         IssueKey issueKey, RepositoryId repository, BranchName baseBranch, IssueSnapshot issue, TaskId id, string markdown,
         CancellationToken ct)
@@ -145,7 +136,7 @@ public sealed class IssueIngest(
         }
     }
 
-    // Both labels go in one action, because the purpose ready gives the issue one key for the removal.
+    /// <summary>One action for both labels, because <see cref="ReadyPurpose"/> gives only one key for a removal.</summary>
     private Task ClearNeedsSpecAndProposedAsync(
         IssueKey issueKey, RepositoryId repository, IssueSnapshot issue, CancellationToken ct)
     {

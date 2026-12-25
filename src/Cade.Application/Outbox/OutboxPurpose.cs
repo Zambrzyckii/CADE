@@ -9,7 +9,6 @@ public sealed record OutboxPurpose
 
     public string Value { get; }
 
-    // Code builds every purpose, so a text that breaks the grammar is a bug.
     public static OutboxPurpose For(string kind, params IReadOnlyList<object> parts)
     {
         var text = string.Join('-', parts.Select(part => Convert.ToString(part, CultureInfo.InvariantCulture)).Prepend(kind));

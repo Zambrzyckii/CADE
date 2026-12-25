@@ -10,8 +10,7 @@ namespace Cade.Application.Queue;
 public sealed class QueueWorker(
     ITaskQueue queue, TaskPipeline pipeline, IOptions<QueueOptions> options, ILogger<QueueWorker> logger)
 {
-    // Claims and runs one task after another until stopping is cancelled. An attempt that throws is logged and the slot
-    // goes on, so one bad task cannot stop the worker.
+    /// <summary>An attempt that throws is logged and the slot goes on, so one bad task cannot stop the worker.</summary>
     public async Task RunSlotAsync(int slot, CancellationToken stopping)
     {
         var settings = options.Value;

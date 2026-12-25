@@ -6,8 +6,9 @@ namespace Cade.Application.Tasks;
 
 public abstract record StageResult
 {
-    // Moves the task to Next and writes the actions in the same transaction. Queued and Delivering have cases of their own,
-    // so the constructor refuses them.
+    /// <summary>
+    /// Refuses <see cref="TaskState.Queued"/> and <see cref="TaskState.Delivering"/>, which have cases of their own.
+    /// </summary>
     public sealed record Transition(TaskState Next, string? Reason, IReadOnlyList<NewOutboxAction> Actions) : StageResult
     {
         public Transition(TaskState next, string? reason = null)
@@ -21,17 +22,19 @@ public abstract record StageResult
                 $"A stage result for {Next} is a Requeue or a Deliver, not a Transition.", nameof(Next));
     }
 
-    // Queues the task again after the delay. A requeue that spends the last attempt sends the task to needs_human instead,
-    // and one that spends no attempt raises max_attempt by one.
+    /// <summary>
+    /// A requeue that spends the last attempt sends the task to needs_human instead.
+    /// One that spends no attempt raises the attempt limit of the task by one.
+    /// </summary>
     public record Requeue(string Reason, TimeSpan Delay, bool SpendsAttempt) : StageResult;
 
-    // Moves the task from gated to delivering with the delivery actions of the attempt.
     public sealed record Deliver : StageResult;
 
-    // Records the split as an open approve_split decision and moves the task from running to awaiting_decision with the
-    // reason and the actions, in one transaction.
     public sealed record Propose(SplitDecision Split, string Reason, IReadOnlyList<NewOutboxAction> Actions) : StageResult;
 
-    // The run was cancelled. TaskPipeline spends no attempt for it only while the token of the attempt is cancelled.
+    /// <summary>
+    /// SpendsAttempt is honoured only while the token of the attempt is cancelled.
+    /// Otherwise the attempt is spent, so that a stage cannot return this case to retry for free.
+    /// </summary>
     public sealed record Cancelled() : Requeue("attempt cancelled", TimeSpan.Zero, SpendsAttempt: false);
 }

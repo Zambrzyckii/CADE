@@ -9,14 +9,13 @@ public static class WorkflowHoldComment
     private const string Summary = "Patch of the workflow files";
     private const string Closing = "Close this issue to drop the task. To make the change, commit it yourself.";
 
-    // The patches are agent text with paths in them, so they stand only inside one fence, and only the patch is cut.
     public static string For(IReadOnlyList<FileChange> held)
     {
         var patch = string.Join('\n', held.Select(change => change.Patch.TrimEnd('\n')));
         return CommentBudget.Fit(room => Build(CommentText.Cut(patch, room)));
     }
 
-    // Posted in place of the patch when the comment with the patch would be refused. The reason never holds the patch.
+    /// <summary>reason must never hold the patch.</summary>
     public static string Withheld(string reason) => $"{Opening}\n\nThe patch could not be shown, {reason}.\n\n{Closing}";
 
     private static string Build(string patch) =>

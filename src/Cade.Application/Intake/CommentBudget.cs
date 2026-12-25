@@ -2,13 +2,14 @@ using System.Text;
 
 namespace Cade.Application.Intake;
 
-// PostCommentHandler refuses a body over CommentText.MaxBytes, so a comment around one untrusted part is cut to fit here.
 internal static class CommentBudget
 {
     private const int MinimumRoom = 64;
 
-    // build(room) cuts its variable part to room bytes with CommentText.Cut, which leaves it empty at room 0. The fence
-    // grows with the longest backtick run left in the part, so the part can fit its room and the comment still not fit.
+    /// <summary>
+    /// build must cut its variable part to the room it gets, in bytes, and leave it empty at room 0.
+    /// The room is halved until the comment fits, because a fence grows with the longest backtick run in its part.
+    /// </summary>
     public static string Fit(Func<int, string> build)
     {
         var empty = build(0);

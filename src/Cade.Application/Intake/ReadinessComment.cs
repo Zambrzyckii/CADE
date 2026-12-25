@@ -12,7 +12,6 @@ public static class ReadinessComment
 
     private const int PurposeDigits = 12;
 
-    // PurposeFor hashes the uncut problems, so a cut list keeps its purpose and its idempotency key.
     public static string For(IReadOnlyList<string> problems)
     {
         var list = string.Join('\n', problems.Select(problem => $"- {problem}"));

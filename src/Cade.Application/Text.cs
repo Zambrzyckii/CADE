@@ -18,7 +18,6 @@ internal static class Text
         return line[..(char.IsHighSurrogate(line[maxChars - 1]) ? maxChars - 1 : maxChars)];
     }
 
-    // There is no marker parameter, so a cut text can name only the budget it was cut to.
     public static string Shorten(string text, int maxBytes)
     {
         if (Encoding.UTF8.GetByteCount(text) <= maxBytes)
@@ -43,7 +42,7 @@ internal static class Text
         return kept + marker;
     }
 
-    // The marker line goes past maxBytes, unlike CommentText.Cut, which reserves its room inside the budget.
+    /// <summary>The marker line is added past maxBytes, so the result can be longer than the budget.</summary>
     public static (string Text, bool Cut) WholeLines(IEnumerable<string> lines, int maxBytes, string marker)
     {
         var cut = false;

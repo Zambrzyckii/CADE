@@ -48,9 +48,10 @@ public sealed class OwnerCommands(
         _ => null,
     };
 
-    // The owner's comments on a task that listens. A comment counts when the owner wrote it, it holds no CADE marker and it
-    // was created after the task entered its state. The list is read from a minute earlier, because the host filters on
-    // update time and the poller's clock may differ from the host's. The creation time decides.
+    /// <summary>
+    /// The list starts one minute before the state, because the host filters on update time and its clock may differ.
+    /// The creation time of a comment decides whether it counts.
+    /// </summary>
     private async Task HandleCommentsAsync(
         RepositoryId repository, IssueTask task, IssueNumber number, HostUser owner, SecretSet loaded, CancellationToken ct)
     {
@@ -70,7 +71,7 @@ public sealed class OwnerCommands(
         }
     }
 
-    // Returns true when the comment was applied, which ends the comments of the task for this pass.
+    /// <summary>True when the comment was applied, which ends the comments of the task for this pass.</summary>
     private async Task<bool> HandleCommentAsync(
         RepositoryId repository, IssueTask task, IssueNumber number, IssueCommentSnapshot comment, SecretSet loaded,
         CancellationToken ct)
@@ -145,9 +146,6 @@ public sealed class OwnerCommands(
         }
     }
 
-    // The create_issue actions are built from the split read here and written with the attempt of the task as read for
-    // this pass. The ledger applies the command only while the task is still at that attempt, so each child names its
-    // dependencies by the keys the ledger writes.
     private async Task<bool> ApproveAsync(
         RepositoryId repository, IssueTask task, IssueNumber number, IssueCommentSnapshot comment, CancellationToken ct)
     {
@@ -252,8 +250,7 @@ public sealed class OwnerCommands(
             task.IssueKey, [IssueIngest.Comment(repository, number.Value, reply, CommandPurpose("ignored", comment.Id))], ct);
     }
 
-    // An invalid body is answered only when it started like a command or when the task waits for an answer. A long log
-    // pasted as plain talk on a failed task or a pull request gets nothing, like any plain comment.
+    /// <summary>A long log pasted as plain talk on a failed task or pull request gets no reply, like any plain comment.</summary>
     private static bool AnswersOrCommands(IssueTask task, IssueCommentSnapshot comment) =>
         task.State == TaskState.AwaitingAnswer || comment.Body.TrimStart().StartsWith('/');
 }

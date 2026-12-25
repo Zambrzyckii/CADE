@@ -13,28 +13,24 @@ public static class SplitComment
     private const string CutLine =
         "The proposal was cut here. The full split is recorded and /approve opens every child.";
 
-    // The purpose of the proposal and of its label.
     public static readonly OutboxPurpose Purpose = OutboxPurpose.For("split");
 
-    // GitHub drops <reason> as an unknown tag outside a code span.
+    /// <summary>The commands stand in code spans, because GitHub drops the reason placeholder as a tag outside one.</summary>
     private static readonly string Closing =
         $"Reply {CommentText.InlineCode("/approve")} to open these issues with the label agent, or "
         + $"{CommentText.InlineCode("/reject <reason>")} to have CADE plan again. "
         + "A second /reject stops the epic and asks you to write the issues.";
 
-    // The outbox claim recognizes a failed proposal by this key.
     public static string KeyOf(TaskKey epic, int attempt) =>
         OutboxKeys.For(epic, attempt, OutboxActionType.PostComment, Purpose);
 
-    // Titles and bodies are planner text, so a title stands in a code span and a body inside a fence. A cut keeps whole
-    // children only, so no fence is left open.
     public static string For(SplitProposal proposal)
     {
         var children = proposal.Children.Select((child, index) => Child(child, index + 1)).ToList();
         return CommentBudget.Fit(room => Build(children, room));
     }
 
-    // Posted in place of the proposal when the comment with the proposal would be refused. The reason never holds it.
+    /// <summary>reason must never hold the proposal.</summary>
     public static string Withheld(string reason) =>
         $"CADE proposes to split this epic.{BlockSeparator}The proposal could not be shown, {reason}.{BlockSeparator}{Closing}";
 

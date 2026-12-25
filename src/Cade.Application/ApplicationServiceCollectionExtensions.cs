@@ -124,8 +124,7 @@ public static class ApplicationServiceCollectionExtensions
         return services;
     }
 
-    // The definition is registered as itself, so that FixKind can take the steps of ImplementKind, and as one of the
-    // definitions that RunPreparation, RunService, RunPipeline and ProvenanceFactory resolve a request against.
+    /// <summary>Registered as itself too, because one kind takes the steps of another, as the fix kind does.</summary>
     private static IServiceCollection AddRunKind<TKind>(this IServiceCollection services) where TKind : RunKindDefinition
     {
         services.AddSingleton<TKind>();
@@ -170,7 +169,7 @@ public static class ApplicationServiceCollectionExtensions
         return services;
     }
 
-    // NightLoop also needs AddCadeIntake, for the list of repositories and HarnessPreflight. Only the worker resolves it.
+    /// <summary>Needs <see cref="AddCadeIntake"/> too, for the list of repositories and the harness preflight.</summary>
     private static IServiceCollection AddNight(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddValidatedOptions<NightOptions, NightOptionsValidator>(configuration, NightOptions.SectionName);

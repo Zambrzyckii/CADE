@@ -7,6 +7,10 @@ namespace Cade.Application.Tasks.Stages;
 
 public static class FollowUpTransitions
 {
+    /// <summary>
+    /// The arm for <see cref="RunOutcome.BranchMoved"/> throws, because no follow-up run can end with that outcome.
+    /// A fix run starts from the workspace of an earlier run and a review run creates none.
+    /// </summary>
     public static bool TryFail(RunReport report, string label, [NotNullWhen(true)] out StageResult? failure)
     {
         if (report.Save is not SaveResult.Saved)
@@ -29,7 +33,6 @@ public static class FollowUpTransitions
             RunOutcome.OrchestratorError => new StageResult.Transition(
                 TaskState.NeedsHuman, $"orchestrator error in {label}: {RunReportText.FirstError(report.Record)}"),
             RunOutcome.Cancelled => new StageResult.Cancelled(),
-            // Fix runs start FromWorkspace and review runs create no workspace, so no follow-up run can end with BranchMoved.
             RunOutcome.BranchMoved => throw new InvalidOperationException($"A follow-up run cannot end with {report.Outcome}."),
             _ => throw new ArgumentOutOfRangeException(nameof(report), report.Outcome, null),
         };

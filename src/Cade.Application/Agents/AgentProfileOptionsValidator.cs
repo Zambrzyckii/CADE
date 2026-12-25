@@ -2,10 +2,9 @@ using Microsoft.Extensions.Options;
 
 namespace Cade.Application.Agents;
 
-// The options name of a profile is its section, so each message names the section of the profile it is about.
 internal sealed class AgentProfileOptionsValidator : IValidateOptions<AgentProfileOptions>
 {
-    // Claude Code ignores a level it does not know and runs with its default, so a typing error would stay unseen.
+    /// <summary>Claude Code ignores a level it does not know, so a typing error would stay unseen without this list.</summary>
     private static readonly string[] EffortLevels = ["low", "medium", "high", "xhigh", "max"];
 
     public ValidateOptionsResult Validate(string? name, AgentProfileOptions options)

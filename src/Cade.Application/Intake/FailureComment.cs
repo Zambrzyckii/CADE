@@ -17,17 +17,12 @@ public static class FailureComment
     private const int SmallestLimit = 64;
     private const int FenceSlack = 16;
 
-    // The purpose of the report and of its label for the waiting period that began at stateSince. The issue ledger builds the
-    // key of FailureReported from it too, so the poller and the issue ledger agree on one key.
     public static OutboxPurpose PurposeFor(DateTimeOffset stateSince) =>
         OutboxPurpose.For(Purpose, stateSince.ToUnixTimeSeconds());
 
-    // The comment for an issue task in needs_human, at most CommentText.MaxBytes. When the parts together are too long,
-    // every cut part gets half the limit again, down to SmallestLimit. When they still do not fit, the evidence is left
-    // out and only the reason is cut to what remains, so the opening, the proposed epic and the closing line are never cut.
+    /// <summary><see cref="CommentBudget.Fit"/> is not used, as it cuts one part and here one limit cuts every part.</summary>
     public static string For(string? reason, AttemptEvidence evidence, IssueNumber? proposedSplit)
     {
-        // CommentBudget.Fit starts at the room left for one part, and this limit starts at MaxDetailBytes for every part.
         for (var limit = MaxDetailBytes; limit >= SmallestLimit; limit /= 2)
         {
             var text = Build(reason, evidence, proposedSplit, limit);
@@ -37,7 +32,6 @@ public static class FailureComment
             }
         }
 
-        // CommentBudget.Fit would try the whole room first, but here the reason gets one cut, to half the room less FenceSlack.
         var empty = new AttemptEvidence([], null, null, null);
         var room = CommentText.MaxBytes - Encoding.UTF8.GetByteCount(Build("", empty, proposedSplit, 0));
         return Build(reason, empty, proposedSplit, Math.Max(room / 2 - FenceSlack, 0));
