@@ -44,7 +44,7 @@ const minuteMs = 60_000;
       <h1 class="ptitle">{{ shown.title }}</h1>
     }
     <p class="psub">{{ shown.sub }}</p>
-    @if (night().reason; as reason) {
+    @if (night().line.outcome === 'failed' && night().reason; as reason) {
       <cade-notice [words]="reason" />
     }
     <cade-sky [stars]="shown.stars" [used]="shown.used" [words]="shown.window" [from]="shown.from" [to]="shown.to" />
