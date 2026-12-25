@@ -24,8 +24,7 @@ internal sealed class FailureAnswer(RequestDelegate next, FailureText failureTex
         }
         catch (Exception exception)
         {
-            var failure = failureText.Of(exception);
-            Log.RequestFailed(logger, failure);
+            Log.RequestFailed(logger, failureText.Of(exception));
             if (response.HasStarted)
             {
                 // The status is gone already, so only a broken connection tells that the answer is not whole.
@@ -40,7 +39,7 @@ internal sealed class FailureAnswer(RequestDelegate next, FailureText failureTex
             }
 
             // A stored value that the code cannot read is for the owner to see, with its table and its row.
-            await WriteAnswerAsync(context, exception is StoredDataException ? failure : ReadFailed);
+            await WriteAnswerAsync(context, exception is StoredDataException ? failureText.MessageOf(exception) : ReadFailed);
         }
     }
 

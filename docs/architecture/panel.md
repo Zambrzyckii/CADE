@@ -82,10 +82,12 @@ redaction, which names the table and the row that cannot be read. For every othe
 `The panel could not read the database.`. Any other path gets one line of text. A path below `/api` that no route has is
 404.
 
-`FailureText` in `src/Cade.Panel/Security/FailureText.cs` is the one way from an exception of the panel to a logged
-text. It reads the secrets of Postgres with `TryRead` and returns the redacted message. When they cannot be loaded, or
-the redaction throws, such as on a timeout of a pattern, it returns the type name of the exception. It never throws.
-`RunEventReaderService` and the hub use it too.
+`FailureText` in `src/Cade.Panel/Security/FailureText.cs` is the one way from an exception of the panel to a text that is
+logged or answered. It reads the secrets of Postgres with `TryRead` and redacts. `Of` gives the whole exception as
+`ToString` writes it, with its type and its stack, and every log line of a failure holds that. `MessageOf` gives the
+message alone for the answer of a `StoredDataException`, so no answer holds a stack. When the secrets cannot be loaded,
+or the redaction throws, such as on a timeout of a pattern, both return the type name of the exception. Neither throws.
+`RunEventReaderService` and the hub call `Of` too.
 
 ### The client folder
 
