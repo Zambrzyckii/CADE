@@ -227,6 +227,4 @@ public sealed class NightLoop(
         Night: window.Night);
 
     private string Redact(string text) => SecretRedaction.For(secrets, SecretRedaction.WithheldReason)(text);
-
-    private sealed record JobEnd(JobOutcome Outcome, string? Reason);
 }

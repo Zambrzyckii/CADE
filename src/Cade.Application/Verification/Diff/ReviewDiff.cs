@@ -12,13 +12,6 @@ public static class ReviewDiff
     private const string TruncatedMarker = "[diff truncated]";
     private const string Unversioned = "unversioned";
 
-    private enum Treatment
-    {
-        Shown,
-        LockSummary,
-        LeftOut,
-    }
-
     public static ReviewDiffText Prepare(ChangeSet changes, IReadOnlyList<PathGlob> leftOut) =>
         Prepare(changes, leftOut, ReviewDiffRules.None, new Dictionary<string, PackageLockSummary>());
 
@@ -29,7 +22,7 @@ public static class ReviewDiff
         var byTreatment = changes.Files
             .OrderBy(file => file.Path, StringComparer.Ordinal)
             .ToLookup(file => TreatmentOf(file, leftOut, rules));
-        var skipped = byTreatment[Treatment.LeftOut].ToArray();
+        var skipped = byTreatment[ReviewDiffTreatment.LeftOut].ToArray();
 
         var lines = new List<string>();
         if (skipped.Length > 0)
@@ -37,12 +30,12 @@ public static class ReviewDiff
             lines.Add(LeftOutPrefix + string.Join(", ", skipped.Select(file => file.Path)));
         }
 
-        foreach (var file in byTreatment[Treatment.LockSummary])
+        foreach (var file in byTreatment[ReviewDiffTreatment.LockSummary])
         {
             lines.AddRange(LockBlock(file.Path, locks.GetValueOrDefault(file.Path)));
         }
 
-        foreach (var file in byTreatment[Treatment.Shown].Where(file => file.Patch.Length > 0))
+        foreach (var file in byTreatment[ReviewDiffTreatment.Shown].Where(file => file.Patch.Length > 0))
         {
             lines.AddRange(file.Patch.TrimEnd('\n').Split('\n'));
         }
@@ -54,23 +47,23 @@ public static class ReviewDiff
     public static IReadOnlyList<FileChange> PackageLocksOf(
         ChangeSet changes, IReadOnlyList<PathGlob> leftOut, ReviewDiffRules rules) =>
         [.. changes.Files
-            .Where(file => TreatmentOf(file, leftOut, rules) == Treatment.LockSummary)
+            .Where(file => TreatmentOf(file, leftOut, rules) == ReviewDiffTreatment.LockSummary)
             .OrderBy(file => file.Path, StringComparer.Ordinal)];
 
-    private static Treatment TreatmentOf(FileChange file, IReadOnlyList<PathGlob> leftOut, ReviewDiffRules rules)
+    private static ReviewDiffTreatment TreatmentOf(FileChange file, IReadOnlyList<PathGlob> leftOut, ReviewDiffRules rules)
     {
         var ignored = file.IsCoveredBy(leftOut);
         if (ignored && file.IsCoveredBy(rules.ShownInFull) && !file.IsCoveredBy(rules.NotShown))
         {
-            return Treatment.Shown;
+            return ReviewDiffTreatment.Shown;
         }
 
         if (file.IsCoveredBy(rules.PackageLocks))
         {
-            return Treatment.LockSummary;
+            return ReviewDiffTreatment.LockSummary;
         }
 
-        return ignored ? Treatment.LeftOut : Treatment.Shown;
+        return ignored ? ReviewDiffTreatment.LeftOut : ReviewDiffTreatment.Shown;
     }
 
     private static List<string> LockBlock(string path, PackageLockSummary? summary)
