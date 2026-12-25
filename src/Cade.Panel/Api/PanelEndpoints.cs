@@ -86,9 +86,9 @@ internal static class PanelEndpoints
         var held = await HeldRuns.ReadAsync(queries, log, RunLimitOf(options), NightsListed, ct);
 
         // A run of a job names no task.
-        RunLineDto[] live = [.. held.LinesWithoutRow(_ => null).Where(line => line.Status == RunLineDto.LiveStatus)];
+        RunLineDto[] unfinished = [.. held.LinesWithoutRow(_ => null)];
         return new NightsResponseDto(
-            [.. held.Nights.Select(night => NightDto.For(night, held.LiveRunOf(night.Job), live))]);
+            [.. held.Nights.Select(night => NightDto.For(night, held.LiveRunOf(night.Job), unfinished))]);
     }
 
     private static async Task<TasksResponseDto> TasksAsync(IPanelQueries queries, CancellationToken ct)

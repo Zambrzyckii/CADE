@@ -472,7 +472,8 @@ last.
 - The task of such a run is looked for among the active tasks and then among the 500 tasks that changed last. When
   neither holds it, the task is `null`.
 - `/api/agents` leaves out a run of the log that started more than seven days ago.
-- `/api/nights` adds the live runs of a job to the runs of that job.
+- `/api/nights` adds the runs of a job without a row, live or interrupted, to the runs of that job. A run whose start the
+  log does not hold names no job, so no night lists it.
 
 ### The rules of the answers
 
