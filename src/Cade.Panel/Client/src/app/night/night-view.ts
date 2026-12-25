@@ -192,8 +192,9 @@ function windowWords(night: Night, running: boolean, started: string): string {
   }
 
   const ended = `ended at ${timeWord(night.finishedAt)}`;
-  // An interrupted job ends when the worker is back, so its duration would count the time the worker was down.
-  if (!night.runs.length || night.runs.some(run => run.status === 'interrupted')) {
+  // The end of an interrupted job is the moment the worker came back, so its duration would count the time the worker was
+  // down. Such a job ends as failed.
+  if (!night.runs.length || night.line.outcome === 'failed') {
     return ended;
   }
 

@@ -281,7 +281,7 @@ day on the page is in the time zone of the browser. The night itself is the date
 | Line under it | For a job with an outcome, the repository, the time it ended when it started a run, and the word of the night. Without an outcome, the time it started and the repository, then what the live agent does or "Interrupted" |
 | Notice, `cade-notice` | `reason` of the night as it is stored, when the outcome of the job is `failed` and it has one |
 | Sky, `cade-sky` | One star for each of the first twelve findings, at the place of its order, joined by lines. The label is the first line of the text, cut off when it is long, with the word of the finding |
-| Bar under the stars | How much of the window has passed, from `windowStart` to `windowEnd`, and when the night ran or ended. The duration follows the end, unless the job has no run or one of its runs is interrupted |
+| Bar under the stars | How much of the window has passed, from `windowStart` to `windowEnd`, and when the night ran or ended. The duration follows the end, unless the job has no run or its outcome is `failed` |
 | Four numbers, `cade-count` | The findings, those with an issue, `runsStarted` and the cost, which reads "open" while it is null. A number counts up when it appears, unless the visitor asked for less motion |
 | "What runs" or "What ran" | One `cade-run-row` for each run of the job |
 | "Found so far" or "What it found" | Every finding with its whole text and its word. A finding that was filed has the link "Open issue #N" |
