@@ -513,7 +513,7 @@ lower position first among the children that are ready.
 
 A sweep run is a Claude Code session that reads a checkout of the base branch and writes down what is wrong in it.
 `SweepKind` in `src/Cade.Application/Runs/Kinds/Sweep/` serves a `SweepRequest`, which holds the `JobKey` of the job that
-owns the run and the `Night` as a `DateOnly`. `SweepRuns` in `src/Cade.Application/Night/SweepRuns.cs` starts it for the
+owns the run and the `Night` as a `DateOnly`. `SweepRuns` in `src/Cade.Application/Night/Sweep/SweepRuns.cs` starts it for the
 night loop, see [Worker](worker.md#night-loop).
 
 | Step | What it does for a sweep run |
@@ -532,7 +532,7 @@ throws `InvalidInputException` for a missing file, so `NightLoop` asks `IHarness
 The agent gives no structured answer. It writes one finding per line to `/handoff/findings.jsonl` as soon as it has one, so
 a run that its budget or its timeout cuts can still leave findings. `SweepRuns` reads them with
 `IHandoffStore.ReadFindings` after the run, whatever its outcome, see [Harness](harness.md#the-findings-file). The sandbox holds the Claude token and the agent wrote
-the lines, so `SweepFindings.For(lines, run, job, repository, redact)` in `src/Cade.Application/Night/SweepFindings.cs`
+the lines, so `SweepFindings.For(lines, run, job, repository, redact)` in `src/Cade.Application/Night/Sweep/SweepFindings.cs`
 passes the text, the path and the evidence of each line through `redact` when it turns the lines into
 `NewFinding.FromSweep` values. `IFindingStore.RecordAsync` stores those, see [Database](database.md#findings).
 
@@ -541,7 +541,7 @@ passes the text, the path and the evidence of each line through `redact` when it
 A triage run is a Claude Code session that judges stored findings of one repository. It returns one verdict for each
 finding, which is to file it as an issue, to reject it or to call it a duplicate. `TriageKind` in
 `src/Cade.Application/Runs/Kinds/Triage/` serves a `TriageRequest`, which holds the `JobKey`, the `Night` and a
-`TriageInput`. `TriageRuns` in `src/Cade.Application/Night/TriageRuns.cs` starts it for the night loop when the repository
+`TriageInput`. `TriageRuns` in `src/Cade.Application/Night/Triage/TriageRuns.cs` starts it for the night loop when the repository
 has an untriaged finding, see [Worker](worker.md#night-loop).
 
 | Step | What it does for a triage run |
@@ -556,7 +556,7 @@ leaves the sandbox.
 
 #### What a triage reads
 
-`TriageInput.For` in `src/Cade.Application/Night/TriageInput.cs` builds the input from four things, the untriaged
+`TriageInput.For` in `src/Cade.Application/Night/Triage/TriageInput.cs` builds the input from four things, the untriaged
 findings, the count of all untriaged findings of the repository, the findings that were judged lately and the open issues.
 It is the only way to build one, so every part is within its limits.
 
@@ -604,7 +604,7 @@ an `UncheckedTriage`. The adapter does not know which findings the run was given
 The word `epic` is outside the enum of the schema, but the reader reads it, so the rule of `TriageAnswer.Create` that
 refuses an epic names the finding.
 
-`TriageAnswers.For(returned, input, redact)` in `src/Cade.Application/Night/TriageAnswers.cs` checks the answer. It passes
+`TriageAnswers.For(returned, input, redact)` in `src/Cade.Application/Night/Triage/TriageAnswers.cs` checks the answer. It passes
 every text of the answer through `redact` first and then calls `TriageAnswer.Create` in
 `src/Cade.Domain/Findings/Triage/TriageAnswer.cs` with the ids of `ToJudge` and `Context`. The result is
 `TriageAnswer.Accepted` with one `FindingVerdictItem` for each finding, or `TriageAnswer.Refused` with every problem as a
@@ -664,7 +664,7 @@ The kind decides the owner. A sweep or a triage needs a job and every other kind
 breaks the rule. `RunService` calls it before the first step, so such a run starts no agent and leaves no record.
 
 The run pipeline names a run, its agent branch and its log scope after a `TaskSpec`, and a job has no task. CADE therefore
-writes the spec itself. `JobSpecs.For(project, kind, night)` in `src/Cade.Application/Night/JobSpecs.cs` builds it for
+writes the spec itself. `JobSpecs.For(project, kind, night)` in `src/Cade.Application/Night/JobRuns/JobSpecs.cs` builds it for
 the kinds that a job owns, and any other kind throws `ArgumentOutOfRangeException`. The text goes through
 `TaskSpec.Parse`, so it obeys the rules of every other spec.
 

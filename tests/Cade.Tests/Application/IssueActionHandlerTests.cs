@@ -3,7 +3,7 @@ using Cade.Adapters.GitHub;
 using Cade.Application.Delivery;
 using Cade.Application.Intake.Labels;
 using Cade.Application.Intake.PostedComments;
-using Cade.Application.Night;
+using Cade.Application.Night.Triage;
 using Cade.Application.Outbox;
 using Cade.Application.Outbox.Comments;
 using Cade.Application.Outbox.Dispatch;

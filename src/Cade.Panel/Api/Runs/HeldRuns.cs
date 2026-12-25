@@ -1,4 +1,5 @@
 using Cade.Application.Panel;
+using Cade.Application.Panel.LiveView;
 using Cade.Application.Ports.Panel;
 using Cade.Application.Runs.Events;
 using Cade.Domain.Jobs;

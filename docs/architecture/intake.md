@@ -610,8 +610,8 @@ a second proposed epic, and `ProposedSplit` names the newest one.
 #### The filed finding
 
 A finding with the verdict `file` of a triage becomes an issue for the owner to judge. `FindingFiling.FileAsync` in
-`src/Cade.Application/Night/FindingFiling.cs` takes the accepted answer of the triage, see
-[Agent run](agent-run.md#the-answer-of-a-triage). `FindingIssues` in `src/Cade.Application/Night/FindingIssues.cs` builds
+`src/Cade.Application/Night/Triage/FindingFiling.cs` takes the accepted answer of the triage, see
+[Agent run](agent-run.md#the-answer-of-a-triage). `FindingIssues` in `src/Cade.Application/Night/Triage/FindingIssues.cs` builds
 the body and the `create_issue` action, and `IFindingStore.ApplyTriageAsync` writes the verdicts, the decisions and the
 actions in one transaction, see [Database](database.md#findings). `TriageRuns` calls `FindingFiling` in the night, after it
 saved the answer, see [Worker](worker.md#night-loop).

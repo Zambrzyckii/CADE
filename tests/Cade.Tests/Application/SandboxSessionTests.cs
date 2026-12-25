@@ -1,6 +1,9 @@
 using Cade.Adapters.ClaudeCode;
 using Cade.Application.Ports.Runs;
 using Cade.Application.Sandbox;
+using Cade.Application.Sandbox.Environments;
+using Cade.Application.Sandbox.Mounts;
+using Cade.Application.Sandbox.Session;
 using Cade.Domain.Agents;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;

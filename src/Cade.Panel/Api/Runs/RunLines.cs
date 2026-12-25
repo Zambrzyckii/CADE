@@ -1,5 +1,6 @@
 using System.Globalization;
 using Cade.Application.Panel;
+using Cade.Application.Panel.LiveView;
 using Cade.Application.Runs.Events;
 using Cade.Application.Verification;
 using Cade.Application.Verification.Ladder;

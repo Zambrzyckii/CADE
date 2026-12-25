@@ -436,7 +436,7 @@ task in another state is not listed, because a closed issue leaves such a row be
 ### Which run is live
 
 The run events of [Run events](run-events.md#reading-the-stream) can be incomplete, and an event can be lost. So Postgres
-decides what is live, and an event alone makes nothing live. `LiveRuns.Of` in `src/Cade.Application/Panel/LiveRuns.cs`
+decides what is live, and an event alone makes nothing live. `LiveRuns.Of` in `src/Cade.Application/Panel/LiveView/LiveRuns.cs`
 takes one run of the log, all runs of the log, the runs that have a row, the active tasks and the nights. It answers with
 a `RunLiveness`. The first rule that fits decides.
 

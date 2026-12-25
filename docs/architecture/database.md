@@ -418,7 +418,7 @@ calls them.
 | `TriagedSinceAsync(repository, since, take)` | the findings with a `triaged_at` at or after `since`, as `JudgedFinding` with the verdict and its reason, the last triaged first |
 
 `ApplyTriageAsync(job, triageRun, findings)` writes the verdicts of one triage in one transaction. `FindingFiling` in
-`src/Cade.Application/Night/FindingFiling.cs` calls it with one `TriagedFinding` for each finding, after
+`src/Cade.Application/Night/Triage/FindingFiling.cs` calls it with one `TriagedFinding` for each finding, after
 `TriageRuns` saved the answer.
 
 1. It checks that the triage run belongs to the job and holds `result.triage` and `recordedAt`. Otherwise it throws

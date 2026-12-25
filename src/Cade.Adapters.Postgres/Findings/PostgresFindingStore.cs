@@ -2,7 +2,7 @@ using Cade.Adapters.Postgres.Connection;
 using Cade.Adapters.Postgres.Delivery;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Adapters.Postgres.Runs.Evidence;
-using Cade.Application.Night;
+using Cade.Application.Night.Triage;
 using Cade.Application.Ports.Night;
 using Cade.Domain.Errors;
 using Cade.Domain.Findings;

@@ -1,5 +1,5 @@
 using System.Runtime.CompilerServices;
-using Cade.Application.Panel;
+using Cade.Application.Panel.LiveView;
 using Cade.Application.Runs.Events;
 using Cade.Panel.Security;
 using Microsoft.AspNetCore.SignalR;

@@ -2,7 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Cade.Application.Night;
+using Cade.Application.Night.Sweep;
 using Cade.Domain;
 using Cade.Domain.Reviews;
 

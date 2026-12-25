@@ -1,5 +1,7 @@
 using Cade.Application.Ports.Runs;
 using Cade.Application.Sandbox;
+using Cade.Application.Sandbox.Environments;
+using Cade.Application.Sandbox.Session;
 
 namespace Cade.Tests.Support;
 

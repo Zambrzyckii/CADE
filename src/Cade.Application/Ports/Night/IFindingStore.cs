@@ -1,4 +1,4 @@
-using Cade.Application.Night;
+using Cade.Application.Night.Triage;
 using Cade.Domain.Findings;
 using Cade.Domain.Jobs;
 using Cade.Domain.Repositories;

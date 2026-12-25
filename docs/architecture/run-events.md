@@ -102,7 +102,7 @@ not know, and for a value that is no such JSON. It takes the trace parent from i
 ### Reading the stream
 
 The port `IRunEventSource` in `src/Cade.Application/Ports/Panel/IRunEventSource.cs` reads the events back, and `RunEventLog` in
-`src/Cade.Application/Panel/RunEventLog.cs` keeps them in memory for those who follow a run. `AddCadePanel` registers the
+`src/Cade.Application/Panel/LiveView/RunEventLog.cs` keeps them in memory for those who follow a run. `AddCadePanel` registers the
 log, with `NoRunEventSource` as the port, which yields nothing and is never reachable. `AddKafkaRunEventSource` replaces
 it with `KafkaRunEventSource` for a valid list of servers. The [panel](panel.md#the-host) calls both, and its
 `RunEventReaderService` appends every event to the log. When the reading ends with an exception, the service logs it and

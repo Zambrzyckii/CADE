@@ -10,6 +10,8 @@ using Cade.Application.Ports.Runs;
 using Cade.Application.Ports.Tasks;
 using Cade.Application.Queue;
 using Cade.Application.Runs;
+using Cade.Application.Runs.Kinds.Fix;
+using Cade.Application.Runs.Kinds.Implement;
 using Cade.Application.Runs.Kinds.Plan;
 using Cade.Domain.Planning;
 using Cade.Domain.Repositories;

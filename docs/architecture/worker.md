@@ -252,7 +252,7 @@ outcome of a limit. A triage that passed the check just before the end of the wi
 | The window has ended | `window_ended` |
 | The runs started in this night are at `MaxRunsPerNight`, or their cost is at `MaxCostUsdPerNight` | `cap_reached`, with the key of the cap in the reason |
 
-The caps count what was started and not what was recorded. `NightRuns` in `src/Cade.Application/Night/NightRuns.cs` starts
+The caps count what was started and not what was recorded. `NightRuns` in `src/Cade.Application/Night/JobRuns/NightRuns.cs` starts
 both kinds of run. Right before a run it adds one run and the whole budget of the kind, `Cade:Sweep:MaxBudgetUsd` or
 `Cade:Triage:MaxBudgetUsd`, to `runs_started` and `cost_usd` of the job, and nothing runs when that write fails. After the
 run it replaces the budget with the cost that the run reported. When that second write fails, it logs a warning and the
