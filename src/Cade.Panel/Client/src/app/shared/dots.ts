@@ -2,7 +2,7 @@ import { Component, computed, input } from '@angular/core';
 
 import { stepWords } from './words';
 
-/** The caller sets the colour. */
+/** The caller sets the colour of the marks through its class. */
 @Component({
   selector: 'cade-dots',
   template: `

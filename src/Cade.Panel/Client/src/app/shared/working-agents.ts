@@ -1,6 +1,5 @@
 import type { NowResponse } from '../api/answers';
 
-/** The states of a task in which an agent writes or reads. */
 export const agentStates = new Set(['running', 'fixing', 'reviewing']);
 
 /**

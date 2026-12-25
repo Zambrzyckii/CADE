@@ -13,7 +13,10 @@ export class Count {
   readonly value = input.required<number>();
   readonly money = input(false);
 
-  /** How far the count has got, from 0 to 1. It starts at 1 when the class still says that the visitor asked for less motion. */
+  /**
+   * How far the count has got, from 0 to 1.
+   * It starts at 1 when the class named still on the root element says that the visitor asked for less motion.
+   */
   private readonly share = signal(document.documentElement.classList.contains('still') ? 1 : 0);
 
   protected readonly words = computed(() => {

@@ -97,7 +97,6 @@ export interface RunLine {
   wentWrong: boolean;
   /** The error of the run, or the first failed rung. */
   reason: string | null;
-  /** The run ended with a question. */
   asked: boolean;
   proposedSplit: boolean;
 }
@@ -164,7 +163,6 @@ export interface RunResponse {
   hasGaps: boolean;
 }
 
-/** A message of the method Follow of the hub at /hub/runs. */
 export interface RunEventMessage {
   seq: number;
   at: string;

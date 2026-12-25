@@ -4,7 +4,6 @@ import { agentStates } from './working-agents';
 /** The colour of a pill, whose class is t- and the tone. */
 export type Tone = 'work' | 'wait' | 'good' | 'bad' | 'idle';
 
-/** The states in which a task moves along the line without the owner. */
 const movingStates = new Set([...agentStates, 'verifying', 'gated', 'delivering']);
 
 export function stateTone(task: TaskLine): Tone {

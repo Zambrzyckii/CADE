@@ -67,7 +67,6 @@ export class RunPage {
     computation: (answer, previous) => answer?.hasGaps === true && previous?.source?.hasGaps === true,
   });
 
-  /** The number of events that the panel held when the page got its first answer. */
   protected readonly heldAtFirst = linkedSignal<RunResponse | undefined, number>({
     source: this.run.value,
     computation: (answer, previous) => (previous?.source ? previous.value : (answer?.eventsHeld ?? 0)),

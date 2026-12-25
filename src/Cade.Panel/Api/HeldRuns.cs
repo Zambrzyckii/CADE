@@ -17,7 +17,7 @@ internal sealed class HeldRuns(
 
     /// <summary>
     /// The log is read first and the rows of its runs last, so that a run that ended in between is not taken for a live one.
-    /// A caller reads its own rows after this call, so that a run that ends in between has its row there and is not lost.
+    /// Read rows of runs only after this call, so that a run that ends in between has its row there and is not lost.
     /// </summary>
     public static async Task<HeldRuns> ReadAsync(
         IPanelQueries queries, RunEventLog log, TimeSpan runLimit, int nightsListed, CancellationToken ct)

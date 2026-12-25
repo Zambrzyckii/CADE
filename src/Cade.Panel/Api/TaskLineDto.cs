@@ -37,7 +37,8 @@ internal sealed record TaskLineDto(
         Interrupted: task.State.IsLeased && !task.HasLiveLease);
 
     /// <summary>
-    /// Only for a state that alone tells the step, which every state of an active task does. Any other state throws.
+    /// Only for a state that alone tells the step, which every state of an active task does.
+    /// Any other state throws.
     /// </summary>
     public static int StepOf(TaskState state) => state switch
     {
@@ -60,7 +61,8 @@ internal sealed record TaskLineDto(
     };
 
     /// <summary>
-    /// A stopped task stands where its newest run left it. After an approving review that is the delivery, which was next.
+    /// A stopped task stands where its newest run left it.
+    /// After an approving review that is the delivery, which was next.
     /// </summary>
     private static int StoppedStepOf(TaskRow task) => task switch
     {
@@ -73,7 +75,7 @@ internal sealed record TaskLineDto(
 
     /// <summary>
     /// The kind of the card that Decisions shows for the task, or null for none.
-    /// The cases follow the rules of IPanelQueries.ListWaitingAsync.
+    /// The cases follow the rules of <see cref="Cade.Application.Ports.IPanelQueries.ListWaitingAsync"/>.
     /// </summary>
     private static string? WaitsForOf(TaskRow task) => task.State switch
     {

@@ -10,7 +10,7 @@ internal sealed class RunEventsHub(RunEventLog events, FailureText failureText, 
 {
     /// <summary>
     /// Gives the events that the log holds and then each new one.
-    /// The stream ends when the log cuts the follower off, and the browser then follows again.
+    /// The stream ends when the log cuts the follower off.
     /// </summary>
     public async IAsyncEnumerable<RunEventMessageDto> Follow(string? run, [EnumeratorCancellation] CancellationToken ct)
     {

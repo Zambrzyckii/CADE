@@ -81,7 +81,8 @@ internal static class PanelEndpoints
 
     /// <summary>
     /// The lines without a row get no task, because a night shows only the runs of its job and a run of a job names no task.
-    /// The live run of a night is dropped when the nights hold its row, because it then ended between the two reads.
+    /// The nights are read a second time after <see cref="HeldRuns.ReadAsync"/>, which states the reason.
+    /// The live run of a night is dropped when that second read holds its row, because it ended between the two reads.
     /// </summary>
     private static async Task<NightsResponseDto> NightsAsync(
         IPanelQueries queries, RunEventLog log, IOptions<PanelOptions> options, CancellationToken ct)
@@ -149,7 +150,10 @@ internal static class PanelEndpoints
             : Results.NotFound();
     }
 
-    /// <summary>HasGaps is also true when the last event is missing, because the row says that the run has ended.</summary>
+    /// <summary>
+    /// <see cref="RunResponseDto.HasGaps"/> is also true when the last event is missing.
+    /// The row says that the run has ended, so the events are not all of them.
+    /// </summary>
     private static async Task<RunResponseDto> ResponseOfRowAsync(
         IPanelQueries queries, RunRow row, RunSummary? summary, CancellationToken ct)
     {

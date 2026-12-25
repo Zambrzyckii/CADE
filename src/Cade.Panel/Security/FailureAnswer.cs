@@ -14,7 +14,7 @@ internal sealed class FailureAnswer(RequestDelegate next, FailureText failureTex
     /// They are written back after Clear, because a later part may leave some, such as a length, that no longer fit.
     /// A request that was aborted means that the browser went away, which is no failure and is not logged.
     /// A started answer is aborted, because its status is gone and only a broken connection tells that it is not whole.
-    /// Only a StoredDataException answers with its message, because its table and its row are for the owner to see.
+    /// Only a <see cref="StoredDataException"/> answers with its message, because its table and its row are for the owner to see.
     /// </summary>
     public async Task InvokeAsync(HttpContext context)
     {
@@ -49,7 +49,8 @@ internal sealed class FailureAnswer(RequestDelegate next, FailureText failureTex
     }
 
     /// <summary>
-    /// A path below the API answers in JSON with the error, as its client reads it. Any other path answers with a fixed text.
+    /// A path below the API answers in JSON with the error, as its client reads it.
+    /// Any other path answers with a fixed text.
     /// </summary>
     private static Task WriteAnswerAsync(HttpContext context, string error)
     {

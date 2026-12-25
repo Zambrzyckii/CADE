@@ -71,7 +71,7 @@ internal sealed record RunLineDto(
 
     /// <summary>
     /// For a run without a row.
-    /// Every member that only the row knows is null, and Model is null too when the log never got the start.
+    /// Every member that only the row knows is null, and <see cref="Model"/> is null too when the log never got the start.
     /// </summary>
     public static RunLineDto For(RunSummary run, bool isLive, TaskRefDto? task, DateTimeOffset startedAt)
     {
@@ -104,7 +104,8 @@ internal sealed record RunLineDto(
     }
 
     /// <summary>
-    /// Throws <see cref="StoredDataException"/> for a report without VerifiedAt, because the two are written together.
+    /// Throws <see cref="StoredDataException"/> for a report without <see cref="RunRow.VerifiedAt"/>.
+    /// The two are written together, so one without the other is broken data.
     /// </summary>
     private static RunLineDto ChecksOf(RunRow run, RunLineDto line, VerificationReport report) => line with
     {

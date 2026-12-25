@@ -15,7 +15,7 @@ public static class PanelHost
     private const string HostLogCategory = "Microsoft.Extensions.Hosting.Internal.Host";
 
     /// <summary>
-    /// Settings win over panelsettings.json and the environment, which a test uses.
+    /// A test passes settings, and they win over panelsettings.json and the environment.
     /// The log of the host is cut to Critical, because it prints a failed start with its stack before Program.cs prints one line.
     /// PreferHostingUrls is false, because the settings urls and preferHostingUrls together would replace the loopback address.
     /// </summary>
