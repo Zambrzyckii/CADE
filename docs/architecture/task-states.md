@@ -135,7 +135,7 @@ review round.
 | `delivered` to `queued` | yes, by the issue poller through `ApplyCommandAsync` with a fix, and by the merge observer through `RecordReviewRoundAsync` for an external review round. The next attempt continues the open pull request, see [Task pipeline](task-pipeline.md#continuing-a-pull-request) |
 | `awaiting_decision` to `closed` | yes, by the issue poller through `ApplyCommandAsync` with `/approve` on an epic, which also writes the `create_issue` actions of the split |
 | `awaiting_decision` to `queued` | yes, by the issue poller through `ApplyCommandAsync` with `/reject` on an epic |
-| `awaiting_decision` to `needs_human` | yes, by the outbox claim in `FailForGoodAsync` when the comment with the split proposal of an epic fails for good |
+| `awaiting_decision` to `needs_human` | yes, by the outbox claim through `OutboxFailureSql.FailForGoodAsync` when the comment with the split proposal of an epic fails for good |
 | `queued`, `awaiting_answer`, `awaiting_decision`, `delivered` or `needs_human` to `closed` | yes, by `CloseAsync`, called by the issue poller |
 
 ### Task kinds

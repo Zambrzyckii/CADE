@@ -85,8 +85,8 @@ The push payload holds the workspace location and the two commits, not a path to
 when the action is written, so a repeated push sends the same commit, and nothing in the payload changes if the files
 on disk do.
 
-`OutboxPayloadCodec` in `src/Cade.Adapters.Postgres/Outbox/` turns a payload into the JSON of the `payload` column and back.
-It writes each payload through a private record of strings and numbers in camelCase, so the JSON holds the text of the
+`OutboxPayloadCodec` in `src/Cade.Adapters.Postgres/Outbox/Payloads/` turns a payload into the JSON of the `payload` column and
+back. It writes each payload through a record beside it of strings and numbers in camelCase, so the JSON holds the text of the
 value objects. Its options copy the shared `Json.Database`, see [Database](database.md#names-and-payloads), so a NUL
 character in a string, such as a comment body, is written as U+FFFD instead of the escape `\u0000` that `jsonb` refuses.
 It reads the JSON back through `Parse` of each value object, so a payload edited by hand in the database

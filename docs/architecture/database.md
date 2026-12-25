@@ -65,8 +65,8 @@ a column such as `base_branch` fills a property such as `BaseBranch`. The data s
 first use.
 
 Every connection of the adapter is opened through `PostgresConnections.OpenAsync` in
-`src/Cade.Adapters.Postgres/PostgresConnections.cs`. An `NpgsqlException` whose `IsTransient` is true, such as a refused
-or timed-out connection or a server that takes no more connections, becomes a `TransientException` with
+`src/Cade.Adapters.Postgres/Connection/PostgresConnections.cs`. An `NpgsqlException` whose `IsTransient` is true, such as a
+refused or timed-out connection or a server that takes no more connections, becomes a `TransientException` with
 `No connection to the database could be opened: <message>` and the Npgsql exception inside. Every other failure, such as
 a wrong password, passes unchanged.
 
@@ -144,11 +144,13 @@ with a lease by its end time, and `tasks_open_pull_requests` covers rows with an
 ##### State since
 
 `state_since` is set by the column default when a row is inserted. Every statement that assigns `status` also assigns
-`state_since = now()`. There are eleven of them. In `PostgresTaskQueue` they are the claim, `TransitionAsync` (the statement that
-`DeliverAsync` runs too),
-`RequeueAsync`, `ReapAsync` and `RetryAsync`. In `PostgresDeliveryLedger` they are `ParkBlockedTasksAsync` and `RecordReviewRoundAsync`, and in
-`PostgresIssueLedger` they are `CloseAsync` and `ApplyCommandAsync`. In `PostgresOutboxClaim` they are `CompleteAsync`, which
-delivers the task, and `FailForGoodAsync`, which sends it to `needs_human`. `FailAsync` without a retry delay and the store
+`state_since = now()`. There are eleven of them. In `PostgresTaskQueue` they are the claim, whose statement is in `ClaimSql`,
+`TransitionAsync` (the statement that `DeliverAsync` runs too),
+`RequeueAsync`, `ReapAsync` and `RetryAsync`. In `PostgresDeliveryLedger` they are `ParkBlockedTasksAsync` and
+`RecordReviewRoundAsync`, whose statement is in `ReviewRoundSql`, and in
+`PostgresIssueLedger` they are `CloseAsync` and `ApplyCommandAsync`, whose statements are in `OwnerCommandSql`. In
+`PostgresOutboxClaim` it is `CompleteAsync`, which delivers the task, and in `OutboxFailureSql` it is `FailForGoodAsync`, which
+sends it to `needs_human`. `FailAsync` without a retry delay and the store
 that cannot read a payload both reach `FailForGoodAsync`, so one assignment covers both paths. `RenewAsync` and the update of the
 finished task in `RecordPullRequestStateAsync` change no status and keep the value.
 
@@ -259,7 +261,7 @@ epic that ended in `planned` with a saved record, after it redacted the answer. 
 | `SaveSplitAsync` | `split`, the accepted split of a plan run, or `splitProblems`, the problem lines of a refused one, and `recordedAt` |
 | `SaveTriageAsync` | `triage`, the verdicts of an accepted triage, or `triageProblems`, the problem lines of a refused one, and `recordedAt` |
 
-`RunEvidenceCodec` in `src/Cade.Adapters.Postgres/Runs/` writes the documents with `System.Text.Json` and camelCase
+`RunEvidenceCodec` in `src/Cade.Adapters.Postgres/Runs/Evidence/` writes the documents with `System.Text.Json` and camelCase
 property names. An enumeration is written in lowercase snake_case, and a missing value is written as `null`. Its options
 copy the shared `Json.Database`, see [Names and payloads](#names-and-payloads), so every string is written with each NUL
 character replaced by U+FFFD, because `jsonb` rejects the escape `\u0000` with SQL state `22P05`. Check output and the
@@ -354,7 +356,7 @@ pull request, so each pull request gets one round at most. The claim reads `requ
 | `window_closed_at` | The end of the window, `state_since` of the delivery plus `Cade:Delivery:ExternalReviewWindowMinutes`. It is not the time the window was read |
 | `started` | Whether the round started a continuation. It is false when the window held no text and when the task had moved on before the round was recorded |
 | `reviewer_ids` | The numeric account ids of the reviewers whose text counted, each once, a `bigint[]` |
-| `texts` | The texts that counted, by time, as a JSON list that `ReviewTextCodec` in `src/Cade.Adapters.Postgres/Delivery/` writes. Each has `source` (`comment`, `review` or `review_comment`), `id`, `authorId`, `authorLogin`, `at` and `body`. No code reads it |
+| `texts` | The texts that counted, by time, as a JSON list that `ReviewTextCodec` in `src/Cade.Adapters.Postgres/Delivery/ExternalReview/` writes. Each has `source` (`comment`, `review` or `review_comment`), `id`, `authorId`, `authorLogin`, `at` and `body`. No code reads it |
 | `request` | The brief of the continuation, which `FixBriefs.ForExternalReview` built, or an empty text when no text counted |
 | `created_at` | Row time, set by the database |
 
@@ -555,7 +557,7 @@ and the codec through the insert of outbox actions they share in `TaskSql`. `Pos
 there, for the action of a finding. `RunEvidenceCodec` writes the two result
 documents and reads them back, and `PostgresRunEvidenceStore` uses it.
 
-Both codecs copy their `System.Text.Json` options from `Json.Database` in `src/Cade.Adapters.Postgres/Json.cs`. It holds
+Both codecs copy their `System.Text.Json` options from `Json.Database` in `src/Cade.Adapters.Postgres/Jsonb/Json.cs`. It holds
 the web defaults, which write camelCase property names and read them in any case, and a converter that writes each NUL
 character of a string as U+FFFD, because `jsonb` rejects the escape `\u0000`. Each codec adds its own flags.
 `OutboxPayloadCodec` refuses a `null` in a member that is not nullable and a missing member without a default.

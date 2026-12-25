@@ -64,6 +64,7 @@ type exists today.
 | `Rung` | One evaluation of the verification ladder. Every rung declares `public const string RungName` and `Name => RungName` |
 | `Claim`, `Lease` | An exclusive hold on one stored row, and the time one worker holds a task. The worker is the lease `Holder` |
 | `Store`, `Codec` | A port that persists one kind of thing, and the type that serialises one kind of thing for one store |
+| `Sql` | A static type that holds the statements of one part of a feature and takes the open connection |
 | `Keys` | The secret keys one adapter requires, or the idempotency keys (`OutboxKeys`) |
 | `Layout`, `Location` | Where files live on disk or in the container, and a validated path that always comes from `Parse` |
 | `Kind` | A closed enum of what a thing is for (`TaskKind`, `RunKind`, `PromptKind`, `ChangeKind`) |
