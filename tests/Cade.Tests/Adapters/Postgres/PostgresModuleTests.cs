@@ -3,6 +3,7 @@ using Cade.Adapters.ClaudeCode;
 using Cade.Adapters.GitHub;
 using Cade.Adapters.Local;
 using Cade.Adapters.Postgres;
+using Cade.Adapters.Postgres.Connection;
 using Cade.Adapters.Postgres.Runs;
 using Cade.Application;
 using Cade.Application.Ports;

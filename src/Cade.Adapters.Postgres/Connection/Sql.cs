@@ -1,7 +1,7 @@
 using Dapper;
 using Npgsql;
 
-namespace Cade.Adapters.Postgres;
+namespace Cade.Adapters.Postgres.Connection;
 
 /// <summary>
 /// Dapper takes a cancellation token only inside a <see cref="CommandDefinition"/>, so every statement runs through here.

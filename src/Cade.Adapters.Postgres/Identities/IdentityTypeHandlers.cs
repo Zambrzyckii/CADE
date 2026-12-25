@@ -3,7 +3,7 @@ using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Dapper;
 
-namespace Cade.Adapters.Postgres;
+namespace Cade.Adapters.Postgres.Identities;
 
 /// <summary>
 /// A handler reaches neither the elements of an array nor a null nullable, which Dapper sends untyped.

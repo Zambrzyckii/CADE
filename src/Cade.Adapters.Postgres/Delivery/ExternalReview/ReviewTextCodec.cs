@@ -1,7 +1,8 @@
 using System.Text.Json;
+using Cade.Adapters.Postgres.Jsonb;
 using Cade.Application.Delivery;
 
-namespace Cade.Adapters.Postgres.Delivery;
+namespace Cade.Adapters.Postgres.Delivery.ExternalReview;
 
 internal static class ReviewTextCodec
 {

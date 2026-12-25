@@ -1,7 +1,8 @@
 using System.Collections;
 using Cade.Adapters.Local.Secrets;
 using Cade.Adapters.Local.Storage;
-using Cade.Adapters.Postgres;
+using Cade.Adapters.Postgres.Connection;
+using Cade.Adapters.Postgres.Schema;
 using Cade.Application.Secrets;
 using Cade.Domain.Secrets;
 using Dapper;

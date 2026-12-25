@@ -1,6 +1,6 @@
 using System.Runtime.Versioning;
 using Cade.Adapters.Local.Secrets;
-using Cade.Adapters.Postgres;
+using Cade.Adapters.Postgres.Connection;
 using Cade.Application.Secrets;
 using Dapper;
 using Npgsql;

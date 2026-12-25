@@ -1,4 +1,4 @@
-using Cade.Adapters.Postgres;
+using Cade.Adapters.Postgres.Connection;
 using Microsoft.Extensions.Options;
 
 namespace Cade.Tests.Adapters.Postgres;

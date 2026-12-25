@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Options;
 using Npgsql;
 
-namespace Cade.Adapters.Postgres;
+namespace Cade.Adapters.Postgres.Connection;
 
 internal sealed class PostgresOptionsValidator : IValidateOptions<PostgresOptions>
 {

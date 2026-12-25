@@ -1,3 +1,4 @@
+using Cade.Adapters.Postgres.Connection;
 using Cade.Adapters.Postgres.Delivery;
 using Cade.Adapters.Postgres.Findings;
 using Cade.Adapters.Postgres.Intake;
@@ -6,6 +7,8 @@ using Cade.Adapters.Postgres.Outbox;
 using Cade.Adapters.Postgres.Panel;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Adapters.Postgres.Runs;
+using Cade.Adapters.Postgres.Schema;
+using Cade.Adapters.Postgres.Workspaces;
 using Cade.Application;
 using Cade.Application.Composition;
 using Cade.Application.Ports;

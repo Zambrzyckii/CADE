@@ -1,3 +1,6 @@
+using Cade.Adapters.Postgres.Connection;
+using Cade.Adapters.Postgres.Jsonb;
+using Cade.Adapters.Postgres.Outbox.Payloads;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Outbox;
 using Cade.Application.Ports;

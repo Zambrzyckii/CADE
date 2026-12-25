@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Cade.Adapters.Postgres.Outbox;
+using Cade.Adapters.Postgres.Outbox.Payloads;
 using Cade.Application.Outbox;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;

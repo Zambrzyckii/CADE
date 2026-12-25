@@ -1,4 +1,4 @@
-using Cade.Adapters.Postgres;
+using Cade.Adapters.Postgres.Connection;
 using Cade.Domain.Errors;
 using Npgsql;
 

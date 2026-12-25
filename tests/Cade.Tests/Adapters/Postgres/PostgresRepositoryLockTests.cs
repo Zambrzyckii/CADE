@@ -1,4 +1,4 @@
-using Cade.Adapters.Postgres;
+using Cade.Adapters.Postgres.Workspaces;
 using Cade.Domain.Repositories;
 
 namespace Cade.Tests.Adapters.Postgres;

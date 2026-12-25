@@ -1,4 +1,4 @@
-using Cade.Adapters.Postgres;
+using Cade.Adapters.Postgres.Schema;
 using Dapper;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;

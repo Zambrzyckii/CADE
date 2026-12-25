@@ -1,4 +1,4 @@
-namespace Cade.Adapters.Postgres;
+namespace Cade.Adapters.Postgres.Connection;
 
 public sealed class PostgresOptions
 {

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Cade.Adapters.Postgres.Jsonb;
 using Cade.Application.Verification;
 using Cade.Application.Verification.Checks;
 using Cade.Application.Verification.Ladder;
@@ -11,7 +12,7 @@ using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 
-namespace Cade.Adapters.Postgres.Runs;
+namespace Cade.Adapters.Postgres.Runs.Evidence;
 
 internal static class RunEvidenceCodec
 {

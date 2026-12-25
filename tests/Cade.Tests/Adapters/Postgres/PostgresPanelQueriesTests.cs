@@ -1,5 +1,6 @@
 using Cade.Adapters.Postgres.Panel;
 using Cade.Adapters.Postgres.Runs;
+using Cade.Adapters.Postgres.Runs.Evidence;
 using Cade.Application.Panel;
 using Cade.Domain.Planning;
 using Cade.Domain.Tasks;

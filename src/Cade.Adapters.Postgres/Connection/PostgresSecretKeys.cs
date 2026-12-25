@@ -1,6 +1,6 @@
 using Cade.Domain.Secrets;
 
-namespace Cade.Adapters.Postgres;
+namespace Cade.Adapters.Postgres.Connection;
 
 public static class PostgresSecretKeys
 {

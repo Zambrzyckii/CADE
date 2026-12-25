@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Cade.Domain.Errors;
 
-namespace Cade.Adapters.Postgres;
+namespace Cade.Adapters.Postgres.Jsonb;
 
 internal static class Json
 {

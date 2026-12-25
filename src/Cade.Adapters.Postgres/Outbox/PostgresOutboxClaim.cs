@@ -1,5 +1,7 @@
 using System.Text.Json;
+using Cade.Adapters.Postgres.Connection;
 using Cade.Adapters.Postgres.Intake;
+using Cade.Adapters.Postgres.Outbox.Payloads;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Intake;
 using Cade.Application.Outbox;

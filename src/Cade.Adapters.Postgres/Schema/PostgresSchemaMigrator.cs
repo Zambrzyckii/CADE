@@ -1,9 +1,10 @@
 using System.Reflection;
+using Cade.Adapters.Postgres.Connection;
 using Cade.Application.Ports;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 
-namespace Cade.Adapters.Postgres;
+namespace Cade.Adapters.Postgres.Schema;
 
 internal sealed class PostgresSchemaMigrator(NpgsqlDataSource db, ILogger<PostgresSchemaMigrator> logger) : ISchemaMigrator
 {

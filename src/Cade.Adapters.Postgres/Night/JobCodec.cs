@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Cade.Adapters.Postgres.Jsonb;
 using Cade.Application.Night;
 
 namespace Cade.Adapters.Postgres.Night;

@@ -1,8 +1,9 @@
+using Cade.Adapters.Postgres.Connection;
 using Cade.Application.Ports;
 using Cade.Domain.Repositories;
 using Npgsql;
 
-namespace Cade.Adapters.Postgres;
+namespace Cade.Adapters.Postgres.Workspaces;
 
 internal sealed class PostgresRepositoryLock(NpgsqlDataSource db) : IRepositoryLock
 {

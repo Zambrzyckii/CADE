@@ -3,6 +3,7 @@ using System.Globalization;
 using Cade.Adapters.GitHub;
 using Cade.Adapters.Postgres.Delivery;
 using Cade.Adapters.Postgres.Outbox;
+using Cade.Adapters.Postgres.Outbox.Payloads;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Delivery;
 using Cade.Application.Intake;

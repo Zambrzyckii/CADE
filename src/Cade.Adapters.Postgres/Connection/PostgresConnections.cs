@@ -1,7 +1,7 @@
 using Cade.Domain.Errors;
 using Npgsql;
 
-namespace Cade.Adapters.Postgres;
+namespace Cade.Adapters.Postgres.Connection;
 
 internal static class PostgresConnections
 {

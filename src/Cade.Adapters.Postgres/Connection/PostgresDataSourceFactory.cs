@@ -1,8 +1,9 @@
+using Cade.Adapters.Postgres.Identities;
 using Cade.Domain.Secrets;
 using Dapper;
 using Npgsql;
 
-namespace Cade.Adapters.Postgres;
+namespace Cade.Adapters.Postgres.Connection;
 
 internal static class PostgresDataSourceFactory
 {

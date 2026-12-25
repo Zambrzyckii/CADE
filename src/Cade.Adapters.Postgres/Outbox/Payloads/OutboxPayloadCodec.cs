@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Cade.Adapters.Postgres.Jsonb;
 using Cade.Application.Outbox;
 using Cade.Domain.Errors;
 using Cade.Domain.Findings;
@@ -7,7 +8,7 @@ using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
 
-namespace Cade.Adapters.Postgres.Outbox;
+namespace Cade.Adapters.Postgres.Outbox.Payloads;
 
 internal static class OutboxPayloadCodec
 {
