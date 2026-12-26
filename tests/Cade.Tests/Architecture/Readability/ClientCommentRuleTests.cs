@@ -21,18 +21,18 @@ public sealed class ClientCommentRuleTests
     }
 
     [Fact]
-    public void No_doc_comment_has_more_than_three_lines_of_text()
+    public void A_doc_comment_has_two_or_three_lines_of_text()
     {
         var files = SourceFiles.FilesOf(ClientSource, ".ts");
 
         var offenders = files
-            .SelectMany(file => DocComments.TooLongInTypeScript(File.ReadAllLines(SourceFiles.FullPathOf(file)))
+            .SelectMany(file => DocComments.WrongSizeInTypeScript(File.ReadAllLines(SourceFiles.FullPathOf(file)))
                 .Select(line => $"{file}:{line}"))
             .ToList();
 
         Assert.True(
             offenders.Count == 0,
-            $"JSDoc of the client with more than three lines of text: [{string.Join(", ", offenders)}].");
+            $"JSDoc of the client that does not have two or three lines of text: [{string.Join(", ", offenders)}].");
     }
 
     private static IEnumerable<int> ForbiddenIn(string[] lines) =>
