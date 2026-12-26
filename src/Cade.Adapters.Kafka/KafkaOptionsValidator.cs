@@ -6,6 +6,9 @@ namespace Cade.Adapters.Kafka;
 
 internal sealed class KafkaOptionsValidator : IValidateOptions<KafkaOptions>
 {
+    private const int LowestPort = 1;
+    private const int HighestPort = 65535;
+
     public ValidateOptionsResult Validate(string? name, KafkaOptions options)
     {
         if (!string.IsNullOrEmpty(options.BootstrapServers) && !IsServerList(options.BootstrapServers))
@@ -21,6 +24,10 @@ internal sealed class KafkaOptionsValidator : IValidateOptions<KafkaOptions>
     public static bool IsServerList([NotNullWhen(true)] string? value) =>
         !string.IsNullOrEmpty(value) && value.Split(',').All(IsServer);
 
+    /// <summary>
+    /// An entry passes when it is a host, a colon and a port in digits, with no slash and no white space.
+    /// The host has no colon of its own, or it is an IPv6 address in square brackets.
+    /// </summary>
     private static bool IsServer(string entry)
     {
         var colon = entry.LastIndexOf(':');
@@ -30,11 +37,17 @@ internal sealed class KafkaOptionsValidator : IValidateOptions<KafkaOptions>
         }
 
         var host = entry[..colon];
-        var isHost = host.AsSpan().ContainsAny('[', ']')
+        var port = entry.AsSpan(colon + 1);
+
+        return IsHost(host) && IsPort(port);
+    }
+
+    private static bool IsHost(string host) =>
+        host.AsSpan().ContainsAny('[', ']')
             ? host.StartsWith('[') && host.EndsWith(']') && host.Contains(':')
             : !host.Contains(':');
-        return isHost
-            && int.TryParse(entry.AsSpan(colon + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var port)
-            && port is >= 1 and <= 65535;
-    }
+
+    private static bool IsPort(ReadOnlySpan<char> text) =>
+        int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var port)
+        && port is >= LowestPort and <= HighestPort;
 }
