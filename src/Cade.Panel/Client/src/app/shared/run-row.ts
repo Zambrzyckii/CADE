@@ -8,7 +8,6 @@ import { Since } from './since';
 import { runTone } from './tones';
 import { clockWord, moneyWord, resultReason, resultWord, runName } from './words';
 
-// One run or the checks, in the list of an attempt or of a night.
 @Component({
   selector: 'cade-run-row',
   imports: [Avatar, RouterLink, Since],
@@ -45,7 +44,6 @@ export class RunRow {
   protected readonly resultWord = resultWord;
   protected readonly runName = runName;
 
-  // The line colours only what went wrong and what waits for the owner.
   protected readonly tone = computed(() => {
     const tone = runTone(this.run());
     return tone === 'bad' || tone === 'wait' ? tone : 'soft';
@@ -63,7 +61,6 @@ export class RunRow {
     return cost === null ? '' : moneyWord(cost);
   });
 
-  // The button that leads to the run while it works or after it was cut off. The checks have no page of their own.
   protected readonly watching = computed(() => {
     const { role, status } = this.run();
     if (role === 'checks' || status === 'ended') {

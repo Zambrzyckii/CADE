@@ -1,8 +1,9 @@
 using System.Diagnostics;
 using Cade.Adapters.Kafka;
 using Cade.Application;
-using Cade.Application.Panel;
-using Cade.Application.Ports;
+using Cade.Application.Panel.LiveView;
+using Cade.Application.Ports.Panel;
+using Cade.Application.Ports.Runs;
 using Cade.Application.Runs.Events;
 using Cade.Domain.Runs;
 using Microsoft.Extensions.Configuration;

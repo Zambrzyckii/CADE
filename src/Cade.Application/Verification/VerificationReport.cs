@@ -1,4 +1,3 @@
-using Cade.Application.Verification.Checks;
 using Cade.Application.Verification.Ladder;
 using Cade.Domain.Runs;
 
@@ -10,7 +9,6 @@ public sealed record VerificationReport(RunId? VerifierRun, IReadOnlyList<RungRe
 
     public IReadOnlyList<RungResult> Failures => [.. Rungs.Where(rung => rung.Status == RungStatus.Failed)];
 
-    // Rewrites every text a reader sees, which is the summary, the details and each fired entry. Names and statuses stay.
     public VerificationReport Redacted(Func<string, string> redact) => this with
     {
         Rungs =

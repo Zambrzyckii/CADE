@@ -4,12 +4,13 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Application.Queue;
 
+/// <summary>
+/// For an issue task the id names an issue, and ExternalId is the lowercase repository, '#' and that issue number.
+/// Source, ExternalId, Spec and Repository have a private init, so no copy made outside the type can break that.
+/// </summary>
 public sealed record NewTask(
     TaskSource Source, string ExternalId, TaskSpec Spec, RepositoryId Repository, BranchName BaseBranch, int Priority)
 {
-    // The constructor checks that the id of an issue task names an issue and that its external id is the lowercase
-    // repository, '#' and that issue number. Source, ExternalId, Spec and Repository have private init, so no copy made
-    // outside the type can break that.
     public TaskSource Source { get; private init; } = Source;
 
     public string ExternalId { get; private init; } = Source == TaskSource.GitHubIssue

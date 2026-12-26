@@ -1,7 +1,11 @@
 using System.Globalization;
 using Cade.Application.Ports;
+using Cade.Application.Ports.Night;
+using Cade.Application.Ports.Repositories;
+using Cade.Application.Ports.Runs;
 using Cade.Application.Queue;
 using Cade.Application.Runs;
+using Cade.Application.Runs.Kinds.Review;
 using Cade.Application.Verification;
 using Cade.Application.Verification.Changes;
 using Cade.Application.Verification.Diff;
@@ -10,7 +14,7 @@ using Cade.Domain.Findings;
 using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
-using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 using Microsoft.Extensions.Logging;
 
 namespace Cade.Application.Tasks.Stages;
@@ -94,9 +98,6 @@ public sealed class ReviewingStage(
         }
     }
 
-    // The lock text is agent written.
-    // A lock file that cannot be read becomes a one line note in the diff and never ends the stage.
-    // A missing commit or workspace is not about the text, so those exceptions end the attempt as in VerifyingStage.
     private Dictionary<string, PackageLockSummary> ReadPackageLocks(
         Attempt attempt, RunReport head, CommitId commit, ChangeSet changes, VerificationRules project)
     {
@@ -131,7 +132,6 @@ public sealed class ReviewingStage(
     private static PackageLockSummary.Unreadable BinaryLock(string path, CommitId commit) =>
         new(Text.OneLine($"File '{path}' at commit '{commit.Value}' is binary."));
 
-    // Binary is matched before the text is read. A missing file and one that is not regular have no text.
     private static string? LockText(FileAtCommit file) => file switch
     {
         FileAtCommit.Text text => text.Content,
@@ -140,7 +140,7 @@ public sealed class ReviewingStage(
         _ => throw new InvalidOperationException($"Unknown file at commit {file.GetType().Name}."),
     };
 
-    // A lost finding costs less than a lost review, so a failure to record them never ends the stage.
+    /// <summary>A failure to record is logged and not thrown, because a lost finding costs less than a lost review.</summary>
     private async Task RecordFindingsAsync(QueuedTask task, RunId run, ReviewVerdict verdict, CancellationToken ct)
     {
         try
@@ -161,8 +161,7 @@ public sealed class ReviewingStage(
         }
     }
 
-    // The reviewer runs in a sandbox that holds the Claude token and its text is agent influenced, so the verdict is
-    // redacted whole before it is stored, before FixPolicy cuts a reason and before a brief is built from it.
+    /// <summary>The text of the reviewer is agent influenced, so the verdict is redacted whole before any use.</summary>
     private ReviewVerdict Redact(ReviewVerdict verdict)
     {
         var redact = SecretRedaction.For(secrets, SecretRedaction.WithheldReason);

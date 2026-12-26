@@ -5,8 +5,8 @@
 This page describes what the worker stores about one run and how a run is identified. A run record is a JSON file
 with the outcome of the run and the versions of everything that took part, so a result can be traced back to the
 task, the image, the model and the harness. The same facts also go into one row of the `runs` table. The record types
-are in `src/Cade.Domain/Runs/`, the port is `src/Cade.Application/Ports/IRunRecordStore.cs`, the pull request body is
-in `src/Cade.Application/Delivery/`, the file store is in `src/Cade.Adapters.Local/Runs/` and the table store is
+are in `src/Cade.Domain/Runs/Record/`, the port is `src/Cade.Application/Ports/Runs/IRunRecordStore.cs`, the pull request body is
+in `src/Cade.Application/Delivery/PullRequests/`, the file store is in `src/Cade.Adapters.Local/Runs/` and the table store is
 `src/Cade.Adapters.Postgres/Runs/PostgresRunRecordStore.cs`. The `Run` entity in `src/Cade.Domain/Runs/Run.cs` collects the
 facts of a run, `RunFinalizer` in `src/Cade.Application/Runs/` builds the record from them,
 `src/Cade.Worker/Commands/` reads the task file, and `src/Cade.Application/Ports/IHarness.cs` and
@@ -92,7 +92,7 @@ marked, and its tree hash does not describe what actually ran.
 
 ### Run record
 
-`RunRecord` in `src/Cade.Domain/Runs/RunRecord.cs` has four parts.
+`RunRecord` in `src/Cade.Domain/Runs/Record/RunRecord.cs` has four parts.
 
 | Part | Type | Holds |
 |---|---|---|
@@ -120,7 +120,7 @@ names, `Cade:Agent` for an implement or fix run, `Cade:Review` for a review run,
 the one that `RunPreparation` resolved. `RunFinalizer` builds the record when the outcome is known, from the telemetry
 the run has by then.
 
-`IRunRecordStore.SaveAsync(record, ct)` in `src/Cade.Application/Ports/IRunRecordStore.cs` stores a record and returns
+`IRunRecordStore.SaveAsync(record, ct)` in `src/Cade.Application/Ports/Runs/IRunRecordStore.cs` stores a record and returns
 where an operator finds it. `FileRunRecordStore` in `src/Cade.Adapters.Local/Runs/` creates the run directory when
 needed, writes `record.json` in it and returns the path. The directory comes from `RunDirectoryLayout.DirectoryFor`
 and the file name is `RunDirectoryLayout.RecordFile`. `RunFinalizer` saves with `CancellationToken.None`, so a cancelled
@@ -221,7 +221,7 @@ summary, the details and the fired entries after the same replacement, see
 [Verification ladder](verification-ladder.md#how-the-stages-drive-the-ladder). The notes of the pull request are built from the same
 redacted report on the attempt, and the failure report of an issue reads the stored one, so neither carries a secret value.
 
-`RunResult.Error` in `src/Cade.Domain/Runs/RunResult.cs` joins the list into one string. `RunRecordDocument` writes it as
+`RunResult.Error` in `src/Cade.Domain/Runs/Record/RunResult.cs` joins the list into one string. `RunRecordDocument` writes it as
 the `Error` field and `PostgresRunRecordStore` stores it in the column `error`, so the file and the table never join
 differently. An empty list gives `null`. A list with one message gives that message. For more, it takes each next
 message in turn. It removes one trailing period from the
@@ -331,9 +331,9 @@ whole run, and `BaseCommit` is empty when the failure came before the workspace 
 ### Pull request body
 
 `PullRequestBody.Build(task, issue, changes, identity, provenance, agent, notes)` in
-`src/Cade.Application/Delivery/PullRequestBody.cs` returns the body of the pull request. The sections before the table
-are in [Git delivery](git-delivery.md#pull-request-body). The table follows the heading `## Evidence` and a blank line. It
-has the header `| Field | Value |` and these rows.
+`src/Cade.Application/Delivery/PullRequests/PullRequestBody.cs` returns the body of the pull request. The sections
+before the table are in [Git delivery](git-delivery.md#pull-request-body). The table follows the heading `## Evidence`
+and a blank line. It has the header `| Field | Value |` and these rows.
 
 | Row | Value |
 |---|---|

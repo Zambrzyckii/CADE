@@ -1,10 +1,12 @@
 using System.Globalization;
 using Cade.Application.Intake;
 using Cade.Application.Ports;
+using Cade.Application.Ports.Tasks;
 using Cade.Application.Queue;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 using Cade.Worker.CommandLine;
 
 namespace Cade.Worker.Commands;
@@ -22,7 +24,6 @@ internal sealed class EnqueueCommand(
             throw new InvalidInputException(reserved);
         }
 
-        // The command refuses a task that the worker could not run.
         preflight.Check(repository);
 
         await migrator.MigrateAsync(ct);

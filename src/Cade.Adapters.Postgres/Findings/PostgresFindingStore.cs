@@ -1,10 +1,12 @@
+using Cade.Adapters.Postgres.Connection;
 using Cade.Adapters.Postgres.Delivery;
 using Cade.Adapters.Postgres.Queue;
-using Cade.Adapters.Postgres.Runs;
-using Cade.Application.Night;
-using Cade.Application.Ports;
+using Cade.Adapters.Postgres.Runs.Evidence;
+using Cade.Application.Night.Triage;
+using Cade.Application.Ports.Night;
 using Cade.Domain.Errors;
 using Cade.Domain.Findings;
+using Cade.Domain.Findings.Triage;
 using Cade.Domain.Jobs;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
@@ -106,6 +108,7 @@ internal sealed class PostgresFindingStore(NpgsqlDataSource db) : IFindingStore
             Reason: row.VerdictReason))];
     }
 
+    /// <summary>The findings are locked in the order of their keys, so two triages at the same time cannot deadlock.</summary>
     public async Task<int> ApplyTriageAsync(
         JobKey job, RunId triageRun, IReadOnlyList<TriagedFinding> findings, CancellationToken ct)
     {
@@ -113,8 +116,6 @@ internal sealed class PostgresFindingStore(NpgsqlDataSource db) : IFindingStore
         await using var transaction = await connection.BeginTransactionAsync(ct);
         await EnsureTriageRecordedAsync(connection, transaction, job, triageRun, ct);
 
-        // Two triages at the same time lock the findings in one order, so the second one waits and finds the verdicts of the
-        // first instead of a deadlock.
         var filed = 0;
         foreach (var finding in findings.OrderBy(finding => finding.Item.Finding.Value))
         {
@@ -178,7 +179,6 @@ internal sealed class PostgresFindingStore(NpgsqlDataSource db) : IFindingStore
         }
     }
 
-    // The proposal time is the time the triage run recorded its verdicts, as for the proposal of a merge and of a split.
     private static async Task InsertDecisionAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, RunId triageRun, FindingVerdictItem.File file,
         CancellationToken ct)
@@ -232,25 +232,4 @@ internal sealed class PostgresFindingStore(NpgsqlDataSource db) : IFindingStore
         NewFinding.FromSweep swept => (FindingSource.Sweep, null, swept.Job.Value),
         _ => throw new ArgumentOutOfRangeException(nameof(finding), finding, "Unknown new finding."),
     };
-
-    private sealed class FindingRow
-    {
-        public long Id { get; set; }
-
-        public string Source { get; set; } = "";
-
-        public string Text { get; set; } = "";
-
-        public string? Path { get; set; }
-
-        public string? Evidence { get; set; }
-
-        public string? Category { get; set; }
-
-        public DateTime CreatedAt { get; set; }
-
-        public string Verdict { get; set; } = "";
-
-        public string VerdictReason { get; set; } = "";
-    }
 }

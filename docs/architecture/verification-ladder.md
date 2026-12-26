@@ -37,7 +37,8 @@ Each target project has two files in its harness folder, see [Harness](harness.m
 
 `IHarness.ReadVerification` returns a `VerificationRules` and `IHarness.ReadSidecars` returns a list of
 `SidecarDefinition`. `GitHarness` in `src/Cade.Adapters.Local/Harness/` implements both. It finds the paths through
-`HarnessLayout` and gives the text to `ProjectFiles`, which deserializes it, validates it and maps it to the records.
+`HarnessLayout` and gives the text to `VerificationFileParser` in `Harness/Verification/` or to `SidecarsFileParser` in
+`Harness/Sidecars/`. Each deserializes it through `ProjectFiles`, validates it and maps it to the records.
 JSON is parsed only in that adapter, and the records live in `Cade.Application/Verification/` and its `Changes/`,
 `Checks/`, `Diff/` and `Ladder/` subfolders.
 
@@ -45,11 +46,11 @@ Two callers read the files. `EnqueueCommand` reads them after the project instru
 `cade enqueue` with exit 3 and no task is inserted. `RunPreparation` reads them in the same order and puts them into the
 `PreparedRun` as `VerificationRules` and `Sidecars`, so a broken file fails before the run exists.
 
-The internal document classes of `VerificationDocument.cs` and `SidecarsDocument.cs` are read with camel case names.
-An unknown key, a key of the wrong type, a `null` where a value is required and a missing required key are
-`JsonException`s. A `null` inside a list or as a value of `environment` is not, so `ProjectFiles` rejects it before it
-uses the list. It turns every error into an `InvalidInputException` with the message
-`Harness file '<path>' is invalid, <rule>.`
+The internal document classes in `Harness/Verification/` and `Harness/Sidecars/`, one file each, are read with camel
+case names. An unknown key, a key of the wrong type, a `null` where a value is required and a missing required key are
+`JsonException`s. A `null` inside a list or as a value of `environment` is not, so `ProjectFiles` rejects the first and
+`SidecarsFileParser` the second before the list is used. `ProjectFiles` turns every error into an
+`InvalidInputException` with the message `Harness file '<path>' is invalid, <rule>.`
 
 #### Path patterns
 
@@ -130,8 +131,8 @@ The text `{password}` is the constant `SidecarDefinition.PasswordPlaceholder`. T
 | `sidecars`, or `ready` or `tmpfs` of a sidecar, holds `null` | `it is not valid JSON: The JSON value could not be converted to <list type>. Path: <path> \| LineNumber: <line> \| BytePositionInLine: <byte>`, where `<path>` is `$.sidecars` or the path of the list in its sidecar, such as `$.sidecars[0].ready` |
 | `environment` of a sidecar holds a `null` value | `sidecar '<n>' environment must not hold null` |
 
-The reserved names are kept in three lists in `ProjectFiles`, the prefixes, the suffixes and the exact names. They keep
-a sidecar variable from taking a name that CADE, Claude Code or the proxy settings use. The exact names are
+The reserved names are kept in three lists in `SidecarsFileParser`, the prefixes, the suffixes and the exact names.
+They keep a sidecar variable from taking a name that CADE, Claude Code or the proxy settings use. The exact names are
 `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS`, which the agent command sets, see [Agent run](agent-run.md#runner).
 
 #### Claushh

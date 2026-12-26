@@ -5,7 +5,6 @@ import { Avatar } from '../shared/avatar';
 import { Call, Turn } from '../shared/turns';
 import { countWord, momentWord, otherToolVerb, roleWord } from '../shared/words';
 
-// What the agent said, and under it the calls it made after that.
 @Component({
   selector: 'cade-turn',
   imports: [Avatar],
@@ -56,18 +55,16 @@ export class TurnView {
   readonly role = input.required<Role>();
   readonly live = input.required<boolean>();
   readonly newest = input.required<boolean>();
-  // What came after the page was opened slides in.
   readonly freshAfter = input.required<number>();
 
   protected readonly roleWord = roleWord;
 
-  // Null until the owner presses Show or Hide. Until then only the newest turn of a live run is open.
+  /** Null until the owner presses Show or Hide. Until then only the newest turn of a live run is open. */
   protected readonly pinned = signal<boolean | null>(null);
   protected readonly working = computed(() => this.live() && this.newest());
   protected readonly open = computed(() => this.pinned() ?? this.working());
 
-  // The calls of a turn that was never open stay out of the page, which keeps a long run light. Once drawn they stay, so
-  // that the fold can close over them.
+  /** Once drawn the calls stay, so that the fold can close over them. */
   protected readonly drawn = linkedSignal<boolean, boolean>({
     source: this.open,
     computation: (open, previous) => open || (previous?.value ?? false),
@@ -82,7 +79,6 @@ export class TurnView {
   });
 }
 
-// A file that was read or changed twice counts as one file.
 function summaryOf(calls: Call[]): string {
   const of = (verb: string) => calls.filter(call => call.verb === verb);
   const files = (verb: string) => new Set(of(verb).map(call => call.detail)).size;

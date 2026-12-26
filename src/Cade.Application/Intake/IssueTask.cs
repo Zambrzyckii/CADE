@@ -1,6 +1,7 @@
-using Cade.Application.Delivery;
+using Cade.Application.Delivery.PullRequests;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 
 namespace Cade.Application.Intake;
 
@@ -16,9 +17,9 @@ public sealed record IssueTask(
     PullRequestLink? PullRequest,
     bool FailureReported)
 {
-    // The newest issue that CADE filed to replace this one, or null.
+    /// <summary>The newest issue that CADE filed to replace this one.</summary>
     public IssueNumber? ProposedSplit { get; init; }
 
-    // True while the outbox has not finished a create_issue action of the task.
+    /// <summary>True until the outbox has finished every create_issue action of the task.</summary>
     public bool ProposalPending { get; init; }
 }

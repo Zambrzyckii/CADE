@@ -8,66 +8,67 @@ technology. `Cade.Worker` and `Cade.Panel` are the applications, each a process 
 the adapters it needs. The split keeps each technology in one place and lets a test check the dependency rules instead
 of review alone.
 
-`Cade.Domain` holds the value objects for task, repository, branch, commit and run identity, the finding and job keys, the new finding of a run,
-the commit author, the pull request draft, the workspace, its location and the result of archiving it, the task spec parser, the secret types, the agent
-events with the agent telemetry and the agent version, the harness version, the domain exceptions, `EnumNames<T>` with
-the name tables beside their enums (`TaskStateNames`, `TaskKindNames`, `TaskSourceNames`, `RunKindNames`,
-`RunOutcomeNames`, `PullRequestStateNames`, `MergeRecommendationNames`, `ReviewApprovalNames`, `FindingSourceNames`,
-`FindingVerdictNames`, `JobOutcomeNames` and `JobProgressNames`), and the run outcome
-with its rules. The run record is also there, with its four parts `RunIdentity`, `RunProvenance`, `AgentTelemetry` and
-`RunResult`, and so is the `Run` entity that collects the facts of one run. `Cade.Application` holds the ports
-`IAgentCli`, `IRunEvents`, `IRunEventSource`, `IRunOutput`, `IRunOutputStore`, `IRunRecordStore`, `IRunEvidenceStore`,
-`IFindingStore`, `IPanelQueries`, `ISandboxRuntime`, `ISecretStore`, `IWorkspaceStore`,
-`IWorkspaceGit`, `IPackageLockReader`, `IHarness`, `ICommitAuthorSource`, `IRepositoryHost`, `ISchemaMigrator`, `ITaskQueue`,
-`IDeliveryLedger`, `IIssueLedger`, `IRepositoryLock`, `IAutonomyPolicy`, `IHandoffStore`, `IOutboxClaim` and `IOutboxStore`.
-`Cade.Application` keeps every interface that an adapter project implements in its `Ports/` folder,
-and it keeps an internal seam such as `IOutboxHandler`, `IRunStep`, `ITaskStage` or `ILadderRung` in the folder of its
-feature. It also holds the queue records and `LeaseLostException` in `Queue/`, `OutboxActionTypeNames` in `Outbox/` and
-`OwnerCommandKindNames` in `Intake/`, the agent runner, the sandbox
-session and spec, the delivery types with the secret scan policy and the pull request body, and the prompt template. It
-also holds the run flow, which is `RunService`, `RunPreparation`, `RunPipeline`, `RunFinalizer` and `ProvenanceFactory`,
-the types they pass around (`RunRequest` with its cases `ImplementRequest`, `FixRequest`, `ContinueRequest`,
-`ReviewRequest`, `PlanRequest`, `SweepRequest` and `TriageRequest`, `PreparedRun`, `RunPreparationResult`, `RunServiceResult`, `RunContext`,
-`RunReport` and `StepResult`), and the seven steps
-that implement `IRunStep`. The folder `Runs/Events/` holds what turns a run into [run events](run-events.md).
-The folder `Panel/` holds `RunEventLog` with its `RunSummary`, which keeps the run events of the newest runs in memory,
-and `NoRunEventSource`, see [Run events](run-events.md#reading-the-stream). It also holds the rows of `IPanelQueries` and
-`LiveRuns`, see [Panel](panel.md).
-The folder `Runs/Kinds/` holds `RunKindDefinition`, `RunKindShape`, `SkillNeed` and one
-definition for each kind, `ImplementKind`, `FixKind` and `ReviewKind`, with `PlanKind` in `Plan/`, `SweepKind` in
-`Sweep/` and `TriageKind` in `Triage/` beside their requests and prompts. A definition says which requests it serves, the
-`RunKind` its run records, the name of its `AgentProfileOptions` and the `AgentProfile` that `ProfileFrom` builds from
-them, its `RunKindShape`, its `PromptKind` and prompt values, and its steps. `FixKind` serves both the `FixRequest`
-and the `ContinueRequest` and holds the step list of `ImplementKind`. The step order of a kind is written in one place,
-its definition. The folder `Night/` holds `JobSpecs`, which writes the spec of a run that a job owns, see
-[Agent run](agent-run.md#runs-of-a-job), `FindingsFile` and `FindingLine`, which carry what a sweep wrote,
-`SweepFindings`, which turns those lines into findings to store, see [Agent run](agent-run.md#sweep-runs), `TriageInput`, which
-holds what a triage reads within its limits, and `TriageAnswers`, which redacts and checks what it returned, see
-[Agent run](agent-run.md#triage-runs), and `FindingFiling` with `FindingIssues` and `TriagedFinding`, which turn an
-accepted answer into stored verdicts and proposed issues, see [Intake](intake.md#the-filed-finding). `NightLoop` in the same
-folder drives them with `NightWindow`, `SelfStartCheck`, `SweepRuns`, `TriageRuns` and `NightRuns`, see [Worker](worker.md#night-loop).
-`AddCadeApplication` registers its services by feature through the private `AddRunFlow`, `AddVerification`,
-`AddOutboxHandlers`, `AddTaskStages` and `AddNight`. The folder `Telemetry/` holds `Spans` and `RunMetrics`, through which
-the core starts its spans and records its metrics, see [Telemetry](telemetry.md).
-A new step is one class, one `AddSingleton` line in `AddRunFlow`, and a constructor parameter and a list entry in the
-definition that runs it. `AnswerStep` is the exception, because a kind builds it with its own outcome and error, so it
-has no `AddSingleton` line. `AddRunFlow` registers each definition with one `AddRunKind<T>` line. The task pipeline is in
-`Tasks/`. It holds `TaskPipeline`, `ITaskStage` with the running, verifying, reviewing and fixing stages and the pass-through stage of the gate in `Tasks/Stages/`, `Attempt`, `FixPolicy`, `FixBriefs`, `LadderNotes` and
-`DeliveryActions`, see [Task pipeline](task-pipeline.md). `AddCadeApplication` also registers `TimeProvider.System`
-and `NoRunEvents` when nothing else is registered,
-`AddCadePanel` registers `RunEventLog`, and `TimeProvider.System` and `NoRunEventSource` when nothing else is registered,
-and `AddRequiredSecret` registers the secret keys that the secrets file must hold. `SecretStores` holds the service key
-of the second `ISecretStore`, the one that reads the database password file. `DecorationExtensions.Decorate` wraps a
-registered service in a decorator, and `AddMirrorLock` uses it to wrap `IWorkspaceStore`, see
-[Task queue](task-queue.md#mirror-lock). The adapters hold one technology each.
+`Cade.Domain` holds the value objects for task, repository, branch, commit and run identity, the finding and job keys,
+the new finding of a run, the commit author, the pull request draft, the workspace, its location and the result of
+archiving it, the task spec parser, the secret types, the agent events with the agent telemetry and the agent version,
+the harness version, the domain exceptions, `EnumNames<T>` with the name tables beside their enums (`TaskStateNames`,
+`TaskKindNames`, `TaskSourceNames`, `RunKindNames`, `RunOutcomeNames`, `PullRequestStateNames`,
+`MergeRecommendationNames`, `ReviewApprovalNames`, `FindingSourceNames`, `FindingVerdictNames`, `JobOutcomeNames` and
+`JobProgressNames`), and the run outcome with its rules. The run record is also there, with its four parts
+`RunIdentity`, `RunProvenance`, `AgentTelemetry` and `RunResult`, and so is the `Run` entity that collects the facts of
+one run. `Cade.Application` holds the ports `IAgentCli`, `IRunEvents`, `IRunEventSource`, `IRunOutput`,
+`IRunOutputStore`, `IRunRecordStore`, `IRunEvidenceStore`, `IFindingStore`, `IPanelQueries`, `ISandboxRuntime`,
+`ISecretStore`, `IWorkspaceStore`, `IWorkspaceGit`, `IPackageLockReader`, `IHarness`, `ICommitAuthorSource`,
+`IRepositoryHost`, `ISchemaMigrator`, `ITaskQueue`, `IDeliveryLedger`, `IIssueLedger`, `IRepositoryLock`,
+`IAutonomyPolicy`, `IHandoffStore`, `IOutboxClaim` and `IOutboxStore`. `Cade.Application` keeps every interface that an
+adapter project implements in its `Ports/` folder or a sub-folder of it, and it keeps an internal seam such as
+`IOutboxHandler`, `IRunStep`, `ITaskStage` or `ILadderRung` in the folder of its feature. It also holds the queue
+records in `Queue/` with `LeaseLostException` in `Queue/Leases/`, `OutboxActionTypeNames` in `Outbox/` and
+`OwnerCommandKindNames` in `Intake/Commands/`, the agent runner, the sandbox session and spec, the delivery types with
+the secret scan policy and the pull request body, and the prompt template. It also holds the run flow, which is
+`RunService`, `RunPreparation`, `RunPipeline`, `RunFinalizer` and `ProvenanceFactory`, the types they pass around
+(`RunRequest` with its cases `ImplementRequest`, `FixRequest`, `ContinueRequest`, `ReviewRequest`, `PlanRequest`,
+`SweepRequest` and `TriageRequest`, `PreparedRun`, `RunPreparationResult`, `RunServiceResult`, `RunContext`, `RunReport`
+and `StepResult`), and the seven steps that implement `IRunStep`. The folder `Runs/Events/` holds what turns a run into
+[run events](run-events.md). The folder `Panel/LiveView/` holds `RunEventLog` with its `RunSummary`, which keeps the run
+events of the newest runs in memory, and `NoRunEventSource`, see [Run events](run-events.md#reading-the-stream). It also
+holds `LiveRuns`, and the folder `Panel/` holds the rows of `IPanelQueries`, see [Panel](panel.md). The folder
+`Runs/Kinds/` holds `RunKindDefinition`, `RunKindShape`, `SkillNeed` and one sub-folder for each kind, where its
+definition stands beside its requests. The definitions are `ImplementKind` in `Implement/`, `FixKind` in `Fix/`, `ReviewKind` in
+`Review/`, `PlanKind` in `Plan/`, `SweepKind` in `Sweep/` and `TriageKind` in `Triage/`. A definition says which
+requests it serves, the `RunKind` its run records, the name of its `AgentProfileOptions` and the `AgentProfile` that
+`ProfileFrom` builds from them, its `RunKindShape`, its `PromptKind` and prompt values, and its steps. `FixKind` serves
+both the `FixRequest` and the `ContinueRequest` and holds the step list of `ImplementKind`. The step order of a kind is
+written in one place, its definition. The folder `Night/JobRuns/` holds `JobSpecs`, which writes the spec of a run that
+a job owns, see [Agent run](agent-run.md#runs-of-a-job). `Night/Sweep/` holds `FindingsFile` and `FindingLine`, which
+carry what a sweep wrote, and `SweepFindings`, which turns those lines into findings to store, see
+[Agent run](agent-run.md#sweep-runs). `Night/Triage/` holds `TriageInput`, which holds what a triage reads within its limits,
+and `TriageAnswers`, which redacts and checks what it returned, see [Agent run](agent-run.md#triage-runs), and
+`FindingFiling` with `FindingIssues` and `TriagedFinding`, which turn an accepted answer into stored verdicts and
+proposed issues, see [Intake](intake.md#the-filed-finding). `NightLoop` in `Night/` drives them with `NightWindow`,
+`SelfStartCheck`, `SweepRuns` in `Sweep/`, `TriageRuns` in `Triage/` and `NightRuns` in `JobRuns/`, see
+[Worker](worker.md#night-loop). `AddCadeApplication` registers its services by feature through the private `AddRunFlow`,
+`AddVerification`, `AddOutboxHandlers`, `AddTaskStages` and `AddNight`. The folder `Telemetry/` holds `Spans` and
+`RunMetrics`, through which the core starts its spans and records its metrics, see [Telemetry](telemetry.md). A new step
+is one class, one `AddSingleton` line in `AddRunFlow`, and a constructor parameter and a list entry in the definition
+that runs it. `AnswerStep` is the exception, because a kind builds it with its own outcome and error, so it has no
+`AddSingleton` line. `AddRunFlow` registers each definition with one `AddRunKind<T>` line. The task pipeline is in
+`Tasks/`. It holds `TaskPipeline`, `ITaskStage` with the running, verifying, reviewing and fixing stages and the
+pass-through stage of the gate in `Tasks/Stages/`, `Attempt`, `FixPolicy`, `FixBriefs`, `LadderNotes` and
+`DeliveryActions`, see [Task pipeline](task-pipeline.md). `AddCadeApplication` also registers `TimeProvider.System` and
+`NoRunEvents` when nothing else is registered, `AddCadePanel` registers `RunEventLog`, and `TimeProvider.System` and
+`NoRunEventSource` when nothing else is registered, and `AddRequiredSecret` registers the secret keys that the secrets
+file must hold. `SecretStores` holds the service key of the second `ISecretStore`, the one that reads the database
+password file. `DecorationExtensions.Decorate` wraps a registered service in a decorator, and `AddMirrorLock` uses it to
+wrap `IWorkspaceStore`, see [Task queue](task-queue.md#mirror-lock). The adapters hold one technology each.
 
 | Project | Implements |
 |---|---|
-| `Cade.Adapters.ClaudeCode` | `ClaudeCodeCli` and the stream parser behind `IAgentCli`, and the secret key of the Claude token |
+| `Cade.Adapters.ClaudeCode` | `ClaudeCodeCli` behind `IAgentCli`, the stream parser in the folder `StreamJson`, the schemas and readers of the structured answers in the folder `Answers`, and the secret key of the Claude token |
 | `Cade.Adapters.Docker` | `DockerSandboxRuntime` behind `ISandboxRuntime`, with its container factory, output reader, proxy environment and `DockerSandboxOptions` |
 | `Cade.Adapters.Local` | `SecretsFileStore` behind `ISecretStore`, `FileRunOutputStore` behind `IRunOutputStore`, `FileRunRecordStore` behind `IRunRecordStore`, `FileHandoffStore` behind `IHandoffStore`, `GitWorkspaceStore` behind `IWorkspaceStore`, `LibGit2WorkspaceGit` behind `IWorkspaceGit`, `NpmPackageLockReader` behind `IPackageLockReader`, `GitHarness` behind `IHarness`, `HarnessAutonomyPolicy` behind `IAutonomyPolicy` and `GitConfigCommitAuthor` behind `ICommitAuthorSource`, and a second `SecretsFileStore` for the database password file, registered under the service key `SecretStores.Postgres` |
-| `Cade.Adapters.GitHub` | `GitHubRepositoryHost` behind `IRepositoryHost`, its `GitHubOptions`, and the secret key of the GitHub token |
-| `Cade.Adapters.Postgres` | `PostgresSchemaMigrator` behind `ISchemaMigrator`, `PostgresTaskQueue` behind `ITaskQueue` in the folder `Queue`, `PostgresDeliveryLedger` behind `IDeliveryLedger` in the folder `Delivery`, `PostgresIssueLedger` behind `IIssueLedger` in the folder `Intake`, the three sharing the SQL helpers of `TaskSql` in `Queue`, `PostgresOutboxStore` and `PostgresOutboxClaim` behind `IOutboxStore` and `IOutboxClaim`, `PostgresRepositoryLock` behind `IRepositoryLock`, `PostgresRunEvidenceStore` behind `IRunEvidenceStore`, `PostgresFindingStore` behind `IFindingStore` in the folder `Findings`, `PostgresJobLedger` behind `IJobLedger` in the folder `Night`, `PostgresPanelQueries` behind `IPanelQueries` in the folder `Panel`, `PostgresRunRecordStore`, which decorates `IRunRecordStore`, the data source factory, `PostgresOptions`, the secret key of the database password, the migrations, `OutboxPayloadCodec` and `RunEvidenceCodec`, the two sharing the JSON options of `Json`. The name tables it uses live beside their enums in `Cade.Domain` and `Cade.Application`, see [Database](database.md), [Task queue](task-queue.md), [Task states](task-states.md) and [Outbox](outbox.md) |
+| `Cade.Adapters.GitHub` | `GitHubRepositoryHost` behind `IRepositoryHost` with its parts `GitHubPullRequests`, `GitHubIssues`, `GitHubIssueComments`, `GitHubIdentities` and `GitHubClients`, its `GitHubOptions`, and the secret key of the GitHub token |
+| `Cade.Adapters.Postgres` | `PostgresSchemaMigrator` behind `ISchemaMigrator` in the folder `Schema`, `PostgresTaskQueue` behind `ITaskQueue` in the folder `Queue`, `PostgresDeliveryLedger` behind `IDeliveryLedger` in the folder `Delivery`, `PostgresIssueLedger` behind `IIssueLedger` in the folder `Intake`, the three sharing the SQL helpers of `TaskSql` in `Queue`, `PostgresOutboxStore` and `PostgresOutboxClaim` behind `IOutboxStore` and `IOutboxClaim`, `PostgresRepositoryLock` behind `IRepositoryLock` in the folder `Workspaces`, `PostgresRunEvidenceStore` behind `IRunEvidenceStore`, `PostgresFindingStore` behind `IFindingStore` in the folder `Findings`, `PostgresJobLedger` behind `IJobLedger` in the folder `Night`, `PostgresPanelQueries` behind `IPanelQueries` in the folder `Panel`, `PostgresRunRecordStore`, which decorates `IRunRecordStore`, the data source factory, `PostgresOptions` and the secret key of the database password in the folder `Connection`, the migrations, `OutboxPayloadCodec` and `RunEvidenceCodec`, the two sharing the JSON options of `Json` in the folder `Jsonb`. The name tables it uses live beside their enums in `Cade.Domain` and `Cade.Application`, see [Database](database.md), [Task queue](task-queue.md), [Task states](task-states.md) and [Outbox](outbox.md) |
 | `Cade.Adapters.OpenTelemetry` | The export of the spans and metrics of the core over OTLP, and its `TelemetryOptions`. It implements no port, see [Telemetry](telemetry.md) |
 | `Cade.Adapters.Kafka` | `KafkaRunEvents` behind `IRunEvents`, which replaces `NoRunEvents` only when servers are named, `KafkaRunEventSource` behind `IRunEventSource`, which replaces `NoRunEventSource` on the same condition, its `KafkaOptions`, and the wire format in `RunEventCodec`, see [Run events](run-events.md) |
 
@@ -75,15 +76,17 @@ registered service in a decorator, and `AddMirrorLock` uses it to wrap `IWorkspa
 order of those calls is meaningful, and `AddGitWorkspaces` and `AddPostgres` each throw `InvalidOperationException` when
 `AddFileStorage` has not run before them. The folder `CommandLine` holds the argument grammar, the exit codes and the
 command output. The folder `Commands` holds `TaskFile` and the three commands `worker`, `enqueue` and `retry`. The
-folder `Hosting` holds the host lifecycle, the hosted services of the worker loops and `WorkerFailure`, see
-[Worker](worker.md). The Worker holds no adapter logic and reaches the adapters only through their extension methods.
+folder `Hosting` holds the host lifecycle, and its sub-folder `Loops` holds the hosted services of the worker loops,
+`StartupSignal` and `WorkerFailure`, see [Worker](worker.md). The Worker holds no adapter logic and reaches the
+adapters only through their extension methods.
 
 `Cade.Panel` is a second composition root, the one of the [panel](panel.md). `PanelHost.Build` creates its host and
 `AddPanel` calls the module extensions of the core and of the Local, Postgres and Kafka adapters. The folder `Hosting`
 holds the host, its options and `RunEventReaderService`, the folder `Security` holds the checks of a request, the
-headers of an answer, the index page and what an exception may become, and the folder `Api` holds the read API, the hub
-and the records of their answers. It is an ASP.NET Core application and declares no package, because the framework comes
-with the runtime.
+headers of an answer, the index page and what an exception may become, and the folder `Api` holds the route table of the
+read API, `GitHubLinks`, which belongs to no page, and one folder for each page with its handlers and the records of its
+answers. The hub is in `Api/Runs`. It is an ASP.NET Core application and declares no package, because the framework
+comes with the runtime.
 
 ### Module extensions
 
@@ -168,8 +171,9 @@ The shared build files `Directory.Build.props`, `Directory.Build.targets` and `D
 ### Analyzers
 
 `Directory.Build.props` sets `TreatWarningsAsErrors` to `true` and `AnalysisLevel` to `latest-recommended`, so every
-project builds with the recommended rule set of the SDK and a warning fails the build. Two rules are turned off in
-`.editorconfig`, each with `severity = none`.
+project builds with the recommended rule set of the SDK and a warning fails the build. It also sets
+`GenerateDocumentationFile`, so the build reads every doc comment, and it turns off `CS1591`, which would ask for a doc
+comment on every public member. Two rules are turned off in `.editorconfig`, each with `severity = none`.
 
 | Rule | Scope | Reason |
 |---|---|---|

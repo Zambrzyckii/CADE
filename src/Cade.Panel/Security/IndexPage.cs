@@ -9,8 +9,10 @@ internal sealed class IndexPage(RequestDelegate next, string clientRoot)
     private const string FileName = "index.html";
     private const string NoncePlaceholder = "CADE_NONCE";
 
-    // The file holds the placeholder of the nonce, so no other part may answer with it. The provider resolves the path,
-    // because a comparison of the path text would miss "//index.html".
+    /// <summary>
+    /// The file holds the placeholder of the nonce, so no other part may answer with it.
+    /// The provider resolves the path, because a comparison of the path text would miss one with a doubled slash.
+    /// </summary>
     public static bool IsIndexFile(IFileProvider files, PathString path) =>
         files.GetFileInfo(path.Value ?? "").Name == FileName;
 
@@ -41,7 +43,6 @@ internal sealed class IndexPage(RequestDelegate next, string clientRoot)
         await response.WriteAsync(page.Replace(NoncePlaceholder, nonce, StringComparison.Ordinal), context.RequestAborted);
     }
 
-    // Read for every request, so that a client built anew shows without a restart.
     private async Task<string?> ReadPageAsync(CancellationToken ct)
     {
         try

@@ -1,9 +1,11 @@
-using Cade.Application.Ports;
+using Cade.Application.Ports.Repositories;
+using Cade.Application.Ports.Runs;
 using Cade.Application.Runs;
+using Cade.Application.Runs.Kinds.Fix;
 using Cade.Application.Workspaces;
 using Cade.Domain.Errors;
 using Cade.Domain.Runs;
-using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 using Cade.Domain.Workspaces;
 using Microsoft.Extensions.Logging;
 

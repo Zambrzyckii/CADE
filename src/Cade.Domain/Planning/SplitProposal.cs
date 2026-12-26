@@ -15,8 +15,6 @@ public sealed record SplitProposal
 
     public IReadOnlyList<SplitChild> Children { get; }
 
-    // The children are written by the planner, so a broken rule is a problem line and not an exception. Each child must
-    // read as a task spec of its own, because it becomes an issue that the intake reads like any other.
     public static bool TryCreate(
         IReadOnlyList<SplitChild> children,
         [NotNullWhen(true)] out SplitProposal? proposal,
@@ -35,8 +33,6 @@ public sealed record SplitProposal
             found.AddRange(ChildProblems(children, position).Select(problem => prefix + problem));
         }
 
-        // A position outside the split or a child's own position would read as a cycle, so only a split without either is
-        // checked for one.
         if (HasOnlyOtherChildrenAsDependencies(children) && !TryOrder(children, out _))
         {
             found.Add("the dependencies form a cycle");
@@ -47,8 +43,7 @@ public sealed record SplitProposal
         return proposal is not null;
     }
 
-    // Positions in an order where every child comes after its dependencies, ties by position. The children become issues
-    // in this order.
+    /// <summary>The positions are 1-based.</summary>
     public IReadOnlyList<int> CreationOrder() =>
         TryOrder(Children, out var order)
             ? order
@@ -84,7 +79,6 @@ public sealed record SplitProposal
         return problems;
     }
 
-    // A repeated position would turn into a dependency listed twice on the issue, which TaskSpec refuses.
     private static string? DependencyProblem(
         IReadOnlyList<SplitChild> children, int position, int dependency, HashSet<int> seen) =>
         dependency == position ? "a child cannot depend on itself"
@@ -100,7 +94,6 @@ public sealed record SplitProposal
     private static bool IsPosition(IReadOnlyList<SplitChild> children, int position) =>
         position >= 1 && position <= children.Count;
 
-    // Kahn's order, which takes the lowest ready position first and fails when a cycle leaves children that never get ready.
     private static bool TryOrder(IReadOnlyList<SplitChild> children, out IReadOnlyList<int> order)
     {
         var placed = new List<int>();

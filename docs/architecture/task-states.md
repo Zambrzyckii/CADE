@@ -9,7 +9,7 @@ these transitions, see [Task queue](task-queue.md).
 
 ## How it works
 
-`TaskState` in `src/Cade.Domain/Tasks/TaskState.cs` is an enum, and `TaskTransitions` in the same folder is the only
+`TaskState` in `src/Cade.Domain/Tasks/Lifecycle/TaskState.cs` is an enum, and `TaskTransitions` in the same folder is the only
 place that decides which change is allowed. The name is `TaskState` and not `TaskStatus`, because
 `System.Threading.Tasks.TaskStatus` is in the implicit usings.
 
@@ -135,7 +135,7 @@ review round.
 | `delivered` to `queued` | yes, by the issue poller through `ApplyCommandAsync` with a fix, and by the merge observer through `RecordReviewRoundAsync` for an external review round. The next attempt continues the open pull request, see [Task pipeline](task-pipeline.md#continuing-a-pull-request) |
 | `awaiting_decision` to `closed` | yes, by the issue poller through `ApplyCommandAsync` with `/approve` on an epic, which also writes the `create_issue` actions of the split |
 | `awaiting_decision` to `queued` | yes, by the issue poller through `ApplyCommandAsync` with `/reject` on an epic |
-| `awaiting_decision` to `needs_human` | yes, by the outbox claim in `FailForGoodAsync` when the comment with the split proposal of an epic fails for good |
+| `awaiting_decision` to `needs_human` | yes, by the outbox claim through `OutboxFailureSql.FailForGoodAsync` when the comment with the split proposal of an epic fails for good |
 | `queued`, `awaiting_answer`, `awaiting_decision`, `delivered` or `needs_human` to `closed` | yes, by `CloseAsync`, called by the issue poller |
 
 ### Task kinds
@@ -191,8 +191,9 @@ and the part after it is a number of 1 to 9 digits without a leading zero.
 
 ### Names in the database
 
-`TaskStateNames` and `TaskKindNames` beside the enums in `src/Cade.Domain/Tasks/` turn the enums into the snake_case
-text of the `status` and `kind` columns and back, for example `AwaitingDecision` and `awaiting_decision`.
+`TaskStateNames` in `src/Cade.Domain/Tasks/Lifecycle/` and `TaskKindNames` in `src/Cade.Domain/Tasks/`, each beside its
+enum, turn the enums into the snake_case text of the `status` and `kind` columns and back, for example
+`AwaitingDecision` and `awaiting_decision`.
 `TaskStates.Name` returns the same text. `Parse` throws `ArgumentOutOfRangeException` for an unknown name and
 `TryParse` returns `false`. `PostgresTaskQueue`, `PostgresDeliveryLedger` and `PostgresIssueLedger` read the columns
 through `TryParse` and throw

@@ -8,7 +8,7 @@ import { RunPage } from './run/run-page';
 import { TaskPage } from './task/task-page';
 import { TasksPage } from './tasks/tasks-page';
 
-// Every page is in the one bundle, because a page that stays open over a new publish could not load a part of it later.
+/** Every page is in the one bundle. A page that stays open over a new publish could not load a part of it later. */
 export const routes: Routes = [
   { path: 'now', component: NowPage },
   { path: 'decisions', component: DecisionsPage },

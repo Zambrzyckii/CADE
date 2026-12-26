@@ -1,6 +1,6 @@
 using Cade.Application.Runs;
 using Cade.Domain.Runs;
-using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 
 namespace Cade.Application.Tasks.Stages;
 

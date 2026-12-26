@@ -19,7 +19,6 @@ import { workingAgents } from './shared/working-agents';
 
 const tabPages = ['now', 'decisions', 'agents', 'night', 'tasks'];
 
-// The line under the active tab is as wide as the words of the tab, without its padding.
 const tabPadding = 14;
 
 @Component({
@@ -80,7 +79,6 @@ export class App {
   }
 }
 
-// A task or a run keeps the tab it was opened from. An address that is opened directly has no such tab.
 function tabOf(address: string, previous: string | null): string {
   const [page, id] = address.split('/').filter(Boolean);
   if (!id) {

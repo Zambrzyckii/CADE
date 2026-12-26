@@ -1,7 +1,8 @@
 using System.Text.Json;
-using System.Text.RegularExpressions;
-using Cade.Application.Ports;
+using Cade.Application.Ports.Runs;
 using Cade.Application.Sandbox;
+using Cade.Application.Sandbox.Mounts;
+using Cade.Application.Sandbox.Session;
 using Cade.Domain.Agents;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
@@ -313,6 +314,4 @@ public sealed class CadeCheckTests : IAsyncLifetime
             TestContext.Current.CancellationToken);
         return new CheckRun(exit, stdOut, stdErr);
     }
-
-    private sealed record CheckRun(SandboxExit Exit, List<string> StdOut, List<string> StdErr);
 }

@@ -1,4 +1,5 @@
 using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 using Microsoft.Extensions.Logging;
 
 namespace Cade.Application.Queue;

@@ -1,6 +1,8 @@
 using System.Runtime.CompilerServices;
-using Cade.Application.Ports;
+using Cade.Application.Ports.Runs;
 using Cade.Application.Sandbox;
+using Cade.Application.Sandbox.Environments;
+using Cade.Application.Sandbox.Session;
 using Cade.Domain.Errors;
 using Docker.DotNet;
 using Docker.DotNet.Models;
@@ -42,8 +44,7 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
             use: () => StartContainerAsync(spec.Name, ct),
             cleanup: () => RemoveAsync(spec.Name, CancellationToken.None));
 
-    // RunEnvironment records a sidecar only after this method returns, so no caller removes a sidecar whose start threw,
-    // while SandboxSession removes a sandbox after StartAsync throws. So the sidecar's create is part of the use.
+    /// <summary>The caller learns of a sidecar only when this method returns, so the create is part of the guarded use.</summary>
     public async Task StartSidecarAsync(SidecarSpec spec, CancellationToken ct) =>
         await CleanUpOnFailureAsync(
             use: async () =>

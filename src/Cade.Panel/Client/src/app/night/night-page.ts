@@ -14,7 +14,6 @@ import { NightView, dayWord } from './night-view';
 export class NightPage {
   private readonly answer = polled<NightsResponse>('/api/nights').value;
 
-  // The job whose row is open. A job that left the answer has no row, so nothing shows as open.
   protected readonly opened = signal<number | null>(null);
 
   protected readonly page = computed(() => {

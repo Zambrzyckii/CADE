@@ -39,7 +39,8 @@ review round with the move of the task, see [Task queue](task-queue.md#review-ro
 
 ### Payloads
 
-Each type has a payload record in the same folder, and `open_pull_request` has two. A stage creates a `NewOutboxAction` with the type, the payload and an
+Each type has a payload record in the sub-folder of what it writes to, and `open_pull_request` has two. A stage creates a
+`NewOutboxAction` with the type, the payload and an
 optional `OutboxPurpose`. The payload is an `object` there, and the type says how to read it.
 
 | Record | Fields |
@@ -85,8 +86,8 @@ The push payload holds the workspace location and the two commits, not a path to
 when the action is written, so a repeated push sends the same commit, and nothing in the payload changes if the files
 on disk do.
 
-`OutboxPayloadCodec` in `src/Cade.Adapters.Postgres/Outbox/` turns a payload into the JSON of the `payload` column and back.
-It writes each payload through a private record of strings and numbers in camelCase, so the JSON holds the text of the
+`OutboxPayloadCodec` in `src/Cade.Adapters.Postgres/Outbox/Payloads/` turns a payload into the JSON of the `payload` column and
+back. It writes each payload through a record beside it of strings and numbers in camelCase, so the JSON holds the text of the
 value objects. Its options copy the shared `Json.Database`, see [Database](database.md#names-and-payloads), so a NUL
 character in a string, such as a comment body, is written as U+FFFD instead of the escape `\u0000` that `jsonb` refuses.
 It reads the JSON back through `Parse` of each value object, so a payload edited by hand in the database
@@ -97,13 +98,13 @@ names the type for any object that is not one of the eight payload records.
 
 ### Labels CADE writes
 
-`AgentLabels` in `src/Cade.Application/Intake/AgentLabels.cs` names six labels. `AgentLabels.Writable` lists five of
+`AgentLabels` in `src/Cade.Application/Intake/Labels/AgentLabels.cs` names six labels. `AgentLabels.Writable` lists five of
 them, `agent:needs-spec`, `agent:routine`, `agent:needs-decision`, `agent:awaiting-owner` and `agent:proposed`. The
 sixth, `agent`, is the label that starts work. CADE never adds it to an issue or removes it. The one place where CADE
 writes it is `CreateIssueHandler`, which opens an issue with it only from a `CreateIssuePayload` with `IssueLabelKind.Start`,
 and such a payload cannot exist without the id of the owner's approving comment, see [Payloads](#payloads).
 
-An `add_labels` or `remove_labels` payload holds `WritableLabel` values (`src/Cade.Application/Outbox/WritableLabel.cs`).
+An `add_labels` or `remove_labels` payload holds `WritableLabel` values (`src/Cade.Application/Outbox/Labels/WritableLabel.cs`).
 `WritableLabel.Parse` accepts exactly the labels of `Writable` and throws `InvalidInputException`
 `Label '<label>' is invalid, it is not one CADE writes.` for any other. The code that writes labels uses the five
 instances `NeedsSpec`, `Routine`, `NeedsDecision`, `AwaitingOwner` and `Proposed`, so no code builds a label payload with
@@ -201,9 +202,9 @@ the same reason.
 
 ### Dispatcher
 
-`OutboxDispatcher` in `src/Cade.Application/Outbox/OutboxDispatcher.cs` handles one action per call of
+`OutboxDispatcher` in `src/Cade.Application/Outbox/Dispatch/OutboxDispatcher.cs` handles one action per call of
 `DispatchOnceAsync(ct)` and returns `false` when no action is eligible. It reads the actions through the port
-`IOutboxStore` and `IOutboxClaim` in `src/Cade.Application/Ports/`, and `PostgresOutboxStore` and `PostgresOutboxClaim`
+`IOutboxStore` and `IOutboxClaim` in `src/Cade.Application/Ports/Tasks/`, and `PostgresOutboxStore` and `PostgresOutboxClaim`
 in `src/Cade.Adapters.Postgres/Outbox/` implement them.
 
 1. `IOutboxStore.ClaimNextAsync` begins a transaction and locks one action row with the statement below. When it returns
@@ -301,7 +302,7 @@ a crash at any point. `AddCadeApplication` registers one handler for each of the
 | `CreateIssueHandler` | reads the numbers of its dependencies, checks the text, then opens the issue with the marker of the idempotency key as its first line and the label of the payload, and returns the number in `OutboxResult.IssueCreated` | the marker is searched first, see below |
 | `CloseIssueHandler` | posts the comment of the payload with the hidden marker of the idempotency key, closes the issue and returns `OutboxResult.Done` | a closed issue is left alone and the marker is searched first, see below |
 
-`IssueTargetResolver` in `src/Cade.Application/Outbox/IssueTargetResolver.cs` turns the `IssueTarget` of a label or
+`IssueTargetResolver` in `src/Cade.Application/Outbox/Issues/IssueTargetResolver.cs` turns the `IssueTarget` of a label or
 comment payload into a number. An issue target is that number. A pull request target is the number of the open pull
 request that `IRepositoryHost.FindOpenPullRequestAsync` finds for the head branch with no base branch. When there is none,
 it throws
@@ -311,7 +312,7 @@ like the refusal of `PullRequestPublisher.UpdateAsync`.
 The label handlers check no label themselves. A payload holds only `WritableLabel` values, so a label outside
 `AgentLabels.Writable` never reaches them, whether the payload came through the codec or not.
 
-`PostCommentHandler` calls `CommentChecks.Check` (`src/Cade.Application/Outbox/CommentChecks.cs`) for the first three
+`PostCommentHandler` calls `CommentChecks.Check` (`src/Cade.Application/Outbox/Comments/CommentChecks.cs`) for the first three
 checks, in this order. When the secrets load, `RunningStage` and `GatedStage` prepare the comments they write with a
 transition through `CommentDraft.Prepare`, which redacts the comment and calls the same method, so the handler refuses
 such a comment only when the secrets changed in between, see [Task pipeline](task-pipeline.md#questions).
@@ -332,7 +333,7 @@ repeated action finds the marker and returns the same id. The author check matte
 keys are predictable. Without it a stranger could post a comment with a guessed marker, and the action would count
 that comment as its own post and never post.
 
-`CreateIssueHandler` (`src/Cade.Application/Outbox/CreateIssueHandler.cs`) does these steps.
+`CreateIssueHandler` (`src/Cade.Application/Outbox/Issues/CreateIssueHandler.cs`) does these steps.
 
 1. It reads the results of `DependsOnKeys` with `IOutboxStore.ResultsOfAsync`. A key without an `IssueCreated` result
    throws `InvalidOperationException` `Issue action <key> ran before <dependency key> finished.` The claim runs the
@@ -351,7 +352,7 @@ that comment as its own post and never post.
 A crash after GitHub created the issue and before the action was marked done therefore ends with one issue, and the
 search by the token's user keeps a stranger's issue with a guessed marker from counting, as for a comment.
 
-`CloseIssueHandler` (`src/Cade.Application/Outbox/CloseIssueHandler.cs`) does these steps.
+`CloseIssueHandler` (`src/Cade.Application/Outbox/Issues/CloseIssueHandler.cs`) does these steps.
 
 1. It reads the issue with `IRepositoryHost.FindIssueAsync`. A missing issue throws `StateChangedException`
    `Issue <owner>/<name>#<number> does not exist or is gone.`, so the action fails at once. A closed issue is done, and
@@ -364,16 +365,16 @@ search by the token's user keeps a stranger's issue with a guessed marker from c
 A crash between the comment and the close therefore ends with one comment. The repeated action finds the marker and only
 closes the issue.
 
-`CommentText` in `src/Cade.Application/Intake/CommentText.cs` prepares text that CADE did not write, such as the agent's
-question, check output or a patch. `Fenced(text, info)` puts the text in a fenced block whose fence is one backtick longer
-than the longest run of backticks in the text, and at least three, each fence on its own line. GitHub renders no
-mention, link, image or issue reference inside a code block, so such text cannot notify people or load an image, and
-text that holds backticks cannot close the block early. `InlineCode(text)` does the same for one word inside a sentence,
-with a code span whose backtick run is longer than any run in the text, and one space inside the span on both sides when
-the text starts or ends with a backtick. `Cut(text, maxBytes)` keeps whole lines while their UTF-8 size
-plus the final line `[cut at <maxBytes> bytes]` stay within the limit, so the result is never longer than `maxBytes`.
-A line is kept whole or dropped, so no UTF-8 sequence is split. Text that fits is returned unchanged, and when even the
-final line does not fit the result is empty.
+`CommentText` in `src/Cade.Application/Intake/PostedComments/CommentText.cs` prepares text that CADE did not write, such
+as the agent's question, check output or a patch. `Fenced(text, info)` puts the text in a fenced block whose fence is
+one backtick longer than the longest run of backticks in the text, and at least three, each fence on its own line.
+GitHub renders no mention, link, image or issue reference inside a code block, so such text cannot notify people or load
+an image, and text that holds backticks cannot close the block early. `InlineCode(text)` does the same for one word
+inside a sentence, with a code span whose backtick run is longer than any run in the text, and one space inside the span
+on both sides when the text starts or ends with a backtick. `Cut(text, maxBytes)` keeps whole lines while their UTF-8
+size plus the final line `[cut at <maxBytes> bytes]` stay within the limit, so the result is never longer than
+`maxBytes`. A line is kept whole or dropped, so no UTF-8 sequence is split. Text that fits is returned unchanged, and
+when even the final line does not fit the result is empty.
 
 `CommentText.Inert(text)` is for Markdown of an agent that stays Markdown, such as the fields of a triage. It writes
 `<!--` as `&lt;!--` everywhere, also in code, so the text holds no HTML comment and no CADE marker. One regular expression
@@ -395,7 +396,8 @@ This second part is best effort. An agent can still read the following text that
 | Table cells past the last column of the header | a third cell in a table with two columns |
 | A text crafted so that GitHub sees code elsewhere than the expression, which can also get a mention or an image through | a fence indented by four spaces, or a backslash before the first backtick of a code span |
 
-`PullRequestPublisher` in `src/Cade.Application/Delivery/PullRequestPublisher.cs` is the one policy for a pull request.
+`PullRequestPublisher` in `src/Cade.Application/Delivery/PullRequests/PullRequestPublisher.cs` is the one policy for a pull
+request.
 
 1. It asks `IRepositoryHost.FindOpenPullRequestAsync` for an open pull request with the head and the base of the draft.
 2. When there is none, `OpenAsync` creates one with `CreatePullRequestAsync` and returns its `PullRequestRef`, the number and the URL.

@@ -9,8 +9,8 @@ prompt. The run itself is split into three parts in `src/Cade.Application/`. `Sa
 `AgentRunner` composes them with the agent CLI and the run output.
 
 The command line and the parser belong to one agent CLI, so they sit behind the port `IAgentCli`
-(`src/Cade.Application/Ports/IAgentCli.cs`). The Claude Code adapter in `src/Cade.Adapters.ClaudeCode/` implements
-it with `ClaudeCodeCli`, and `StreamJsonParser` in the same project gives each line a meaning. The events are
+(`src/Cade.Application/Ports/Runs/IAgentCli.cs`). The Claude Code adapter in `src/Cade.Adapters.ClaudeCode/` implements
+it with `ClaudeCodeCli`, and `StreamJsonParser` in its folder `StreamJson/` gives each line a meaning. The events are
 records in `src/Cade.Domain/Agents/`.
 
 ## How it works
@@ -99,8 +99,9 @@ into `AgentProfile.Answer`, `AgentProfile.ToInvocation` copies it into `AgentInv
 with every stdout line. Every answer implements the marker interface `IStructuredAnswer` in
 `src/Cade.Domain/Agents/IStructuredAnswer.cs`, which `ReviewVerdict`, `SplitAnswer` and `UncheckedTriage` do.
 
-`StructuredAnswers` in `src/Cade.Adapters.ClaudeCode/` is the one place that maps an `AnswerKind` to its schema and to
-its reader, with one switch for each direction. `ClaudeCodeCli.BuildCommand` adds `--json-schema` and
+`StructuredAnswers` in `src/Cade.Adapters.ClaudeCode/Answers/` is the one place that maps an `AnswerKind` to its schema
+and to its reader, with one switch for each direction. The schema, the reader and the DTOs of a kind sit in a
+sub-folder of their own, which is `Verdict/`, `Split/` or `Triage/`. `ClaudeCodeCli.BuildCommand` adds `--json-schema` and
 `StructuredAnswers.SchemaFor(answer)` right after `--max-budget-usd` when `AgentInvocation.Answer` is set. Without an
 answer the command line is the one in [Runner](#runner). `StreamJsonParser.ParseResult` returns `AnswerReturned` after
 `SessionFinished` when the run asked for an answer, the result line has `structured_output` and
@@ -481,7 +482,9 @@ properties and a `null` anywhere.
 
 `SplitReader.Read` returns `null` for output that breaks the schema, and the parser then returns only `SessionFinished`.
 That happens for output that is no object, a property that is missing, extra or given twice, a value of the wrong JSON
-type, `null` included, a `null` child and a kind that `TaskKindNames` does not know. Every other output is an answer. A
+type, `null` included, a `null` child, a kind that `TaskKindNames` does not know and a string that holds an escaped lone
+surrogate. For that string `GetString` throws `InvalidOperationException`, which the serializer rethrows as the
+`JsonException` that the reader catches. Every other output is an answer. A
 title that `TaskTitle` refuses gives `Refused` with one line `child <i>: <rule>` for each such title, and no other rule
 is checked, because no child can be built without its title. Otherwise the children go to `SplitProposal.TryCreate`,
 which gives `Accepted` or `Refused` with every problem it finds.
@@ -511,7 +514,7 @@ lower position first among the children that are ready.
 
 A sweep run is a Claude Code session that reads a checkout of the base branch and writes down what is wrong in it.
 `SweepKind` in `src/Cade.Application/Runs/Kinds/Sweep/` serves a `SweepRequest`, which holds the `JobKey` of the job that
-owns the run and the `Night` as a `DateOnly`. `SweepRuns` in `src/Cade.Application/Night/SweepRuns.cs` starts it for the
+owns the run and the `Night` as a `DateOnly`. `SweepRuns` in `src/Cade.Application/Night/Sweep/SweepRuns.cs` starts it for the
 night loop, see [Worker](worker.md#night-loop).
 
 | Step | What it does for a sweep run |
@@ -530,7 +533,7 @@ throws `InvalidInputException` for a missing file, so `NightLoop` asks `IHarness
 The agent gives no structured answer. It writes one finding per line to `/handoff/findings.jsonl` as soon as it has one, so
 a run that its budget or its timeout cuts can still leave findings. `SweepRuns` reads them with
 `IHandoffStore.ReadFindings` after the run, whatever its outcome, see [Harness](harness.md#the-findings-file). The sandbox holds the Claude token and the agent wrote
-the lines, so `SweepFindings.For(lines, run, job, repository, redact)` in `src/Cade.Application/Night/SweepFindings.cs`
+the lines, so `SweepFindings.For(lines, run, job, repository, redact)` in `src/Cade.Application/Night/Sweep/SweepFindings.cs`
 passes the text, the path and the evidence of each line through `redact` when it turns the lines into
 `NewFinding.FromSweep` values. `IFindingStore.RecordAsync` stores those, see [Database](database.md#findings).
 
@@ -539,7 +542,7 @@ passes the text, the path and the evidence of each line through `redact` when it
 A triage run is a Claude Code session that judges stored findings of one repository. It returns one verdict for each
 finding, which is to file it as an issue, to reject it or to call it a duplicate. `TriageKind` in
 `src/Cade.Application/Runs/Kinds/Triage/` serves a `TriageRequest`, which holds the `JobKey`, the `Night` and a
-`TriageInput`. `TriageRuns` in `src/Cade.Application/Night/TriageRuns.cs` starts it for the night loop when the repository
+`TriageInput`. `TriageRuns` in `src/Cade.Application/Night/Triage/TriageRuns.cs` starts it for the night loop when the repository
 has an untriaged finding, see [Worker](worker.md#night-loop).
 
 | Step | What it does for a triage run |
@@ -554,7 +557,7 @@ leaves the sandbox.
 
 #### What a triage reads
 
-`TriageInput.For` in `src/Cade.Application/Night/TriageInput.cs` builds the input from four things, the untriaged
+`TriageInput.For` in `src/Cade.Application/Night/Triage/TriageInput.cs` builds the input from four things, the untriaged
 findings, the count of all untriaged findings of the repository, the findings that were judged lately and the open issues.
 It is the only way to build one, so every part is within its limits.
 
@@ -595,13 +598,16 @@ entry of its own.
 | `duplicate_of_finding_id` | an integer, optional |
 | `duplicate_of_issue` | an integer, optional |
 
-`TriageReader.Read` returns `null` for output that breaks the schema, and the parser then returns only `SessionFinished`.
-It takes a `null` for one of the last three fields as a missing one, and refuses every other `null`. Otherwise it returns
-an `UncheckedTriage`. The adapter does not know which findings the run was given, so it checks no rule beyond the shape.
+`TriageReader.Read` returns `null` for output that breaks the schema, and the parser then returns only
+`SessionFinished`. It takes a `null` for one of the last three fields as a missing one, and refuses every other `null`.
+`Read` also returns `null` for a string that holds an escaped lone surrogate, as in the reader of a split. Otherwise it
+returns an `UncheckedTriage`. The adapter does not know which findings the run was given, so it checks no rule beyond
+the shape. The word `epic` is outside the enum of the schema, but the reader reads it, so the rule of
+`TriageAnswer.Create` that refuses an epic names the finding.
 
-`TriageAnswers.For(returned, input, redact)` in `src/Cade.Application/Night/TriageAnswers.cs` checks the answer. It passes
+`TriageAnswers.For(returned, input, redact)` in `src/Cade.Application/Night/Triage/TriageAnswers.cs` checks the answer. It passes
 every text of the answer through `redact` first and then calls `TriageAnswer.Create` in
-`src/Cade.Domain/Findings/TriageAnswer.cs` with the ids of `ToJudge` and `Context`. The result is
+`src/Cade.Domain/Findings/Triage/TriageAnswer.cs` with the ids of `ToJudge` and `Context`. The result is
 `TriageAnswer.Accepted` with one `FindingVerdictItem` for each finding, or `TriageAnswer.Refused` with every problem as a
 line `finding <id>: <rule>`. One problem refuses the whole answer. Only `Create` can build an `Accepted`, and an
 `UncheckedTriage` is another type, so code that takes an `Accepted` never gets an answer that nothing checked.
@@ -659,7 +665,7 @@ The kind decides the owner. A sweep or a triage needs a job and every other kind
 breaks the rule. `RunService` calls it before the first step, so such a run starts no agent and leaves no record.
 
 The run pipeline names a run, its agent branch and its log scope after a `TaskSpec`, and a job has no task. CADE therefore
-writes the spec itself. `JobSpecs.For(project, kind, night)` in `src/Cade.Application/Night/JobSpecs.cs` builds it for
+writes the spec itself. `JobSpecs.For(project, kind, night)` in `src/Cade.Application/Night/JobRuns/JobSpecs.cs` builds it for
 the kinds that a job owns, and any other kind throws `ArgumentOutOfRangeException`. The text goes through
 `TaskSpec.Parse`, so it obeys the rules of every other spec.
 
@@ -719,9 +725,9 @@ a clean session without an answer, as `ReviewKind` does with `Reviewed` and `Rev
 without an answer runs `RunAgentStep`, which lets a clean session continue, and needs a last step that finishes the run, as `FinishCommittedStep` does with `Committed` and
 `FinishSweptStep` with `Swept`.
 
-A new kind touches the places in this checklist. `ImplementKind`, `FixKind` and `ReviewKind` keep their definitions in
-`src/Cade.Application/Runs/Kinds/` and their requests and inputs in `src/Cade.Application/Runs/`. A new kind gets a
-folder of its own, as `PlanKind` has `src/Cade.Application/Runs/Kinds/Plan/` with `PlanRequest`, `PlanInput` and
+A new kind touches the places in this checklist. A new kind gets a folder of its own. `ImplementKind`, `FixKind`
+and `ReviewKind` keep their definitions, requests and inputs in `Implement/`, `Fix/` and `Review/` under
+`src/Cade.Application/Runs/Kinds/`, `PlanKind` has `src/Cade.Application/Runs/Kinds/Plan/` with `PlanRequest`, `PlanInput` and
 `PlanPrompt`, `SweepKind` has `src/Cade.Application/Runs/Kinds/Sweep/` with `SweepRequest` and `SweepPrompt`, and `TriageKind`
 has `src/Cade.Application/Runs/Kinds/Triage/` with `TriageRequest` and `TriagePrompt`.
 
@@ -733,10 +739,10 @@ has `src/Cade.Application/Runs/Kinds/Triage/` with `TriageRequest` and `TriagePr
 | `AgentProfileOptions.<Kind>SectionName` and the entry in `SectionNames`, the section in `appsettings.json`, the row in `docs/operations/configuration.md` | `src/Cade.Application/Agents/AgentProfileOptions.cs`, `src/Cade.Worker/appsettings.json`, `docs/operations/configuration.md` |
 | `PromptKind` value and its line in `HarnessLayout.PromptTemplateFile`, the template `harness/prompts/<kind>.md`, a case in `HarnessTemplatesTests` | `src/Cade.Application/Prompts/PromptKind.cs`, `src/Cade.Adapters.Local/Harness/HarnessLayout.cs`, `harness/prompts/`, `tests/Cade.Tests/Shared/HarnessTemplatesTests.cs` |
 | `harness/projects/<project>/<kind>-skill.md` for every project when the shape says `Required`, and for each project that wants the kind when it says `Optional` | `harness/projects/`. `HarnessPreflight` reads it before each intake pass, before the night of each repository and in `cade enqueue` |
-| `AnswerKind` value and its lines in `StructuredAnswers`, the schema and the reader, and a Domain type of the answer that implements `IStructuredAnswer` as `ReviewVerdict` does, when the kind answers | `src/Cade.Application/Agents/AnswerKind.cs`, `src/Cade.Adapters.ClaudeCode/`, `IStructuredAnswer` in `src/Cade.Domain/Agents/` |
-| The stage or loop that starts the kind, and the transitions it needs | `src/Cade.Application/Tasks/Stages/`, `TaskTransitions` in `src/Cade.Domain/Tasks/` |
-| Decision action, `DecisionNames`, the `decisions` checks and the reader of the owner's verdict, when the kind proposes | `AutonomyAction` in `src/Cade.Application/Policy/`, `DecisionNames` and `PostgresDeliveryLedger` in `src/Cade.Adapters.Postgres/Delivery/`, `MergeObserver` in `src/Cade.Application/Delivery/` or `FindingVerdicts` in `src/Cade.Application/Intake/`, a migration |
-| Outbox action types and handlers the kind needs | `OutboxActionType`, `OutboxActionTypeNames` and an `IOutboxHandler` in `src/Cade.Application/Outbox/`, `OutboxPayloadCodec` in `src/Cade.Adapters.Postgres/Outbox/` |
+| `AnswerKind` value and its lines in `StructuredAnswers`, the schema and the reader, and a Domain type of the answer that implements `IStructuredAnswer` as `ReviewVerdict` does, when the kind answers | `src/Cade.Application/Agents/AnswerKind.cs`, `src/Cade.Adapters.ClaudeCode/Answers/`, `IStructuredAnswer` in `src/Cade.Domain/Agents/` |
+| The stage or loop that starts the kind, and the transitions it needs | `src/Cade.Application/Tasks/Stages/`, `TaskTransitions` in `src/Cade.Domain/Tasks/Lifecycle/` |
+| Decision action, `DecisionNames`, the `decisions` checks and the reader of the owner's verdict, when the kind proposes | `AutonomyAction` in `src/Cade.Application/Policy/`, `DecisionNames` and `PostgresDeliveryLedger` in `src/Cade.Adapters.Postgres/Delivery/`, `MergeObserver` in `src/Cade.Application/Delivery/` or `FindingVerdicts` in `src/Cade.Application/Intake/FiledIssues/`, a migration |
+| Outbox action types and handlers the kind needs | `OutboxActionType` and `OutboxActionTypeNames` in `src/Cade.Application/Outbox/`, an `IOutboxHandler` in one of its sub-folders, `OutboxPayloadCodec` in `src/Cade.Adapters.Postgres/Outbox/Payloads/` |
 | A case in `fake-claude.sh` that `CADE_RUN_KIND` picks, with an answer file that the `Dockerfile` copies when the answer is fixed | `tests/Cade.Tests/FakeClaude/` |
 | A section in `docs/architecture/agent-run.md`, the glossary rows | `docs/architecture/agent-run.md`, `docs/glossary.md` |
 
@@ -900,7 +906,7 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Parses_result_with_unknown_fields_and_optional_fields_of_another_kind` | a result with a field the parser does not map, a string as `total_cost_usd`, a `duration_ms` beyond `long` and a number as `stop_reason` gives a `SessionFinished` with `null` for those three |
 | `Parser_returns_text_tool_details_and_tool_ends` | the lines of `FakeClaude/slow.jsonl` give the texts, the tool calls with their ids and details and the tool ends in order, a `thinking` item gives nothing, and a `tool_use` without a detail member, or with a number as `id` and a string as `input`, gives a `ToolCalled` with `null` for them |
 
-`tests/Cade.Tests/Adapters/ClaudeCode/RecordedRunTests.cs` parses two recordings of real runs,
+`tests/Cade.Tests/Adapters/ClaudeCode/StreamJson/RecordedRunTests.cs` parses two recordings of real runs,
 `tests/Cade.Tests/Adapters/ClaudeCode/Recordings/first-real-run.jsonl` and `review-verdict.jsonl` in the same folder.
 
 | Test | What it proves |
@@ -908,7 +914,7 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Real_transcript_yields_one_session_and_one_success` | the recording gives one `SessionStarted` for a `claude-sonnet-5-5` model, one `SessionFinished` with subtype `success` and at least one `ToolCalled` |
 | `Recorded_review_run_returns_its_verdict` | `Recordings/review-verdict.jsonl`, parsed with `AnswerKind.Verdict` and folded by an `AgentEventAccumulator`, finishes cleanly and carries the verdict `approve`, the reason `fixture`, `merge_as_is` and no findings |
 
-`tests/Cade.Tests/Application/PromptTemplateTests.cs` needs no Docker either. Each test renders a template through a
+`tests/Cade.Tests/Application/Prompts/PromptTemplateTests.cs` needs no Docker either. Each test renders a template through a
 `TaskPrompt`, a `FixPrompt` or a `ReviewPrompt`.
 
 | Test | What it proves |
@@ -922,14 +928,14 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Review_prompt_fills_its_five_values` | `{{review_skill}}`, `{{size_limit}}`, `{{task}}`, `{{handoff}}` and `{{diff}}` are replaced |
 | `Review_prompt_without_a_handoff_says_so` | the handoff value is `EarlierHandoff.None` |
 
-`tests/Cade.Tests/Domain/AgentTelemetryTests.cs` needs no Docker.
+`tests/Cade.Tests/Domain/Agents/AgentTelemetryTests.cs` needs no Docker.
 
 | Test | What it proves |
 |---|---|
 | `Finished_cleanly_needs_exit_0_and_a_result_without_error` | `FinishedCleanly` is `true` only for `Exited`, exit code 0 and a result that is not an error. Exit code 1, an error result and a timeout give `false` |
 | `Missing_result_is_not_clean` | an exit with code 0 and no result gives `false` |
 
-`tests/Cade.Tests/Application/AgentEventAccumulatorTests.cs` needs no Docker.
+`tests/Cade.Tests/Application/Agents/AgentEventAccumulatorTests.cs` needs no Docker.
 
 | Test | What it proves |
 |---|---|
@@ -937,7 +943,8 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Verdict_reaches_the_telemetry` | an `AnswerReturned` with a verdict gives `AgentTelemetry.Verdict`, and a run without one gives `null` |
 | `Later_verdict_replaces_an_earlier_one` | across two calls of `AddRange` the last verdict is kept |
 
-`tests/Cade.Tests/Domain/RunIdTests.cs` and `tests/Cade.Tests/Application/FollowUpTransitionsTests.cs` need no Docker.
+`tests/Cade.Tests/Domain/Runs/RunIdTests.cs` and
+`tests/Cade.Tests/Application/Tasks/Stages/FollowUpTransitionsTests.cs` need no Docker.
 
 | Test | What it proves |
 |---|---|
@@ -950,7 +957,7 @@ the "everything else" category of [Testing](testing.md). Each parser case calls 
 | `Failed_run_without_an_error_or_a_result_names_its_exit_code` | without an error and a result line the reason ends in `exit 137` |
 | `Saved_record_continues` | a committed run whose record was saved gives no failure, although the record holds an error |
 
-`tests/Cade.Tests/Application/RunScenarioTests.cs` runs the whole run service in process, over `ScriptedSandboxRuntime`.
+`tests/Cade.Tests/Application/Runs/RunScenarioTests.cs` runs the whole run service in process, over `ScriptedSandboxRuntime`.
 The runtime takes its scenarios in order, the last one repeating, and answers a command that holds `--json-schema` with
 `review-approve.jsonl` unless a `review-` scenario is queued.
 
@@ -964,11 +971,12 @@ The runtime takes its scenarios in order, the last one repeating, and answers a 
 | `A_review_run_without_a_verdict_is_an_agent_failure` | a session without a verdict ends with `AgentFailed` and the error `the reviewer returned no verdict` |
 | `A_review_run_that_asks_for_changes_returns_that_verdict` | the verdict `request_changes` reaches the telemetry |
 
-`tests/Cade.Tests/Application/RunScenarioDockerTests.cs` carries `[Trait("Category", "Docker")]`. `A_review_run_in_docker_returns_the_verdict`
-runs a review run in the fake Claude image, which prints `review-approve.jsonl` and exits before it touches `/workspace`
-when `--json-schema` is among its arguments. The test proves the outcome `Reviewed`, the verdict `approve`, and that neither the container nor the run network is left.
+`tests/Cade.Tests/Application/Runs/RunScenarioDockerTests.cs` carries `[Trait("Category", "Docker")]`.
+`A_review_run_in_docker_returns_the_verdict` runs a review run in the fake Claude image, which prints
+`review-approve.jsonl` and exits before it touches `/workspace` when `--json-schema` is among its arguments. The test
+proves the outcome `Reviewed`, the verdict `approve`, and that neither the container nor the run network is left.
 
-`tests/Cade.Tests/Application/SandboxSessionTests.cs` needs no Docker. The first three cases use a runtime whose
+`tests/Cade.Tests/Application/Sandbox/Session/SandboxSessionTests.cs` needs no Docker. The first three cases use a runtime whose
 `StartAsync` throws `OperationCanceledException`. The fourth and fifth use a runtime that returns scripted lines. The
 sixth uses a runtime whose output stream and removal both throw.
 
@@ -981,14 +989,14 @@ sixth uses a runtime whose output stream and removal both throw.
 | `Lines_reach_the_callback_in_order` | the callback gets every line in order, stdout and stderr, and the exit code of the runtime is returned with `Exited` |
 | `Swallowed_removal_failure_is_logged` | when reading fails and the removal fails too, the read error reaches the caller and exactly one warning names the sandbox and shows the removal message with the secret replaced by `***` |
 
-`tests/Cade.Tests/Adapters/Local/FileRunOutputStoreTests.cs` needs no Docker. It writes below a temporary directory.
+`tests/Cade.Tests/Adapters/Local/Runs/FileRunOutputStoreTests.cs` needs no Docker. It writes below a temporary directory.
 
 | Test | What it proves |
 |---|---|
 | `Stdout_goes_to_the_transcript_and_stderr_to_the_log` | stdout lines are in `transcript.jsonl` and stderr lines in `stderr.log`, below the run directory |
 | `Each_line_is_on_disk_before_dispose` | a second reader sees each line while the output is still open |
 
-`tests/Cade.Tests/Application/AgentRunnerTests.cs` carries `[Trait("Category", "Docker")]` and runs the image
+`tests/Cade.Tests/Application/Agents/AgentRunnerTests.cs` carries `[Trait("Category", "Docker")]` and runs the image
 `cade/fake-claude:test` ([Fake Claude](testing.md#fake-claude)), so no real token is used. It builds the runner from
 `ClaudeCodeCli`, `FileRunOutputStore` and a `SandboxSession` over `DockerSandboxRuntime`.
 

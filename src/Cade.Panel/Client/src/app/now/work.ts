@@ -2,7 +2,6 @@ import type { ActiveTask, LiveRun, NightLine, Role } from '../api/answers';
 import { roleAtWork, rolesOfKinds } from '../shared/roles';
 import { roleWord, stateWord, whereWords } from '../shared/words';
 
-// What one card of the page Now shows, for a task or for a run of a night.
 export interface Work {
   id: string;
   role: Role | 'cade';
@@ -10,7 +9,8 @@ export interface Work {
   where: string;
   since: string;
   words: string;
-  task: { key: number; step: number } | null; // null for a run of a night
+  /** Null for a run of a night. */
+  task: { key: number; step: number } | null;
   run: string | null;
   checking: boolean;
   interrupted: boolean;

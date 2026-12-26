@@ -1,11 +1,12 @@
 using Cade.Domain.Repositories;
+using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 
 namespace Cade.Application.Panel;
 
-// Runs counts the rows of the task in runs, and CostUsd adds up the costs that are known.
 public sealed record TaskRow(
     TaskKey Key, TaskId Id, RepositoryId Repository, string Title, IssueNumber? Issue, TaskKind Kind, TaskState State,
     string? StateReason, PullRequestState? MergeState, int Attempt, PullRequestNumber? PullRequest, int Runs, decimal CostUsd,

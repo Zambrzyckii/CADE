@@ -2,23 +2,23 @@
 
 ## Purpose
 
-Intake turns the owner's GitHub issues into tasks. The owner writes an issue from the form in `harness/templates/` and adds
-the label `agent`. `IssuePoller` in `src/Cade.Application/Intake/` reads those issues and the tasks of their repository,
-and six jobs in the same folder do the rest of the pass. `IssueIngest` checks that each issue is a ready task and queues
-it, so the second way in needs no task file. An issue that is not ready gets one comment that lists what is missing, and
-the label `agent:needs-spec`. `IssueClosures` closes a task whose issue was closed. `FindingVerdicts`
-records what the owner decided on a [filed issue](#filed-issues-and-the-owners-verdict). `FailureReports` gives a task that
-stopped in `needs_human` one failure report on its issue, and `LabelRepairs` sets the labels `agent:awaiting-owner`,
-`agent:needs-spec` and `agent:proposed` right again when they drifted from the state of the task. `OwnerCommands` reads
-the owner's comments on waiting issues and on open pull requests of CADE and applies each as a command, an answer,
-`/retry`, `/fix`, `/approve` or `/reject`, see [Owner commands](#owner-commands). An approved split of an epic becomes
-issues that CADE opens with the label `agent`, see [Issues CADE creates](#issues-cade-creates). A change that stays too
-large becomes a [proposed epic](#the-proposed-epic), which the pipeline writes, and a finding that the triage wants filed
-becomes a [filed issue](#the-filed-finding). `IssuePollerService` in
-`src/Cade.Worker/Hosting/` calls the poller once a minute. The service exists only when a repository is configured, so a
-worker without intake sends GitHub no intake request. Every write to GitHub is an outbox action, see [Outbox](outbox.md).
-The calls the poller makes to the task queue and the issue ledger are in [Task queue](task-queue.md), and the task rules are in
-[Task states](task-states.md#task-file-sections).
+Intake turns the owner's GitHub issues into tasks. The owner writes an issue from the form in `harness/templates/` and
+adds the label `agent`. `IssuePoller` in `src/Cade.Application/Intake/` reads those issues and the tasks of their
+repository, and six jobs in that folder and its sub-folders do the rest of the pass. `IssueIngest` checks that each
+issue is a ready task and queues it, so the second way in needs no task file. An issue that is not ready gets one
+comment that lists what is missing, and the label `agent:needs-spec`. `IssueClosures` closes a task whose issue was
+closed. `FindingVerdicts` records what the owner decided on a [filed issue](#filed-issues-and-the-owners-verdict).
+`FailureReports` gives a task that stopped in `needs_human` one failure report on its issue, and `LabelRepairs` sets the
+labels `agent:awaiting-owner`, `agent:needs-spec` and `agent:proposed` right again when they drifted from the state of
+the task. `OwnerCommands` reads the owner's comments on waiting issues and on open pull requests of CADE and applies
+each as a command, an answer, `/retry`, `/fix`, `/approve` or `/reject`, see [Owner commands](#owner-commands). An
+approved split of an epic becomes issues that CADE opens with the label `agent`, see [Issues CADE creates](#issues-cade-creates).
+A change that stays too large becomes a [proposed epic](#the-proposed-epic), which the
+pipeline writes, and a finding that the triage wants filed becomes a [filed issue](#the-filed-finding).
+`IssuePollerService` in `src/Cade.Worker/Hosting/Loops/` calls the poller once a minute. The service exists only when a
+repository is configured, so a worker without intake sends GitHub no intake request. Every write to GitHub is an outbox
+action, see [Outbox](outbox.md). The calls the poller makes to the task queue and the issue ledger are in
+[Task queue](task-queue.md), and the task rules are in [Task states](task-states.md#task-file-sections).
 
 ## How it works
 
@@ -251,7 +251,7 @@ only when the call returns `Applied`.
 ### Filed issues and the owner's verdict
 
 The owner judges a [filed finding](#the-filed-finding) on its issue, and `FindingVerdicts` in
-`src/Cade.Application/Intake/FindingVerdicts.cs` records his answer on the `file_finding` decision of the finding.
+`src/Cade.Application/Intake/FiledIssues/FindingVerdicts.cs` records his answer on the `file_finding` decision of the finding.
 `IIssueLedger.FiledIssuesAsync` gives the issues of the repository that CADE filed for a finding whose decision is open. A
 finding whose `create_issue` action has not finished or has failed has no issue, so it is not among them.
 
@@ -551,7 +551,7 @@ has to write it again. So the server runs with NTP time.
 
 ### Issues CADE creates
 
-An approved split becomes one issue per child. `SplitIssues.ActionsFor` in `src/Cade.Application/Intake/SplitIssues.cs`
+An approved split becomes one issue per child. `SplitIssues.ActionsFor` in `src/Cade.Application/Intake/Commands/SplitIssues.cs`
 builds one `create_issue` action per child of the open split, in the order of `SplitProposal.CreationOrder`, so every
 child comes after the children it depends on. Its payload is a `CreateIssuePayload` with the fields of the child, the
 issue of the epic as the parent, the label kind `Start`, the id of the approving comment and the idempotency keys of the
@@ -584,7 +584,7 @@ creator `cade` and the approving comment in either order of the enqueue and the 
 
 An issue task whose change is still over the size limit after its size round stops in `needs_human`, see
 [Task pipeline](task-pipeline.md#fix-policy). The same transition writes one `create_issue` action with the purpose
-`proposal`, which `ProposedEpic.ActionFor` in `src/Cade.Application/Intake/ProposedEpic.cs` builds.
+`proposal`, which `ProposedEpic.ActionFor` in `src/Cade.Application/Intake/Failures/ProposedEpic.cs` builds.
 
 | Field | Value |
 |---|---|
@@ -609,8 +609,8 @@ a second proposed epic, and `ProposedSplit` names the newest one.
 #### The filed finding
 
 A finding with the verdict `file` of a triage becomes an issue for the owner to judge. `FindingFiling.FileAsync` in
-`src/Cade.Application/Night/FindingFiling.cs` takes the accepted answer of the triage, see
-[Agent run](agent-run.md#the-answer-of-a-triage). `FindingIssues` in `src/Cade.Application/Night/FindingIssues.cs` builds
+`src/Cade.Application/Night/Triage/FindingFiling.cs` takes the accepted answer of the triage, see
+[Agent run](agent-run.md#the-answer-of-a-triage). `FindingIssues` in `src/Cade.Application/Night/Triage/FindingIssues.cs` builds
 the body and the `create_issue` action, and `IFindingStore.ApplyTriageAsync` writes the verdicts, the decisions and the
 actions in one transaction, see [Database](database.md#findings). `TriageRuns` calls `FindingFiling` in the night, after it
 saved the answer, see [Worker](worker.md#night-loop).
@@ -705,14 +705,15 @@ file has no issue. It goes to `needs_human` with the first line of the question 
 
 ### Comment budget
 
-`PostCommentHandler` refuses a body over `CommentText.MaxBytes`, which is 60 000 bytes, see [Outbox](outbox.md#handlers).
-A comment that carries one part of untrusted text therefore cuts that part through `CommentBudget.Fit` in
-`src/Cade.Application/Intake/CommentBudget.cs`. The composer gives it a function that builds the comment with the part cut
-to a given room by `CommentText.Cut`, which keeps whole lines and ends a cut part with the line `[cut at <room> bytes]`.
-A room of 0 leaves the part empty, so the first room is the limit less the size of the comment with an empty part. The
-fence around the part is longer than any run of backticks in it, and at least three, so a part that fits its room can
-still make the comment too long. Then the room is halved and the comment is built again, as long as the room is at least
-64 bytes. When no such room fits, the part is left empty. The opening and the closing line are never cut.
+`PostCommentHandler` refuses a body over `CommentText.MaxBytes`, which is 60 000 bytes, see
+[Outbox](outbox.md#handlers). A comment that carries one part of untrusted text therefore cuts that part through
+`CommentBudget.Fit` in `src/Cade.Application/Intake/PostedComments/CommentBudget.cs`. The composer gives it a function
+that builds the comment with the part cut to a given room by `CommentText.Cut`, which keeps whole lines and ends a cut
+part with the line `[cut at <room> bytes]`. A room of 0 leaves the part empty, so the first room is the limit less the
+size of the comment with an empty part. The fence around the part is longer than any run of backticks in it, and at
+least three, so a part that fits its room can still make the comment too long. Then the room is halved and the comment
+is built again, as long as the room is at least 64 bytes. When no such room fits, the part is left empty. The opening
+and the closing line are never cut.
 
 | Composer | Part that is cut |
 |---|---|

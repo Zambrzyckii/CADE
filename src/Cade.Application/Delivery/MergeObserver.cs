@@ -1,10 +1,16 @@
-using Cade.Application.Intake;
+using Cade.Application.Delivery.Epics;
+using Cade.Application.Delivery.ExternalReview;
+using Cade.Application.Intake.Labels;
 using Cade.Application.Outbox;
+using Cade.Application.Outbox.Issues;
+using Cade.Application.Outbox.Labels;
 using Cade.Application.Ports;
+using Cade.Application.Ports.Repositories;
+using Cade.Application.Ports.Tasks;
 using Cade.Application.Tasks;
 using Cade.Domain.Errors;
-using Cade.Domain.Repositories;
-using Cade.Domain.Tasks;
+using Cade.Domain.Repositories.PullRequests;
+using Cade.Domain.Tasks.Lifecycle;
 using Microsoft.Extensions.Logging;
 
 namespace Cade.Application.Delivery;
@@ -86,9 +92,6 @@ public sealed class MergeObserver(
             delivery.Repository, IssueTarget.Issue(delivery.PullRequestNumber.Value), [WritableLabel.AwaitingOwner]),
         FinishedPurpose);
 
-    // The labels come from the read above and the state from the delivery list, so the outbox call checks the state again
-    // under the row lock and writes nothing for a task that has moved on. The purpose holds the state_since of the state
-    // that was read, so a repair runs at most once per waiting period.
     private async Task RepairAwaitingLabelAsync(OpenDelivery delivery, PullRequestSnapshot state, CancellationToken ct)
     {
         if (!LabelRepair.Applies(delivery.State))

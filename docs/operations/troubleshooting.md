@@ -185,7 +185,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 - Symptom: a local push fails with `local push doesn't (yet) support pushing to non-bare repos`.
 - Fix: a push target on the local disk must be bare. `RunScenario` creates the remote with `TempRepo.Create(bare: true)`
-  (`tests/Cade.Tests/Support/RunScenario.cs`), pushes the seed repository's `main` into it and gives its path to
+  (`tests/Cade.Tests/Support/RunScenarios/RunScenario.cs`), pushes the seed repository's `main` into it and gives its path to
   `FakeRepositoryHost`, which returns it as the clone URL and the push target.
 
 ### A check of the agent's `.git` could miss a way to redirect git
@@ -233,7 +233,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   removed.
 - Fix: the guard is now the type. `AgentBranch.Parse` refuses a branch outside `agent/`, so no `Workspace` can hold
   one and the pusher is never asked to push it. Test `Non_agent_branches_are_rejected`
-  (`tests/Cade.Tests/Domain/AgentBranchTests.cs`).
+  (`tests/Cade.Tests/Domain/Repositories/AgentBranchTests.cs`).
 
 ### The run ends with an untrusted workspace or git entry message
 
@@ -512,14 +512,14 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   (`src/Cade.Adapters.Local/Secrets/SecretsFileStore.cs`). That property carries
   `[UnsupportedOSPlatformGuard("windows")]` (`src/Cade.Adapters.Local/Storage/StorageLayout.cs`), so the analyzer
   accepts the mode calls behind it. The test classes that use Unix modes carry
-  `[SupportedOSPlatform("linux")]` (`tests/Cade.Tests/Adapters/Local/SecretsFileStoreTests.cs`).
+  `[SupportedOSPlatform("linux")]` (`tests/Cade.Tests/Adapters/Local/Secrets/SecretsFileStoreTests.cs`).
 
 ### The parser throws on a valid line with an escaped lone surrogate
 
 - Symptom: found in review. `StreamJsonParser.Parse` threw `InvalidOperationException` for valid JSON with an escaped
   lone surrogate in a string, instead of returning no events.
 - Fix: `Parse` catches `JsonException` only, and its DTOs read a string value that holds a lone surrogate as absent
-  (`src/Cade.Adapters.ClaudeCode/StreamJsonParser.cs`). The tests have lone surrogate cases in values and in property
+  (`src/Cade.Adapters.ClaudeCode/StreamJson/StreamJsonParser.cs`). The tests have lone surrogate cases in values and in property
   names.
 
 ## Real runs

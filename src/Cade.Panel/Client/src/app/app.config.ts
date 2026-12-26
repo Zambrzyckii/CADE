@@ -4,7 +4,6 @@ import { RouteReuseStrategy, provideRouter, withInMemoryScrolling, withViewTrans
 import { routes } from './app.routes';
 import { PagePerAddress } from './page-per-address';
 
-// The visitor asked the system for less motion.
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 if (calm) {
   document.documentElement.classList.add('still');

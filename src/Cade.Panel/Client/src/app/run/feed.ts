@@ -6,7 +6,6 @@ import { TurnView } from './turn';
 
 const lostWords = 'Some events were lost here. The run itself went on.';
 
-// The live steps of one run, the oldest first.
 @Component({
   selector: 'cade-feed',
   imports: [TurnView],
@@ -45,7 +44,6 @@ export class FeedView {
   readonly events = input.required<RunEventMessage[]>();
   readonly role = input.required<Role>();
   readonly status = input.required<RunStatus>();
-  // The panel misses events of the run. Where no turn shows the place, the line stands at the end.
   readonly gaps = input.required<boolean>();
   readonly freshAfter = input.required<number>();
 
@@ -59,7 +57,7 @@ export class FeedView {
   protected readonly lostAtEnd = computed(() => this.gaps() && !this.turns().some(turn => turn.lostBefore));
 }
 
-// A turn that a new event did not touch stays the same object, so its component is not drawn again.
+/** A turn that a new event did not touch stays the same object, so that its component is not drawn again. */
 function keepingUnchanged(turns: Turn[], before: Turn[]): Turn[] {
   const known = new Map(before.map(turn => [turn.seq, turn]));
   return turns.map(turn => {

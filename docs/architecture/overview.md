@@ -144,11 +144,11 @@ of the code.
    `RunKindShape` of the definition. It opens a log scope with the run id and the task id. The `RunContext` also carries
    the `RunEventPublisher` of the run, and `RunService` publishes the start and the end of the run through it, see
    [Run events](run-events.md).
-4. `RunPipeline` picks the `Steps` of the same definition, checks the cancellation token before each step, runs the steps in
-   order and stops at the first one that finishes the run. Each step records its facts
-   on the `Run` and returns `StepResult.Continue` or `StepResult.Finish(outcome)`. The order is written in one place,
-   the definition of the kind in `src/Cade.Application/Runs/Kinds`. A list of steps that ends without an outcome is a bug
-   and throws `InvalidOperationException`.
+4. `RunPipeline` picks the `Steps` of the same definition, checks the cancellation token before each step, runs the
+   steps in order and stops at the first one that finishes the run. Each step records its facts on the `Run` and returns
+   `StepResult.Continue` or `StepResult.Finish(outcome)`. The order is written in one place, the definition of the kind
+   in its folder under `src/Cade.Application/Runs/Kinds/`. A list of steps that ends without an outcome is a bug and
+   throws `InvalidOperationException`.
 5. `RunFinalizer` archives or deletes the workspace, deletes the git directory unless the outcome is `Committed`,
    redacts the errors, saves the record as `record.json` through `IRunRecordStore` and returns a `RunReport` with the
    outcome, the record, `SaveResult.Saved` with the location of the record or `SaveResult.NotSaved` with the reason,
@@ -323,7 +323,7 @@ log scopes, so a line shows the task, the attempt and during a run the run id.
 
 ## Tests
 
-The scenarios in `tests/Cade.Tests/Application/RunScenarioTests.cs` are the executable specification of a run. Each
+The scenarios in `tests/Cade.Tests/Application/Runs/RunScenarioTests.cs` are the executable specification of a run. Each
 name is a sentence about a run, and each body sets the world up, runs one task and checks the result. They run
 the real `RunService`, the real Local adapters and a `ScriptedSandboxRuntime`, so they need no Docker. The driver is
 `RunScenario`, see [Testing](testing.md). `RunScenarioDockerTests` runs four of the same cases against the image
@@ -361,6 +361,6 @@ the real `RunService`, the real Local adapters and a `ScriptedSandboxRuntime`, s
 | `Failed_agent_keeps_workspace_and_records_AgentFailed` | the Docker run of the failing agent |
 | `Commit_with_a_secret_is_not_pushed` | the Docker run of the leaking agent, `SecretDetected` naming `CLAUDE_CODE_OAUTH_TOKEN` and not its value |
 
-`RunTests` in `tests/Cade.Tests/Domain` covers the `Run` entity, and `RunPipelineTests` and `ProvenanceFactoryTests` in
-`tests/Cade.Tests/Application` cover the step lists and the provenance values. The task pipeline has its own tests, see
+`RunTests` in `tests/Cade.Tests/Domain/Runs` covers the `Run` entity, and `RunPipelineTests` and `ProvenanceFactoryTests`
+in `tests/Cade.Tests/Application/Runs` cover the step lists and the provenance values. The task pipeline has its own tests, see
 [Task pipeline](task-pipeline.md#tests).

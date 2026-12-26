@@ -7,7 +7,7 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Application.Panel;
 
-// The members of the task are null for the run of a job, and Job is null for the run of a task.
+/// <summary>The members of the task are null for the run of a job, and Job is null for the run of a task.</summary>
 public sealed record RunRow(
     RunId Id, RunKind Kind, TaskKey? Task, TaskId? TaskId, string? TaskTitle, IssueNumber? Issue, RepositoryId? Repository,
     int? Attempt, JobKey? Job, string Model, DateTimeOffset StartedAt, TimeSpan Duration, RunOutcome Outcome, string? Error,

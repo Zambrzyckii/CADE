@@ -1,14 +1,18 @@
 using System.Globalization;
-using Cade.Application.Delivery;
-using Cade.Application.Intake;
+using Cade.Application.Delivery.PullRequests;
+using Cade.Application.Intake.PostedComments;
 using Cade.Application.Outbox;
+using Cade.Application.Outbox.Comments;
+using Cade.Application.Outbox.Issues;
+using Cade.Application.Outbox.Labels;
 using Cade.Application.Policy;
 using Cade.Application.Ports;
+using Cade.Application.Ports.Tasks;
 using Cade.Application.Queue;
 using Cade.Application.Verification.Changes;
 using Cade.Domain.Errors;
-using Cade.Domain.Repositories;
-using Cade.Domain.Tasks;
+using Cade.Domain.Repositories.PullRequests;
+using Cade.Domain.Tasks.Lifecycle;
 
 namespace Cade.Application.Tasks.Stages;
 
@@ -93,8 +97,11 @@ public sealed class GatedStage(
             ]);
     }
 
-    // Secrets that cannot be loaded give a comment without the patch instead of a throw, which would end the hold in
-    // needs_human, where a /retry writes the same workflow change again.
+    /// <summary>
+    /// Secrets that cannot be loaded give a comment without the patch and no throw.
+    /// A throw would end the hold in needs_human, where a /retry writes the same workflow change again.
+    /// The patches are redacted before the fit, because a cut by lines can keep a part of a secret.
+    /// </summary>
     private string HoldComment(IReadOnlyList<FileChange> held)
     {
         if (!secrets.TryRead(out var loaded, out _))
@@ -102,7 +109,6 @@ public sealed class GatedStage(
             return WorkflowHoldComment.Withheld("the secrets could not be loaded");
         }
 
-        // Patches are redacted before the fit, as a cut by lines can keep part of a secret and a later redaction can outgrow it.
         var comment = WorkflowHoldComment.For([.. held.Select(change => change with { Patch = loaded.Redact(change.Patch) })]);
         return CommentDraft.Prepare(comment, loaded, WorkflowHoldComment.Withheld);
     }

@@ -344,7 +344,7 @@ two trees with `SimilarityOptions.Renames` passed explicitly, so rename detectio
 4. `ChangeSet.Files` is in ordinal path order.
 
 `CommitComparer.ReadFile` looks up the commit, reads the entry at `path` and returns one case of `FileAtCommit` in
-`src/Cade.Application/Ports/FileAtCommit.cs`. A regular file is an entry whose mode is `NonExecutableFile` or
+`src/Cade.Application/Verification/Changes/FileAtCommit.cs`. A regular file is an entry whose mode is `NonExecutableFile` or
 `ExecutableFile`.
 
 | Case | When |
@@ -409,9 +409,11 @@ workspace.
 
 ### Repository host
 
-`IRepositoryHost` in `src/Cade.Application/Ports/IRepositoryHost.cs` is the port for everything that is specific to
+`IRepositoryHost` in `src/Cade.Application/Ports/Repositories/IRepositoryHost.cs` is the port for everything that is specific to
 the host of the repository. `GitHubRepositoryHost` in `src/Cade.Adapters.GitHub/` implements it. It reads
-`GitHubOptions` through `IOptions<GitHubOptions>`.
+`GitHubOptions` through `IOptions<GitHubOptions>`. It answers `CloneUrl` and `PushTarget` itself and hands every other
+call to the part that owns the resource, which is `GitHubPullRequests`, `GitHubIssues`, `GitHubIssueComments` or
+`GitHubIdentities`. `GitHubClients` builds the Octokit client of each call.
 
 | Member | What it does |
 |---|---|
@@ -422,7 +424,7 @@ the host of the repository. `GitHubRepositoryHost` in `src/Cade.Adapters.GitHub/
 | `UpdatePullRequestBodyAsync(repository, number, body, secrets, ct)` | replaces the body of the pull request |
 | `PullRequestSnapshotAsync(repository, number, secrets, ct)` | reads the pull request by its number and returns a `PullRequestSnapshot`, see below |
 
-`PullRequestDraft` in `src/Cade.Domain/Repositories/` carries the `RepositoryId`, the head `AgentBranch`, the base
+`PullRequestDraft` in `src/Cade.Domain/Repositories/PullRequests/` carries the `RepositoryId`, the head `AgentBranch`, the base
 `BranchName`, the `TaskTitle` and the body. `PullRequestRef` is the number and the URL of a pull request, and
 `ExistingPullRequest` is a `PullRequestRef` with the body that GitHub holds. The host reads the token from the `SecretSet`
 at each call. The text of a `RemoteTarget` shows the secret as `CADE_GITHUB_TOKEN(***)`.
@@ -430,10 +432,10 @@ at each call. The text of a `RemoteTarget` shows the secret as `CADE_GITHUB_TOKE
 ### Pull request body
 
 `PullRequestBody.Build(task, issue, changes, identity, provenance, agent, notes)` in
-`src/Cade.Application/Delivery/PullRequestBody.cs` builds the body. `DeliveryActions.For` passes `attempt.Task.Issue` and
-`attempt.Changes`. The headings are those of `harness/templates/pull_request_template.md`. The method takes no
-`RunResult`, so `DeliveryActions` can build the body before the pull request exists. The layout changed with this
-contract. Earlier bodies started with the task text and a line `---`.
+`src/Cade.Application/Delivery/PullRequests/PullRequestBody.cs` builds the body. `DeliveryActions.For` passes
+`attempt.Task.Issue` and `attempt.Changes`. The headings are those of `harness/templates/pull_request_template.md`. The
+method takes no `RunResult`, so `DeliveryActions` can build the body before the pull request exists. The layout changed
+with this contract. Earlier bodies started with the task text and a line `---`.
 
 1. For an issue task, the line `Closes #<issue>` and a blank line.
 2. `## Task`, the line `Kind: <kind>.` and then the text. A file task shows its task file, trimmed. An issue task shows
@@ -500,12 +502,13 @@ Each pull request call builds a new Octokit `GitHubClient` with the `cade` produ
    names of `PullRequest.Labels`, the empty list when GitHub sends none. The merge observer calls it, see
    [Worker](worker.md#merge-observer).
 
-`PullRequestPublisher` in `src/Cade.Application/Delivery/PullRequestPublisher.cs` decides which of the calls to make. Both
-`OpenAsync` and `UpdateAsync` find the open pull request first. `OpenAsync` creates one only when there is none, and both
-update the body only when the found body differs from the body of the draft. A rerun of a task therefore stays on the same pull request and shows the new
-body, because the force push already updated its branch. `UpdateAsync` serves a continuation and never creates one.
-When it finds none, it throws `StateChangedException` with `pull request #<n> is no longer open, CADE did not open a new one`.
-`OpenPullRequestHandler` calls the publisher, see [Outbox](outbox.md#handlers). The token is the owner's fine-grained token.
+`PullRequestPublisher` in `src/Cade.Application/Delivery/PullRequests/PullRequestPublisher.cs` decides which of the
+calls to make. Both `OpenAsync` and `UpdateAsync` find the open pull request first. `OpenAsync` creates one only when
+there is none, and both update the body only when the found body differs from the body of the draft. A rerun of a task
+therefore stays on the same pull request and shows the new body, because the force push already updated its branch.
+`UpdateAsync` serves a continuation and never creates one. When it finds none, it throws `StateChangedException` with
+`pull request #<n> is no longer open, CADE did not open a new one`. `OpenPullRequestHandler` calls the publisher, see
+[Outbox](outbox.md#handlers). The token is the owner's fine-grained token.
 
 `PushBranchHandler` calls `PushBranchAsync` for a push action of the outbox, with the workspace and the commit stored in
 the payload, see [Outbox](outbox.md#handlers). `TaskPipeline` writes the push action, the pull request action and the
@@ -571,9 +574,10 @@ neither.
 
 ### Failures of GitHub
 
-`GitHubCalls.Guard` in `src/Cade.Adapters.GitHub/GitHubCalls.cs` runs every Octokit call of `GitHubRepositoryHost`, so no
-Octokit type crosses the port. It turns a failure into one category of the [error model](conventions.md#the-error-model)
-and keeps the Octokit exception as the inner exception. The subject of the message is `<owner>/<name>#<number>` for a call
+`GitHubCalls.Guard` in `src/Cade.Adapters.GitHub/GitHubCalls.cs` runs every Octokit call of the parts of
+`GitHubRepositoryHost`, so no Octokit type crosses the port. It turns a failure into one category of the
+[error model](conventions.md#the-error-model) and keeps the Octokit exception as the inner exception. The subject of
+the message is `<owner>/<name>#<number>` for a call
 about one issue or pull request, `<owner>/<name>` for a list or a create, and `the user of the token` for `IdentityAsync`.
 
 | Failure | Category | Message |
@@ -673,8 +677,8 @@ and pushes the branch again in its `PushMode`.
 ## Tests
 
 `tests/Cade.Tests/Adapters/Local/` and `tests/Cade.Tests/Architecture/` need no Docker and no network. Every test builds its
-repositories with `TempRepo` in `tests/Cade.Tests/Support/` under a temporary directory, so these tests belong to
-the "everything else" category of [Testing](testing.md).
+repositories with `TempRepo` in `tests/Cade.Tests/Support/Workspaces/` under a temporary directory, so these tests belong
+to the "everything else" category of [Testing](testing.md).
 
 | Test | What it proves |
 |---|---|
@@ -829,7 +833,7 @@ fake token `test-github-token` and the repository `test/sample`.
 | `Cancellation_of_the_caller_passes_unchanged` | a `TaskCanceledException` while the token is cancelled is rethrown as it is |
 
 The calls that create and update a pull request have no automated test of their own. The choice among them is tested in
-`tests/Cade.Tests/Application/PullRequestPublisherTests.cs` against `FakeRepositoryHost`, and
+`tests/Cade.Tests/Application/Delivery/PullRequests/PullRequestPublisherTests.cs` against `FakeRepositoryHost`, and
 `One_finder_serves_publisher_and_resolver` runs the finder of `GitHubRepositoryHost` against a `StubGitHubServer`.
 
 | Test | What it proves |
@@ -841,4 +845,5 @@ The calls that create and update a pull request have no automated test of their 
 | `Update_only_with_an_open_pull_request_updates_the_body` | an update-only publish of an open pull request replaces the body |
 | `One_finder_serves_publisher_and_resolver` | the publisher and `IssueTargetResolver` find pull request 9 through the one `FindOpenPullRequestAsync`, the publisher's query holds the head and `base=main`, and the resolver's holds the head and no base |
 
-`PushBranchHandlerTests` in `tests/Cade.Tests/Application/` pushes through the real local adapter, see [Outbox](outbox.md#tests).
+`PushBranchHandlerTests` in `tests/Cade.Tests/Application/Outbox/PullRequests/` pushes through the real local adapter, see
+[Outbox](outbox.md#tests).

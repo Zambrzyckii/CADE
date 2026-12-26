@@ -1,7 +1,9 @@
-using Cade.Application.Intake;
-using Cade.Application.Ports;
+using Cade.Adapters.Postgres.Connection;
+using Cade.Adapters.Postgres.Runs.Evidence;
+using Cade.Application.Intake.Failures;
+using Cade.Application.Ports.Runs;
 using Cade.Application.Verification;
-using Cade.Domain.Findings;
+using Cade.Domain.Findings.Triage;
 using Cade.Domain.Planning;
 using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
@@ -134,21 +136,6 @@ internal sealed class PostgresRunEvidenceStore(NpgsqlDataSource db) : IRunEviden
             transaction: null,
             ct);
         RequireRow(updated, run);
-    }
-
-    private sealed class AttemptRow
-    {
-        public string Id { get; set; } = "";
-
-        public string? Verification { get; set; }
-
-        public string? Verdict { get; set; }
-
-        public string? Question { get; set; }
-
-        public string? Split { get; set; }
-
-        public string? SplitProblems { get; set; }
     }
 
     private static void RequireRow(int updated, RunId run)

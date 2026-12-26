@@ -46,7 +46,6 @@ export class Term {
 
   protected readonly calls = computed(() => (this.quiet() ? [] : callsOf(this.feed().events).slice(-lines)));
 
-  // The number of the line that came last after the first paint, which slides in.
   protected readonly fresh = linkedSignal<Call[], number | null>({
     source: this.calls,
     computation: (calls, previous) => {

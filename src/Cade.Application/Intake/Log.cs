@@ -1,5 +1,6 @@
+using Cade.Application.Intake.Commands;
 using Cade.Domain.Repositories;
-using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 using Microsoft.Extensions.Logging;
 
 namespace Cade.Application.Intake;

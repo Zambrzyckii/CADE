@@ -2,14 +2,12 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Cade.Application.Night;
+using Cade.Application.Night.Sweep;
 using Cade.Domain;
 using Cade.Domain.Reviews;
 
 namespace Cade.Adapters.Local.Runs;
 
-// Reads findings.jsonl, one JSON object per line. An agent wrote it, so a line that breaks a rule is a problem and never
-// an exception, and the other lines still count.
 internal static class FindingLines
 {
     public const int MaxLines = 50;
@@ -25,7 +23,6 @@ internal static class FindingLines
         RespectRequiredConstructorParameters = true,
     };
 
-    // A cut text ends inside a line, which is dropped. MaxLines counts the lines that are not blank, bad ones included.
     public static FindingsFile Parse(string text, bool cut)
     {
         var all = text.Split('\n');
@@ -85,12 +82,12 @@ internal static class FindingLines
         return true;
     }
 
-    // GetString throws InvalidOperationException for an escaped lone surrogate, and the serializer rethrows it as JsonException.
-    private static LineDto? Deserialize(string line)
+    /// <summary>The catch covers an escaped lone surrogate too, whose failure the serializer rethrows as JsonException.</summary>
+    private static FindingLineDocument? Deserialize(string line)
     {
         try
         {
-            return JsonSerializer.Deserialize<LineDto>(line, Options);
+            return JsonSerializer.Deserialize<FindingLineDocument>(line, Options);
         }
         catch (JsonException)
         {
@@ -120,6 +117,4 @@ internal static class FindingLines
             ? $"the category must be lowercase words joined by '-' with at most {Max} characters"
             : null;
     }
-
-    private sealed record LineDto(string Text, string? Path = null, string? Evidence = null, string? Category = null);
 }

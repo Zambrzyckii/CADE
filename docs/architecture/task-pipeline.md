@@ -127,8 +127,8 @@ problem as the message. The pipeline therefore logs no `Attempt of task <id> fai
 ### Run step lists
 
 `RunPipeline` runs the steps of one run. It takes every `RunKindDefinition`, resolves the one that serves the request of
-the run with `RunKindDefinition.For` and runs its `Steps`. `AddCadeApplication` registers six definitions from
-`src/Cade.Application/Runs/Kinds` and its folders `Plan`, `Sweep` and `Triage`, one `AddRunKind<T>` line each.
+the run with `RunKindDefinition.For` and runs its `Steps`. `AddCadeApplication` registers six definitions, one from each
+folder of `src/Cade.Application/Runs/Kinds`, one `AddRunKind<T>` line each.
 
 | Definition | Serves | Records | Profile | Prompt kind | Shape | Steps |
 |---|---|---|---|---|---|---|
@@ -337,7 +337,7 @@ implement run.
 For an issue task the comment is `QuestionComment.For(question)`, which puts the question inside `CommentText.Fenced`, so
 a mention, a link or an image in the text of the agent renders as code. It cuts a question too long for one comment by
 lines, see [Intake](intake.md#comment-budget). The stored question is not cut. `CommentDraft.Prepare` in
-`src/Cade.Application/Outbox/` redacts the comment again and runs `CommentChecks.Check`, the check of
+`src/Cade.Application/Outbox/Comments/` redacts the comment again and runs `CommentChecks.Check`, the check of
 `PostCommentHandler`, so the handler refuses the question comment only when the secrets changed in between. A comment
 that the check refuses, such as one with the CADE marker `<!-- cade` in the question, becomes
 `QuestionComment.Withheld(<reason>)`, for example with `it contains a CADE marker`, and never holds the question. The
@@ -439,7 +439,7 @@ proposal replaces the open decision.
 #### The end of an epic
 
 The `/approve` closes the epic task, and the issue of the epic stays open until its children are done. `EpicLifecycle` in
-`src/Cade.Application/Delivery/EpicLifecycle.cs` watches them. The merge observer calls it on every pass, after it has
+`src/Cade.Application/Delivery/Epics/EpicLifecycle.cs` watches them. The merge observer calls it on every pass, after it has
 recorded the finished pull requests, see [Worker](worker.md#merge-observer). It reads the epics with
 `IDeliveryLedger.EpicsAsync` and writes these actions under the epic task with `IOutboxStore.EnqueueForTaskAsync`.
 
@@ -569,10 +569,10 @@ continuation pushed a commit is recorded as merged after changes. After a `/fix`
 
 #### The external review round
 
-An external reviewer is an account whose numeric id stands in `externalReviewers` of the project's `policy.json`, such as a
-review bot, see [Harness](harness.md#project-policy). CADE answers what such reviewers wrote on a pull request once.
-`ReviewRounds` in `src/Cade.Application/Delivery/ReviewRounds.cs` does it, and the merge observer calls it on every pass,
-see [Worker](worker.md#merge-observer).
+An external reviewer is an account whose numeric id stands in `externalReviewers` of the project's `policy.json`, such
+as a review bot, see [Harness](harness.md#project-policy). CADE answers what such reviewers wrote on a pull request
+once. `ReviewRounds` in `src/Cade.Application/Delivery/ExternalReview/ReviewRounds.cs` does it, and the merge observer
+calls it on every pass, see [Worker](worker.md#merge-observer).
 
 ```mermaid
 flowchart TD
@@ -778,7 +778,7 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 
 ## Tests
 
-`PipelineFixture` in `tests/Cade.Tests/Support` builds the pipeline on a `RunScenario` and a fresh test database, see
+`PipelineFixture` in `tests/Cade.Tests/Support/Pipeline` builds the pipeline on a `RunScenario` and a fresh test database, see
 [Testing](testing.md). Each test enqueues its own task and claims it as `w1`.
 
 | Test | What it proves |

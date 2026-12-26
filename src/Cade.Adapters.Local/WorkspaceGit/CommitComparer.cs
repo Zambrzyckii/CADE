@@ -1,5 +1,4 @@
 using System.Text;
-using Cade.Application.Ports;
 using Cade.Application.Verification.Changes;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
@@ -119,8 +118,6 @@ internal static class CommitComparer
         return (added, removed);
     }
 
-    // Tree[path] is null both when nothing sits at the path and when a file, a link or a submodule sits where one of its
-    // folders should be. An absent folder ends the walk, since nothing below it can exist.
     private static bool BlockedOnTheWay(Tree tree, string path)
     {
         var current = tree;

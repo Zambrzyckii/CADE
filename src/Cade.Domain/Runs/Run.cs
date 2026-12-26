@@ -1,6 +1,7 @@
 using Cade.Domain.Agents;
 using Cade.Domain.Jobs;
 using Cade.Domain.Repositories;
+using Cade.Domain.Runs.Record;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
 

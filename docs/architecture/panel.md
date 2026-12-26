@@ -5,7 +5,7 @@
 The panel is where the owner sees what CADE does. It only reads. `Cade.Panel` in `src/Cade.Panel` is its application, a
 second process beside the worker that listens on the loopback address only. It guards itself against foreign pages in
 the browser of the owner, reads the run events into memory and serves a read API and a SignalR hub. Behind them is the
-read side of CADE, which is the port `IPanelQueries` in `src/Cade.Application/Ports/IPanelQueries.cs`, the rows that the
+read side of CADE, which is the port `IPanelQueries` in `src/Cade.Application/Ports/Panel/IPanelQueries.cs`, the rows that the
 port returns, the queries in Postgres behind it and the rule that says which run is live. Its client is an Angular
 application in `src/Cade.Panel/Client`. Its pages [Now](#the-page-now), [Decisions](#the-page-decisions),
 [Agents](#the-page-agents), [Night](#the-page-night) and [Tasks](#the-page-tasks) show what happens, what waits and how
@@ -16,12 +16,13 @@ it went. From them the owner opens [a task](#the-page-of-a-task) and [a run](#th
 ### The host
 
 `PanelHost.Build` in `src/Cade.Panel/Hosting/PanelHost.cs` builds the whole application from
-`WebApplication.CreateEmptyBuilder`, with the folder of the executable as the content root. `Program.cs` calls it,
-validates the options of every section, resolves `IPanelQueries` once, which builds the data source and reads
-`postgres.env`, and runs. A start that fails on something the owner can fix prints its message alone and exits with 3,
-the code of the worker for it. The host filters the category `Microsoft.Extensions.Hosting.Internal.Host` below
-`Critical`, because the host would log such a start with its stack first. Run the panel from the root of the repository
-with `dotnet run --project src/Cade.Panel`.
+`WebApplication.CreateEmptyBuilder`, with the folder of the executable as the content root. `Program.cs` calls it, then
+`PanelHost.CheckStart`, and runs the host. `CheckStart` validates the options of every section and resolves
+`IPanelQueries` once, which builds the data source and reads `postgres.env`. A start that fails on something the owner
+can fix prints its message alone and exits with 3, which is `PanelHost.StartFailed` and the code of the worker for it.
+The host filters the category `Microsoft.Extensions.Hosting.Internal.Host` below `Critical`, because the host would log
+such a start with its stack first. Run the panel from the root of the repository with
+`dotnet run --project src/Cade.Panel`.
 
 Kestrel listens on `IPAddress.Loopback` with the port of `Cade:Panel:Port` and on nothing else. The host sets
 `PreferHostingUrls(false)`, because the settings `urls` and `preferHostingUrls` together would otherwise replace that
@@ -65,8 +66,9 @@ The nonce is 16 random bytes in base64 and is new for each response. The part wi
 header that passes the host check, so no foreign text enters the header. Every answer also carries
 `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `X-Frame-Options: DENY`.
 
-`IndexPage` reads `index.html` for every request, replaces each `CADE_NONCE` in it with the nonce of the response and
-sends it with `Cache-Control: no-store`. A path of a file that the client folder does not hold gets the same page.
+`IndexPage` reads `index.html` for every request, so that a client built anew shows without a restart. It replaces each
+`CADE_NONCE` in it with the nonce of the response and sends it with `Cache-Control: no-store`. A path of a file that the
+client folder does not hold gets the same page.
 
 ### A request that fails
 
@@ -435,7 +437,7 @@ task in another state is not listed, because a closed issue leaves such a row be
 ### Which run is live
 
 The run events of [Run events](run-events.md#reading-the-stream) can be incomplete, and an event can be lost. So Postgres
-decides what is live, and an event alone makes nothing live. `LiveRuns.Of` in `src/Cade.Application/Panel/LiveRuns.cs`
+decides what is live, and an event alone makes nothing live. `LiveRuns.Of` in `src/Cade.Application/Panel/LiveView/LiveRuns.cs`
 takes one run of the log, all runs of the log, the runs that have a row, the active tasks and the nights. It answers with
 a `RunLiveness`. The first rule that fits decides.
 
@@ -451,8 +453,9 @@ died leaves the task in a leased state, and only the time of the lease tells.
 
 ### The read API
 
-`PanelEndpoints` in `src/Cade.Panel/Api/PanelEndpoints.cs` maps these routes. Each one is a `GET` and only reads. The log
-in the table is the `RunEventLog`.
+`PanelEndpoints` in `src/Cade.Panel/Api/PanelEndpoints.cs` maps these routes. The handler of a route is in the folder
+of its page under `src/Cade.Panel/Api/`, for example `NowEndpoints` in `Now/`. Each one is a `GET` and only reads. The
+log in the table is the `RunEventLog`.
 
 | Route | Answers | Built from |
 |---|---|---|
@@ -464,14 +467,14 @@ in the table is the `RunEventLog`.
 | `/api/tasks/{key}` | one task with its text and its attempts, or 404 | `FindTaskAsync` and the log |
 | `/api/runs/{id}` | one run with its task and what the log holds of it, or 404 | `FindRunAsync` and the log, `FindTaskAsync` or `ListTasksAsync` for the task |
 
-An answer is a record in `src/Cade.Panel/Api/` whose name ends in `Dto`, made of strings, numbers, booleans, dates and
-other such records. A name is written in camelCase and a time in ISO 8601 in UTC. A state, a kind and an outcome are the
-words of their name tables. A member without a value is written as `null`. A link to GitHub is built by `GitHubLinks`
-from the repository and the number that Postgres holds.
+An answer is a record in a page folder under `src/Cade.Panel/Api/` whose name ends in `Dto`, made of strings, numbers,
+booleans, dates and other such records. A name is written in camelCase and a time in ISO 8601 in UTC. A state, a kind
+and an outcome are the words of their name tables. A member without a value is written as `null`. A link to GitHub is
+built by `GitHubLinks` from the repository and the number that Postgres holds.
 
 ### Runs without a row
 
-`HeldRuns` in `src/Cade.Panel/Api/HeldRuns.cs` judges the runs of the log against Postgres with
+`HeldRuns` in `src/Cade.Panel/Api/Runs/HeldRuns.cs` judges the runs of the log against Postgres with
 [the rule for a live run](#which-run-is-live). It reads the log first, then the active tasks and the nights, and
 `EndedAmongAsync` last, so a run that has ended in between is not shown as live. `/api/agents`, `/api/nights` and
 `/api/tasks/{key}` read the rows of the runs after that, and a run that has a row is shown from its row. For that
@@ -498,6 +501,8 @@ A run that holds the report of its checks is followed by a line with the role `c
 verifier run, or the id of the run with `/checks` when the report has none. It starts at `verifiedAt`, its outcome is
 `passed` or `failed`, and its reason is the first failed rung with its summary. Its kind, model, duration, cost, turns
 and tool calls are `null`.
+The report and `verifiedAt` are written together, so a run that holds a report without `verifiedAt` is broken data and
+throws `StoredDataException`.
 
 The `step` of a task is its place on the line of the pages, from 0 for the queue to 5 for the delivery, and 6 once the
 task left the line.
@@ -534,7 +539,7 @@ task left the line.
 
 ### The hub
 
-`RunEventsHub` in `src/Cade.Panel/Api/RunEventsHub.cs` is mapped to `/hub/runs`. Its one method `Follow` takes a run id
+`RunEventsHub` in `src/Cade.Panel/Api/Runs/RunEventsHub.cs` is mapped to `/hub/runs`. Its one method `Follow` takes a run id
 and streams `RunEventMessageDto`, first the events that the log holds and then each new one, see
 `RunEventLog.FollowAsync` in [Run events](run-events.md#reading-the-stream). A member that an event does not have is left
 out.
@@ -606,8 +611,8 @@ row of the decision, because the payload is the split that the run recorded.
 | `PanelCompositionTests.The_panel_starts_without_the_secrets_file` | the panel starts and answers with `Cade:Storage:SecretsFile` on a path that does not exist |
 | `PostgresPanelQueriesTests.Everything_that_waits_is_listed_once` | one task or finding of each case is listed once and in the order of its wait, and tasks in the other states, a merged task, a closed task with an open split and a decided filing are not. A held change with an open `merge` decision is not a split, and a question comes from the current attempt |
 
-The tests of the host start a panel through `PanelFixture` in `tests/Cade.Tests/Support/` on a free port with a trial
-database, so they need `cade-postgres` and carry the Postgres trait. The fixture passes `urls` and `preferHostingUrls`
+The tests of the host start a panel through `PanelFixture` in `tests/Cade.Tests/Support/Panel/` on a free port with a
+trial database, so they need `cade-postgres` and carry the Postgres trait. The fixture passes `urls` and `preferHostingUrls`
 that would move the listener, so every test depends on `PreferHostingUrls(false)`. No test covers an answer that has
 started or a request that the browser ends, which would need a route made for the test.
 

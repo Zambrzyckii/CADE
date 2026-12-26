@@ -1,6 +1,8 @@
 using Cade.Application.Ports;
+using Cade.Application.Ports.Tasks;
 using Cade.Application.Queue;
 using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 using Cade.Worker.CommandLine;
 
 namespace Cade.Worker.Commands;

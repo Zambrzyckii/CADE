@@ -1,14 +1,10 @@
 using System.Net;
 using Cade.Domain.Errors;
+using Cade.Domain.Repositories;
 using Octokit;
 
 namespace Cade.Adapters.GitHub;
 
-// The one place where an Octokit failure becomes a CADE exception, so that no Octokit type crosses IRepositoryHost.
-// A rate limit, a 5xx answer, a transport failure and a timeout that is not the caller's cancellation are a
-// TransientException. A 401 or 403 is an UnavailableException, because the token needs an operator. A 404, a 410 and
-// every other refusal are a StateChangedException, unless a lookup passes missing, which it then returns for a 404 or 410.
-// The subject names the repository and the number that the call is about.
 internal static class GitHubCalls
 {
     public static async Task<T> Guard<T>(Func<Task<T>> call, string subject, CancellationToken ct)
@@ -46,6 +42,8 @@ internal static class GitHubCalls
             },
             subject,
             ct);
+
+    public static string Subject(RepositoryId repository, int number) => $"{repository}#{number}";
 
     private static EnvironmentException Failure(ApiException exception, string subject)
     {

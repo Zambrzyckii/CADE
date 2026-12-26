@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Cade.Domain.Harness;
 using Cade.Domain.Runs;
+using Cade.Domain.Runs.Record;
 
 namespace Cade.Adapters.Local.Runs;
 
@@ -23,7 +24,6 @@ internal sealed record RunRecordDocument(
         Converters = { new JsonStringEnumConverter() },
     };
 
-    // A file written before agentCli and agentVersion existed holds claudeVersion, the version of the only CLI then.
     public static RunRecordDocument Parse(string json)
     {
         var document = JsonNode.Parse(json) as JsonObject ?? throw new JsonException("A run record must be a JSON object.");

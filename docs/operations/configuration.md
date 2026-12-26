@@ -51,7 +51,7 @@ overridden with an environment variable that has the prefix `Cade__` and one `__
 | `Cade:Storage:PostgresEnvFile` | empty | The path of the database password file. Empty means the default below |
 | `Cade:Harness:Path` | `harness` | The harness folder that is mounted into the sandbox. The run record stores a version stamp of it |
 | `Cade:GitHub:CloneUrlTemplate` | `https://github.com/{0}.git` | A `string.Format` template that `GitHubRepositoryHost` fills in. `{0}` is replaced with `<owner>/<name>` |
-| `Cade:GitHub:ApiBaseUrl` | `https://api.github.com/` | The base address of the GitHub API that `GitHubRepositoryHost` uses to find and open pull requests |
+| `Cade:GitHub:ApiBaseUrl` | `https://api.github.com/` | The base address of the GitHub API that `GitHubClients` gives every Octokit client of `GitHubRepositoryHost` |
 | `Cade:Postgres:ConnectionString` | `Host=127.0.0.1;Port=55432;Database=cade;Username=cade` | The Npgsql connection string of the queue database, which the [panel](#the-panel) reads too. It holds no password, which comes from the database password file, see [Database](../architecture/database.md#configuration) |
 | `Cade:Telemetry:OtlpEndpoint` | empty | The address that spans and metrics are exported to with OTLP over gRPC. Empty turns the export off, see [Telemetry](../architecture/telemetry.md#configuration) |
 | `Cade:Kafka:BootstrapServers` | empty | The Kafka brokers that run events are sent to and that the [panel](#the-panel) reads them from, a list of `host:port` entries with commas. Empty turns the publishing and the reading off, see [Run events](../architecture/run-events.md#configuration) |

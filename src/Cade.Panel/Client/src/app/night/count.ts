@@ -4,7 +4,6 @@ import { moneyWord } from '../shared/words';
 
 const countMs = 900;
 
-// A number that counts up from 0 when it appears. A later value shows at once.
 @Component({
   selector: 'cade-count',
   template: '{{ words() }}',
@@ -13,7 +12,6 @@ export class Count {
   readonly value = input.required<number>();
   readonly money = input(false);
 
-  // How far the count has got, from 0 to 1. The class still says that the visitor asked for less motion.
   private readonly share = signal(document.documentElement.classList.contains('still') ? 1 : 0);
 
   protected readonly words = computed(() => {

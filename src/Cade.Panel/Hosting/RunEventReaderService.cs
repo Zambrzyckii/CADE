@@ -1,5 +1,5 @@
-using Cade.Application.Panel;
-using Cade.Application.Ports;
+using Cade.Application.Panel.LiveView;
+using Cade.Application.Ports.Panel;
 using Cade.Panel.Security;
 
 namespace Cade.Panel.Hosting;
@@ -13,7 +13,6 @@ internal sealed class RunEventReaderService(
 {
     private static readonly TimeSpan RetryWait = TimeSpan.FromSeconds(5);
 
-    // Every end of the reading but the stop is waited out, so that a source that keeps failing does not make it spin.
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)

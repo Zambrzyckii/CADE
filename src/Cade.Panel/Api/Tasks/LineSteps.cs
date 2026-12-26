@@ -1,0 +1,51 @@
+using Cade.Application.Panel;
+using Cade.Domain.Repositories.PullRequests;
+using Cade.Domain.Reviews;
+using Cade.Domain.Runs;
+using Cade.Domain.Tasks.Lifecycle;
+
+namespace Cade.Panel.Api.Tasks;
+
+internal static class LineSteps
+{
+    private const int QueueStep = 0;
+    private const int AgentStep = 1;
+    private const int ChecksStep = 2;
+    private const int ReviewStep = 3;
+    private const int GateStep = 4;
+    private const int DeliveryStep = 5;
+    private const int PastTheLine = 6;
+
+    /// <summary>
+    /// Call only for a state that alone tells the step, which every state of an active task does.
+    /// Any other state throws.
+    /// </summary>
+    public static int StepOf(TaskState state) => state switch
+    {
+        TaskState.Queued => QueueStep,
+        TaskState.Running or TaskState.Fixing or TaskState.AwaitingAnswer => AgentStep,
+        TaskState.Verifying => ChecksStep,
+        TaskState.Reviewing => ReviewStep,
+        TaskState.Gated => GateStep,
+        TaskState.Delivering => DeliveryStep,
+        TaskState.Closed => PastTheLine,
+        _ => throw new InvalidOperationException($"The state {state.Name} alone does not tell the step of a task."),
+    };
+
+    public static int StepOf(TaskRow task) => task.State switch
+    {
+        TaskState.Delivered => task.MergeState == PullRequestState.Open ? DeliveryStep : PastTheLine,
+        TaskState.AwaitingDecision => task.HasOpenSplit ? AgentStep : GateStep,
+        TaskState.NeedsHuman => StoppedStepOf(task),
+        _ => StepOf(task.State),
+    };
+
+    private static int StoppedStepOf(TaskRow task) => task switch
+    {
+        { NewestRunKind: null } => QueueStep,
+        { NewestRunFailedChecks: true } => ChecksStep,
+        { NewestRunKind: RunKind.Review, NewestRunApproval: ReviewApproval.Approve } => DeliveryStep,
+        { NewestRunKind: RunKind.Review } => ReviewStep,
+        _ => AgentStep,
+    };
+}

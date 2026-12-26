@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
-using Cade.Application.Ports;
+using Cade.Application.Ports.Repositories;
 using Cade.Application.Verification.Changes;
 
 namespace Cade.Adapters.Local.PackageLocks;
@@ -16,8 +16,8 @@ internal sealed class NpmPackageLockReader : IPackageLockReader
 
     public PackageLockSummary Compare(string? before, string? after)
     {
-        var was = new Dictionary<string, Entry>(StringComparer.Ordinal);
-        var now = new Dictionary<string, Entry>(StringComparer.Ordinal);
+        var was = new Dictionary<string, PackageLockEntry>(StringComparer.Ordinal);
+        var now = new Dictionary<string, PackageLockEntry>(StringComparer.Ordinal);
         if ((Read(before, was) ?? Read(after, now)) is { } problem)
         {
             return new PackageLockSummary.Unreadable(problem);
@@ -64,8 +64,8 @@ internal sealed class NpmPackageLockReader : IPackageLockReader
         return new PackageLockSummary.Compared(changes);
     }
 
-    // Fills entries and returns null, or returns the one line problem of a text that is no readable lock file.
-    private static string? Read(string? text, Dictionary<string, Entry> entries)
+    /// <summary>Returns null after it filled entries, and the problem otherwise.</summary>
+    private static string? Read(string? text, Dictionary<string, PackageLockEntry> entries)
     {
         if (text is null)
         {
@@ -88,7 +88,7 @@ internal sealed class NpmPackageLockReader : IPackageLockReader
         }
     }
 
-    private static string? ReadPackages(JsonElement root, Dictionary<string, Entry> entries)
+    private static string? ReadPackages(JsonElement root, Dictionary<string, PackageLockEntry> entries)
     {
         if (root.ValueKind != JsonValueKind.Object)
         {
@@ -158,14 +158,14 @@ internal sealed class NpmPackageLockReader : IPackageLockReader
                 return integrityProblem;
             }
 
-            entries[package.Name] = new Entry(packageVersion, resolved, integrity);
+            entries[package.Name] = new PackageLockEntry(packageVersion, resolved, integrity);
         }
 
         return null;
     }
 
-    // A display name that two keys share is not used, and those keys show in full.
-    private static Dictionary<string, string> DisplayNames(Dictionary<string, Entry> was, Dictionary<string, Entry> now)
+    private static Dictionary<string, string> DisplayNames(
+        Dictionary<string, PackageLockEntry> was, Dictionary<string, PackageLockEntry> now)
     {
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
         var keys = was.Keys.Union(now.Keys, StringComparer.Ordinal);
@@ -190,7 +190,7 @@ internal sealed class NpmPackageLockReader : IPackageLockReader
         return key.Contains(NestedPrefix, StringComparison.Ordinal) ? key : null;
     }
 
-    // Sets text to the string of member, or to null when member is missing or null, and returns the problem of any other value.
+    /// <summary>Returns null when there is no problem. text is then null for a member that is missing or null.</summary>
     private static string? TextOf(JsonElement package, string member, out string? text)
     {
         text = null;
@@ -235,6 +235,4 @@ internal sealed class NpmPackageLockReader : IPackageLockReader
         || CharUnicodeInfo.GetUnicodeCategory(character) is UnicodeCategory.Format or UnicodeCategory.Surrogate;
 
     private static string NotALock(string rule) => "it is not an npm lock file, " + rule;
-
-    private sealed record Entry(string? Version, string? Resolved, string? Integrity);
 }

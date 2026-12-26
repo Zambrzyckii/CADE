@@ -1,4 +1,6 @@
 using Cade.Application.Sandbox;
+using Cade.Application.Sandbox.Environments;
+using Cade.Application.Sandbox.Mounts;
 using Docker.DotNet.Models;
 
 namespace Cade.Adapters.Docker;
@@ -8,8 +10,6 @@ internal static class DockerContainerFactory
     internal const string RoleLabel = "cade.role";
     internal const string RunLabel = "cade.run-id";
     internal const string AgentRoleValue = "agent";
-    // The agent container was labelled cade.role=sandbox before 2026-12-16. The startup sweep still removes such
-    // containers for one release, then this value and its filter go.
     internal const string RetiredAgentRoleValue = "sandbox";
     internal const string VerifierRoleValue = "verifier";
     internal const string SidecarRoleValue = "sidecar";

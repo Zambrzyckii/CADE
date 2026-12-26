@@ -3,13 +3,13 @@
 ## Purpose
 
 The task queue is the part of CADE that decides which task a worker runs next, who holds it and what happens when the
-holder disappears. It is the port `ITaskQueue` in `src/Cade.Application/Ports/ITaskQueue.cs` and its Postgres
+holder disappears. It is the port `ITaskQueue` in `src/Cade.Application/Ports/Tasks/ITaskQueue.cs` and its Postgres
 implementation `PostgresTaskQueue` in `src/Cade.Adapters.Postgres/Queue/`. Two more ports work on the same `tasks` rows.
-`IDeliveryLedger` in `src/Cade.Application/Ports/IDeliveryLedger.cs` lists the tasks whose pull request is open, records
+`IDeliveryLedger` in `src/Cade.Application/Ports/Tasks/IDeliveryLedger.cs` lists the tasks whose pull request is open, records
 how a pull request finished, lists the epics whose split was approved, lists the review windows that ended and records
 their rounds, parks the dependents of a task closed without a merge and reads the merge state of a task, for the merge
 observer and `GatedStage`. `PostgresDeliveryLedger` in `src/Cade.Adapters.Postgres/Delivery/` implements it.
-`IIssueLedger` in `src/Cade.Application/Ports/IIssueLedger.cs` lists the issue tasks, records issues, closes the task of
+`IIssueLedger` in `src/Cade.Application/Ports/Tasks/IIssueLedger.cs` lists the issue tasks, records issues, closes the task of
 a closed issue, applies owner commands and records the owner's verdict on filed issues, for the issue poller. `PostgresIssueLedger` in
 `src/Cade.Adapters.Postgres/Intake/` implements it. The three classes share the static helper `TaskSql` in
 `src/Cade.Adapters.Postgres/Queue/TaskSql.cs`, which holds the readers of stored values and the insert of outbox actions. `PostgresFindingStore` uses it too.
@@ -23,9 +23,10 @@ and the label repair of a task as outbox actions, see [Intake](intake.md).
 ## How it works
 
 Every operation is a SQL statement or a short transaction in `PostgresTaskQueue`, `PostgresDeliveryLedger` or
-`PostgresIssueLedger`. They use the clock of Postgres
-(`now()`) for leases, availability and backoff, never the clock of the application, so every worker agrees on one time.
-A duration crosses the port as a `TimeSpan` and reaches Postgres as an `interval`.
+`PostgresIssueLedger`, or in a `Sql` type that the class calls, such as `ClaimSql`, `EnqueueSql`, `ReviewRoundSql` and
+`OwnerCommandSql`. They use the clock of Postgres (`now()`) for leases, availability and backoff, never the clock of the
+application, so every worker agrees on one time. A duration crosses the port as a `TimeSpan` and reaches Postgres as an
+`interval`.
 
 | Port | Operation | What it does |
 |---|---|---|
@@ -119,6 +120,12 @@ method reads those keys with one query for the whole list. The issue poller read
 repository.
 
 `MergeStateOfAsync` returns `merge_state` of a task, or null when the task has no pull request.
+
+#### IIssueLedger
+
+The outbox records a created issue in the transaction that ends its action.
+An issue that CADE filed for the task is therefore never missing from both `ProposedSplit` and `ProposalPending`.
+`AcceptFindingAsync` and `RejectFindingAsync` return `AlreadyDecided` and change nothing when the finding has no open decision.
 
 ### Claim
 
@@ -570,7 +577,7 @@ or gone, counts the task only when the result is `Applied`, and tries again on a
 ### Mirror lock
 
 Two workers that clone the same repository would fetch into the same mirror at once. `IRepositoryLock` in
-`src/Cade.Application/Ports/IRepositoryLock.cs` prevents that. `AcquireAsync` waits until the repository is free and
+`src/Cade.Application/Ports/Repositories/IRepositoryLock.cs` prevents that. `AcquireAsync` waits until the repository is free and
 returns a handle. The lock is held until the handle is disposed.
 
 `PostgresRepositoryLock` takes a connection of its own from the data source and runs

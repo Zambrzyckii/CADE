@@ -9,12 +9,14 @@ internal sealed class ContentSecurityPolicy(RequestDelegate next)
 
     public static string NonceOf(HttpContext context) => (string)context.Items[NonceItem]!;
 
+    /// <summary>
+    /// The Host header enters connect-src only when it names the loopback, so that no foreign text is written into the policy.
+    /// </summary>
     public Task InvokeAsync(HttpContext context)
     {
         var nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(NonceBytes));
         context.Items[NonceItem] = nonce;
 
-        // The header of a foreign host is not written back, so no foreign text enters the policy.
         var host = context.Request.Headers.Host.ToString();
         var connections = LoopbackHostCheck.Accepts(host) ? $"'self' ws://{host}" : "'self'";
 

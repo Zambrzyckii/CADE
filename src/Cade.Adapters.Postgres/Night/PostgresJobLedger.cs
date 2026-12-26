@@ -1,7 +1,8 @@
+using Cade.Adapters.Postgres.Connection;
 using Cade.Adapters.Postgres.Queue;
-using Cade.Adapters.Postgres.Runs;
+using Cade.Adapters.Postgres.Runs.Evidence;
 using Cade.Application.Night;
-using Cade.Application.Ports;
+using Cade.Application.Ports.Night;
 using Cade.Domain.Jobs;
 using Cade.Domain.Repositories;
 using Npgsql;
@@ -132,19 +133,5 @@ internal sealed class PostgresJobLedger(NpgsqlDataSource db) : IJobLedger
         {
             throw new InvalidOperationException($"Job {job} does not exist or already has an outcome.");
         }
-    }
-
-    private sealed class InterruptedRow
-    {
-        public string Repo { get; set; } = "";
-
-        public DateOnly Night { get; set; }
-    }
-
-    private sealed class TotalsRow
-    {
-        public int Runs { get; set; }
-
-        public decimal CostUsd { get; set; }
     }
 }

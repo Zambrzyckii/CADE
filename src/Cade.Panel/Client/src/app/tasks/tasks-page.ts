@@ -21,12 +21,11 @@ export class TasksPage {
   protected readonly followRowLink = followRowLink;
   protected readonly fromHere = fromHere;
 
-  // Every poll brings new lines, so the time since the last state change moves on with the poll.
+  /** The time in it moves on only with the poll, which brings new lines each time. */
   protected readonly rows = computed(() => this.answer()?.tasks.map(rowOf));
 }
 
 function rowOf(line: TaskLine) {
-  // Runs counts the finished ones. While an agent works on the first run, the cost is not known.
   const first = line.runs === 0 && !line.interrupted && agentStates.has(line.state);
   return {
     line,

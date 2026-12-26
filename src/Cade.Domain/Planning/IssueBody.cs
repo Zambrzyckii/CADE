@@ -3,16 +3,12 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Domain.Planning;
 
-// The fields of the issue form without Parent and Depends on. Every issue CADE creates is rendered from one.
 public sealed record IssueBody(
     TaskTitle Title, string Goal, string AcceptanceCriteria, TaskKind Kind, string? Area, string? OutOfScope)
 {
     private const string BlockSeparator = "\n\n";
     private const string HeadingMarker = "### ";
 
-    // The markdown of the issue in the rendering of the issue form, so TaskSpec reads it as it reads an issue the owner
-    // filled in. The marker comes first, before the first heading, where TaskSpec reads no section. The title is not part
-    // of it, the issue carries it.
     public string Render(string? marker, IssueNumber? parent, IReadOnlyList<IssueNumber> dependsOn)
     {
         var blocks = new List<string>();

@@ -2,18 +2,22 @@ using System.Diagnostics;
 using System.Globalization;
 using Cade.Application.Agents;
 using Cade.Application.Outbox;
+using Cade.Application.Outbox.Dispatch;
 using Cade.Application.Runs;
 using Cade.Application.Runs.Steps;
 using Cade.Domain.Jobs;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 
 namespace Cade.Application.Telemetry;
 
-// The only code that starts a span or sets an attribute, so a reviewer finds every attribute in this one file. The types of
-// the parameters do not keep free text out, because RunReport and StepResult carry error texts and OutboxAction carries a
-// payload. The methods read only ids, names and numbers from the records they get.
+/// <summary>
+/// The only code that starts a span or sets an attribute, so a reviewer finds every attribute in this one file.
+/// The types of the parameters do not keep free text out.
+/// The methods read only ids, names and numbers from the records they get.
+/// </summary>
 public static class Spans
 {
     public const string SourceName = "Cade";
@@ -51,7 +55,7 @@ public static class Spans
             ?.SetTag("cade.night", night.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
             .SetTag("cade.repository", repository.Value);
 
-    // A value that is absent or cannot be read starts a trace of its own.
+    /// <summary>A trace parent that is absent or cannot be read starts a trace of its own.</summary>
     public static Activity? StartDelivery(OutboxAction action)
     {
         var name = OutboxActionTypeNames.Name(action.Type);
@@ -64,7 +68,7 @@ public static class Spans
             .SetTag("cade.task.attempt", action.Attempt);
     }
 
-    // A null state is a lost lease.
+    /// <summary>A null state is a lost lease.</summary>
     public static void EndAttempt(Activity? span, TaskState? state)
     {
         span?.SetTag("cade.task.state", state is { } left ? TaskStateNames.Name(left) : "lease_lost");
@@ -77,7 +81,7 @@ public static class Spans
     public static void EndStage(Activity? span, TaskState next) =>
         span?.SetTag("cade.task.next_state", TaskStateNames.Name(next));
 
-    // The model is the configured one, because the model a session reports is text the sandbox printed.
+    /// <summary>The model is the configured one, because the model a session reports is text the sandbox printed.</summary>
     public static void EndRun(Activity? span, RunReport report, AgentProfile profile)
     {
         var telemetry = report.Record.Telemetry;
@@ -118,16 +122,19 @@ public static class Spans
         Fail(span);
     }
 
-    // A description would be the text of an exception, so the status has none.
+    /// <summary>A description would be the text of an exception, so the status has none.</summary>
     public static void Fail(Activity? span) => span?.SetStatus(ActivityStatusCode.Error);
 
-    // Both add an event to the current span, which is the agent step.
+    /// <summary>The current span is the agent step.</summary>
     public static void MarkEnvironmentReady() => Activity.Current?.AddEvent(new ActivityEvent("environment-ready"));
 
+    /// <summary>The current span is the agent step.</summary>
     public static void MarkFirstOutput() => Activity.Current?.AddEvent(new ActivityEvent("first-output"));
 
-    // Runs the work, and marks the span failed when an exception leaves it, except an OperationCanceledException while ct is
-    // cancelled. Without a cancelled token no stop caused it, so a timeout counts as a failure. The exception goes on unchanged.
+    /// <summary>
+    /// Marks the span failed when an exception leaves the work, except an OperationCanceledException while ct is cancelled.
+    /// Without a cancelled token no stop caused it, so a timeout counts as a failure.
+    /// </summary>
     public static async Task<T> InsideAsync<T>(Activity? span, Func<Task<T>> work, CancellationToken ct)
     {
         try

@@ -1,11 +1,13 @@
 using Cade.Application.Ports;
-using Cade.Application.Queue;
+using Cade.Application.Ports.Repositories;
+using Cade.Application.Ports.Tasks;
+using Cade.Application.Queue.Leases;
 using Cade.Application.Tasks.Stages;
 using Cade.Application.Telemetry;
 using Cade.Application.Workspaces;
 using Cade.Domain.Errors;
 using Cade.Domain.Runs;
-using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 using Microsoft.Extensions.Logging;
 
 namespace Cade.Application.Tasks;
@@ -16,13 +18,10 @@ public sealed class TaskPipeline(
 {
     private readonly Dictionary<TaskState, ITaskStage> _stages = stages.ToDictionary(step => step.State);
 
-    // Runs the attempt until the task leaves the leased states.
-    // Returns the state the task was left in, or null when the lease was lost.
+    /// <summary>Null when the lease was lost.</summary>
     public async Task<TaskState?> RunAsync(Claim claim, CancellationToken ct)
     {
         var attempt = new Attempt(claim);
-        // Without the secrets the redactor turns every text into WithheldReason.
-        // A stop hands back its constant reason unredacted, so it stays readable when the secrets cannot be loaded.
         var redact = SecretRedaction.For(secrets, SecretRedaction.WithheldReason);
         var state = TaskState.Running;
         try
@@ -60,9 +59,7 @@ public sealed class TaskPipeline(
         }
     }
 
-    // Every write uses CancellationToken.None, because a settled outcome must never be lost to a stop.
-    // A Cancelled result spends the attempt unless a stop is pending, so a stage cannot return it to retry for free.
-    // RequeueAsync leaves the task queued or in needs_human, so a requeue ends the attempt.
+    /// <summary>Every write uses CancellationToken.None, because a settled outcome must never be lost to a stop.</summary>
     private async Task<TaskState> WriteAsync(
         Attempt attempt, TaskState state, StageResult result, Func<string, string> redact, CancellationToken ct)
     {
@@ -95,8 +92,10 @@ public sealed class TaskPipeline(
         }
     }
 
-    // Every hand-back uses CancellationToken.None, because a cancelled attempt must still be handed back.
-    // A stop hands the task back with RequeueAsync and spendsAttempt false, which spends no attempt.
+    /// <summary>
+    /// Every hand-back uses CancellationToken.None, because a cancelled attempt must still be handed back.
+    /// The stop arm passes its constant reason unredacted, so that it stays readable when the secrets cannot be loaded.
+    /// </summary>
     private async Task<TaskState?> RecoverAsync(
         Attempt attempt, TaskState state, Exception exception, Func<string, string> redact, bool stopped)
     {

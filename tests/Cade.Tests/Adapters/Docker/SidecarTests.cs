@@ -1,7 +1,8 @@
 using System.Globalization;
-using Cade.Adapters.Local.Harness;
-using Cade.Application.Ports;
+using Cade.Adapters.Local.Harness.Sidecars;
+using Cade.Application.Ports.Runs;
 using Cade.Application.Sandbox;
+using Cade.Application.Sandbox.Environments;
 using Cade.Application.Verification;
 using Cade.Domain.Errors;
 using Cade.Domain.Runs;
@@ -113,7 +114,7 @@ public sealed class SidecarTests : IAsyncLifetime
     private SidecarSpec ClaushhSpec()
     {
         var path = Path.Combine(RepositoryRoot.Path, "harness", "projects", "claushh", "sidecars.json");
-        var definition = Assert.Single(ProjectFiles.ParseSidecars(path, File.ReadAllText(path)));
+        var definition = Assert.Single(SidecarsFileParser.Parse(path, File.ReadAllText(path)));
         var run = RunId.For(
             TaskId.Parse("t" + Guid.NewGuid().ToString("N")), new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero));
         return new SidecarSpec(

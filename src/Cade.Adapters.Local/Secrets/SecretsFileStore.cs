@@ -77,8 +77,6 @@ internal sealed class SecretsFileStore(string path, IEnumerable<RequiredSecret> 
                 continue;
             }
 
-            // The message names the key only when it is a registered key, because the file may hold a line that is not a
-            // key name and the message must never print it. scripts/lib/secrets.sh applies the same rule.
             throw new InvalidInputException(
                 required.Any(item => item.Key.Value == entry.Key)
                     ? $"Secrets file '{path}' sets {entry.Key} more than once."

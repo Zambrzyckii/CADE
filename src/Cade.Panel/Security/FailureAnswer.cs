@@ -2,16 +2,19 @@ using Cade.Domain.Errors;
 
 namespace Cade.Panel.Security;
 
-// An exception that leaves the pipeline is logged by Kestrel as it is, and its bare 500 has none of the headers.
 internal sealed class FailureAnswer(RequestDelegate next, FailureText failureText, ILogger<FailureAnswer> logger)
 {
     private const string NoCause = "The panel could not answer the request.";
 
+    /// <summary>
+    /// The headers are copied first and written back after Clear, because a later part may leave some that no longer fit.
+    /// A request that was aborted means that the browser went away, which is no failure and is not logged.
+    /// A started answer is aborted, because its status is gone and only a broken connection tells that it is not whole.
+    /// </summary>
     public async Task InvokeAsync(HttpContext context)
     {
         var response = context.Response;
 
-        // Only the headers of the policy stand now. A later part may leave some, such as a length, that no longer fit.
         var kept = response.Headers.ToArray();
         try
         {
@@ -20,14 +23,12 @@ internal sealed class FailureAnswer(RequestDelegate next, FailureText failureTex
         catch (Exception exception) when (exception is OperationCanceledException or IOException
             && context.RequestAborted.IsCancellationRequested)
         {
-            // The browser went away, which is no failure of the panel.
         }
         catch (Exception exception)
         {
             Log.RequestFailed(logger, failureText.Of(exception));
             if (response.HasStarted)
             {
-                // The status is gone already, so only a broken connection tells that the answer is not whole.
                 context.Abort();
                 return;
             }
@@ -38,12 +39,10 @@ internal sealed class FailureAnswer(RequestDelegate next, FailureText failureTex
                 response.Headers[name] = value;
             }
 
-            // A stored value that the code cannot read is for the owner to see, with its table and its row.
             await WriteAnswerAsync(context, exception is StoredDataException ? failureText.MessageOf(exception) : NoCause);
         }
     }
 
-    // The API answers in JSON, as its client reads it. Error is what a path below /api answers with.
     private static Task WriteAnswerAsync(HttpContext context, string error)
     {
         context.Response.StatusCode = StatusCodes.Status500InternalServerError;

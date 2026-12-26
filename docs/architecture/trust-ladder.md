@@ -100,7 +100,8 @@ result of the attempt knows which one applies, see [Intake](intake.md#label-repa
 
 ### Gate comment
 
-`GateComment.For(gate, proposal)` in `src/Cade.Application/Intake/GateComment.cs` builds the comment of the pull request.
+`GateComment.For(gate, proposal)` in `src/Cade.Application/Intake/PostedComments/GateComment.cs` builds the comment of the pull
+request.
 
 1. `CADE put this pull request in the category <category>.`
 2. `No rule of the policy gate fired.` when nothing fired. Otherwise `These rules need the owner's decision.`, a blank

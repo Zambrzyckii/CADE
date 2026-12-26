@@ -9,10 +9,10 @@ requests were merged or closed and starts the fix round of an external review. A
 `Cade:Intake:Repositories`. It turns the owner's issues into tasks, see [Intake](intake.md). A sixth service, the night
 loop, runs under the same condition. Inside a window of the night it sweeps each of those repositories for problems and
 judges what it found, see [Night loop](#night-loop). Before the first claim, a
-startup sweep clears what a dead worker left on the host. The loops are in `src/Cade.Application/Queue/`,
-`src/Cade.Application/Outbox/`, `src/Cade.Application/Intake/`, `src/Cade.Application/Night/` and
+startup sweep clears what a dead worker left on the host. The loops are in `src/Cade.Application/Queue/` and its
+sub-folder `Recovery/`, `src/Cade.Application/Outbox/Dispatch/`, `src/Cade.Application/Intake/`, `src/Cade.Application/Night/` and
 `src/Cade.Application/Delivery/`, and the hosted services that call them are in
-`src/Cade.Worker/Hosting/`. `cade worker` runs them, see [Overview](overview.md#the-commands). The queue is
+`src/Cade.Worker/Hosting/Loops/`. `cade worker` runs them, see [Overview](overview.md#the-commands). The queue is
 described in [Task queue](task-queue.md), the pipeline in [Task pipeline](task-pipeline.md) and the outbox in
 [Outbox](outbox.md).
 
@@ -96,16 +96,16 @@ before it claims again, so one failing task does not stop the worker or spin it.
 
 ### Polling services
 
-`ReaperService`, `OutboxDispatcherService`, `MergeObserverService`, `IssuePollerService` and `NightLoopService` derive from
-`PollingService` in `src/Cade.Worker/Hosting/PollingService.cs`, which runs the same loop for all five. Each service passes the name of
-its loop, its wait and its logger to the base, and its `TickAsync` runs one pass of the type it drives. Each service
-reads its interval once, in its constructor. The loop runs the first tick as soon as the host starts the service and
-waits after every tick, so a wait runs from the end of one tick to the start of the next. An `OperationCanceledException`
-after the stop was requested ends the loop without a log line and without a wait. Any other exception is logged as
-`The <loop> loop failed and goes on`, with the loop name `reaper`, `outbox dispatcher`, `merge observer`,
-`issue poller` or `night loop`, and the loop waits before it ticks again, so one failed tick neither stops the worker nor makes it spin.
-A stop during the wait ends the loop. `WaitAfter(failed)` gives the wait after each tick. It is the wait the service
-passed, whether the tick failed or not, and only `ReaperService` overrides it.
+`ReaperService`, `OutboxDispatcherService`, `MergeObserverService`, `IssuePollerService` and `NightLoopService` derive
+from `PollingService` in `src/Cade.Worker/Hosting/Loops/PollingService.cs`, which runs the same loop for all five. Each
+service passes the name of its loop, its wait and its logger to the base, and its `TickAsync` runs one pass of the type
+it drives. Each service reads its interval once, in its constructor. The loop runs the first tick as soon as the host
+starts the service and waits after every tick, so a wait runs from the end of one tick to the start of the next. An
+`OperationCanceledException` after the stop was requested ends the loop without a log line and without a wait. Any other
+exception is logged as `The <loop> loop failed and goes on`, with the loop name `reaper`, `outbox dispatcher`,
+`merge observer`, `issue poller` or `night loop`, and the loop waits before it ticks again, so one failed tick neither
+stops the worker nor makes it spin. A stop during the wait ends the loop. `WaitAfter(failed)` gives the wait after each
+tick. It is the wait the service passed, whether the tick failed or not, and only `ReaperService` overrides it.
 
 ### Reaper
 
@@ -252,7 +252,7 @@ outcome of a limit. A triage that passed the check just before the end of the wi
 | The window has ended | `window_ended` |
 | The runs started in this night are at `MaxRunsPerNight`, or their cost is at `MaxCostUsdPerNight` | `cap_reached`, with the key of the cap in the reason |
 
-The caps count what was started and not what was recorded. `NightRuns` in `src/Cade.Application/Night/NightRuns.cs` starts
+The caps count what was started and not what was recorded. `NightRuns` in `src/Cade.Application/Night/JobRuns/NightRuns.cs` starts
 both kinds of run. Right before a run it adds one run and the whole budget of the kind, `Cade:Sweep:MaxBudgetUsd` or
 `Cade:Triage:MaxBudgetUsd`, to `runs_started` and `cost_usd` of the job, and nothing runs when that write fails. After the
 run it replaces the budget with the cost that the run reported. When that second write fails, it logs a warning and the

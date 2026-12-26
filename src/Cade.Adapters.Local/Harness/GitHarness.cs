@@ -1,7 +1,10 @@
+using Cade.Adapters.Local.Harness.Policy;
+using Cade.Adapters.Local.Harness.Sidecars;
+using Cade.Adapters.Local.Harness.Verification;
 using Cade.Application.Policy;
 using Cade.Application.Ports;
 using Cade.Application.Prompts;
-using Cade.Application.Sandbox;
+using Cade.Application.Sandbox.Mounts;
 using Cade.Application.Verification;
 using Cade.Domain.Errors;
 using Cade.Domain.Harness;
@@ -55,13 +58,13 @@ internal sealed class GitHarness(HarnessLayout layout) : IHarness
     public VerificationRules ReadVerification(RepositoryId repository)
     {
         var path = layout.VerificationFile(repository);
-        return ProjectFiles.ParseVerification(layout.ProjectName(repository), path, ReadFile(path));
+        return VerificationFileParser.Parse(layout.ProjectName(repository), path, ReadFile(path));
     }
 
     public IReadOnlyList<SidecarDefinition> ReadSidecars(RepositoryId repository)
     {
         var path = layout.SidecarsFile(repository);
-        return ReadOptional(path) is { } json ? ProjectFiles.ParseSidecars(path, json) : [];
+        return ReadOptional(path) is { } json ? SidecarsFileParser.Parse(path, json) : [];
     }
 
     public ProjectName? ProjectOf(RepositoryId repository) => layout.ProjectOf(repository);
@@ -69,7 +72,7 @@ internal sealed class GitHarness(HarnessLayout layout) : IHarness
     public ProjectPolicy ReadPolicy(RepositoryId repository)
     {
         var path = layout.PolicyFile(repository);
-        return ProjectFiles.ParsePolicy(path, ReadFile(path));
+        return PolicyFileParser.Parse(path, ReadFile(path));
     }
 
     private static WorkingTreeState StateOf(bool dirty) => dirty ? WorkingTreeState.Dirty : WorkingTreeState.Clean;

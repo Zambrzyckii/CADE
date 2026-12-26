@@ -1,17 +1,17 @@
-using Cade.Application.Ports;
+using Cade.Application.Ports.Repositories;
+using Cade.Application.Ports.Tasks;
 using Cade.Application.Queue;
 using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 using Microsoft.Extensions.Logging;
 
 namespace Cade.Application.Intake;
 
 public sealed class IssueClosures(IRepositoryHost host, IIssueLedger issueLedger, ILogger<IssuePoller> logger)
 {
-    // Returns the tasks this call moved to closed. A task whose issue is in the list has an open issue, so only the other
-    // tasks cost a request.
     public async Task<IReadOnlySet<TaskKey>> CloseAsync(
         RepositoryId repository, IReadOnlyList<IssueTask> tasks, IReadOnlyList<IssueSnapshot> listed, SecretSet loaded,
         CancellationToken ct)

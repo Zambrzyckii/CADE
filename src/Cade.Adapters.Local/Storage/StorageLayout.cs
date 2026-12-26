@@ -42,8 +42,6 @@ internal sealed class StorageLayout
 
     public string Archives { get; }
 
-    // CADE runs where Unix file modes exist, and this is the one place that decides the platform. The guard attribute
-    // lets the analyzer accept the file mode calls that sit behind this check.
     [UnsupportedOSPlatformGuard("windows")]
     internal static bool HasUnixFileModes => !OperatingSystem.IsWindows();
 

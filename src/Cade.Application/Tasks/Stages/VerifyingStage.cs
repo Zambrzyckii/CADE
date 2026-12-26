@@ -1,11 +1,13 @@
-using Cade.Application.Intake;
+using Cade.Application.Intake.Failures;
 using Cade.Application.Ports;
+using Cade.Application.Ports.Repositories;
+using Cade.Application.Ports.Runs;
 using Cade.Application.Queue;
 using Cade.Application.Verification.Changes;
 using Cade.Application.Verification.Checks;
 using Cade.Application.Verification.Ladder;
 using Cade.Domain.Errors;
-using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 
 namespace Cade.Application.Tasks.Stages;
 
@@ -15,8 +17,6 @@ public sealed class VerifyingStage(
 {
     public TaskState State => TaskState.Verifying;
 
-    // The check output comes from containers that run the project's code, so the report is redacted whole before it is stored
-    // or used. The fallback is one line without '|', which keeps a summary valid for the PR body and a task reason.
     public async Task<StageResult> RunAsync(Attempt attempt, CancellationToken ct)
     {
         var head = attempt.RequiredLatestRun;

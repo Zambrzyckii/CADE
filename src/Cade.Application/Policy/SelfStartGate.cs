@@ -1,6 +1,5 @@
 namespace Cade.Application.Policy;
 
-// Whether CADE may sweep a repository and file findings on its own.
 public abstract record SelfStartGate
 {
     public static readonly SelfStartGate Default = new Thresholds(MinimumPullRequests: 20, MinimumMergedAsIsPercent: 60);

@@ -1,6 +1,10 @@
 using System.Globalization;
 using Cade.Application.Intake;
+using Cade.Application.Night.JobRuns;
+using Cade.Application.Night.Sweep;
+using Cade.Application.Night.Triage;
 using Cade.Application.Ports;
+using Cade.Application.Ports.Night;
 using Cade.Application.Tasks;
 using Cade.Application.Telemetry;
 using Cade.Domain.Errors;
@@ -22,8 +26,6 @@ public sealed class NightLoop(
 
     private static readonly JobEnd Done = new(JobOutcome.Done, Reason: null);
 
-    // Inside the window every configured repository gets one night, in configuration order. A repository that fails is logged
-    // and the next one goes on. An error during a stop is logged too, because it can lose what a run has paid for.
     public async Task TickAsync(CancellationToken ct)
     {
         await EndInterruptedAsync(ct);
@@ -50,8 +52,6 @@ public sealed class NightLoop(
         }
     }
 
-    // Ticks follow one another and one worker owns the database, so no run is in progress here and every job without an
-    // outcome was interrupted. That holds outside the window too, where an earlier night may have left one.
     private async Task EndInterruptedAsync(CancellationToken ct)
     {
         foreach (var job in await jobs.EndInterruptedAsync(Interrupted, ct))
@@ -60,9 +60,10 @@ public sealed class NightLoop(
         }
     }
 
-    // The job is written before anything else happens, so a night that starts leaves a row whatever comes next. A repository
-    // that has one is done for this night, however it ended.
-    // The end is written with CancellationToken.None, because a settled night must not be lost to a stop.
+    /// <summary>
+    /// The job is opened before anything else happens, so a night that starts is recorded whatever comes next.
+    /// The end is written with CancellationToken.None, because a settled night must not be lost to a stop.
+    /// </summary>
     private async Task VisitAsync(IntakeRepository configured, NightWindow window, CancellationToken ct)
     {
         var repository = RepositoryId.Parse(configured.Repository);
@@ -91,8 +92,9 @@ public sealed class NightLoop(
         Spans.EndNight(span, outcome);
     }
 
-    // Every failure becomes an end, because a job without one counts as interrupted. Only a stop leaves the job open. A
-    // failed run makes the whole night failed, and its reason stands before the one that ended the night.
+    /// <summary>
+    /// Every failure becomes an end, because a job without one counts as interrupted, and only a stop leaves the job open.
+    /// </summary>
     private async Task<JobEnd> EndOfAsync(
         JobKey job, RepositoryId repository, BranchName baseBranch, NightWindow window, CancellationToken ct)
     {
@@ -119,7 +121,6 @@ public sealed class NightLoop(
         return new JobEnd(JobOutcome.Failed, string.Join(". ", reasons.Select(reason => reason.TrimEnd('.'))));
     }
 
-    // The checks that need no run, or null when the night may start one.
     private async Task<JobEnd?> FindRefusalAsync(JobKey job, RepositoryId repository, CancellationToken ct)
     {
         try
@@ -141,8 +142,10 @@ public sealed class NightLoop(
         return result.IsOpen ? null : new JobEnd(JobOutcome.GateClosed, result.Rule);
     }
 
-    // The limits are checked before each run, and the triage reads its input only after that. The input lists the open issues
-    // on GitHub, and a failure of that list would hide that a limit ended the night.
+    /// <summary>
+    /// The limits are checked before each run, and the triage reads its input only after that.
+    /// The input lists the open issues on GitHub, and a failure of that list would hide that a limit ended the night.
+    /// </summary>
     private async Task<JobEnd> RunAsync(NightJob job, NightWindow window, List<string> failures, CancellationToken ct)
     {
         if (await FindLimitAsync(RunKind.Sweep, window, ct) is { } beforeSweep)
@@ -190,8 +193,10 @@ public sealed class NightLoop(
             $"{NightOptions.SectionName}:{key} was reached before the {name}, {used.ToString(CultureInfo.InvariantCulture)}");
     }
 
-    // A stop ends a run with an outcome of its own, so a failed run of a stopping worker says nothing about the run and
-    // leaves the job open. A run that ended well did so before the stop.
+    /// <summary>
+    /// A stop ends a run with an outcome of its own.
+    /// So a failed run of a stopping worker says nothing about the run and leaves the job open.
+    /// </summary>
     private async Task RecordAsync(NightJob job, NightRunResult result, List<string> failures, CancellationToken ct)
     {
         switch (result)
@@ -213,7 +218,6 @@ public sealed class NightLoop(
         }
     }
 
-    // The preflight refuses a repository without a project.
     private NightJob NightJobFor(JobKey job, RepositoryId repository, BranchName baseBranch, NightWindow window) => new(
         Key: job,
         Repository: repository,
@@ -223,6 +227,4 @@ public sealed class NightLoop(
         Night: window.Night);
 
     private string Redact(string text) => SecretRedaction.For(secrets, SecretRedaction.WithheldReason)(text);
-
-    private sealed record JobEnd(JobOutcome Outcome, string? Reason);
 }

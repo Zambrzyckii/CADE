@@ -38,7 +38,6 @@ function pageOf(now: NowResponse) {
   const nightCards = now.lastNights.flatMap(night => (night.run ? [workOfNight(night, night.run)] : []));
   const working = workingAgents(now);
   const leased = now.onTheLine.filter(isLeased);
-  // One live lease shows a worker that lives, also when no agent works, as in the checks or at the gate.
   const stopped = working === 0 && leased.length > 0 && leased.every(task => task.interrupted);
   return {
     title: stopped ? 'The worker has stopped' : titleOf(working),
@@ -88,7 +87,6 @@ function subOf(now: NowResponse): string {
   return sentences.join(' ');
 }
 
-// The cost is not known while the night has no outcome.
 function resultOf(night: NightLine): string {
   const findings = countWord(night.findings, 'finding');
   return night.costUsd === null ? findings : `${findings}, ${moneyWord(night.costUsd)}`;

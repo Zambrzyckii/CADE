@@ -1,14 +1,15 @@
 using System.Text.Json;
-using Cade.Adapters.ClaudeCode;
-using Cade.Application.Intake;
+using Cade.Adapters.ClaudeCode.Answers.Verdict;
+using Cade.Application.Intake.Commands;
 using Cade.Application.Outbox;
 using Cade.Application.Queue;
 using Cade.Domain.Findings;
 using Cade.Domain.Jobs;
-using Cade.Domain.Repositories;
+using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 
 namespace Cade.Tests.Domain;
 

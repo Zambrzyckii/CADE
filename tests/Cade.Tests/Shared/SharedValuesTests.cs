@@ -15,7 +15,6 @@ using Cade.Application.Secrets;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Secrets;
-using Cade.Tests.Support;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 

@@ -22,7 +22,7 @@ internal static class RunEventCodec
     private const string RunFinishedType = "run-finished";
     private const long LongestDurationMs = long.MaxValue / TimeSpan.TicksPerMillisecond;
 
-    // The relaxed encoder keeps the plus of an offset and text outside ASCII as they are, and no page embeds these bytes.
+    /// <summary>The relaxed encoder keeps the plus of an offset and text outside ASCII. No page embeds these bytes.</summary>
     private static readonly JsonSerializerOptions Options = new()
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
@@ -83,8 +83,6 @@ internal static class RunEventCodec
         return JsonSerializer.SerializeToUtf8Bytes(dto, Options);
     }
 
-    // False for a version or a type the codec does not know, for a word of a kind or an outcome it does not know, and for
-    // anything that is no such JSON.
     public static bool TryRead(ReadOnlySpan<byte> value, string? traceParent, [NotNullWhen(true)] out RunEvent? runEvent)
     {
         runEvent = null;
@@ -125,23 +123,4 @@ internal static class RunEventCodec
                 outcome, TimeSpan.FromMilliseconds(dto.DurationMs.Value), dto.Turns, dto.CostUsd),
         _ => null,
     };
-
-    // The order of the members is the order on the wire.
-    private sealed record RunEventDto(int V, string? Type, string? Run, int? Seq, string? At)
-    {
-        public string? Kind { get; init; }
-        public string? Model { get; init; }
-        public string? Task { get; init; }
-        public int? Attempt { get; init; }
-        public long? Job { get; init; }
-        public string? Text { get; init; }
-        public string? Call { get; init; }
-        public string? Tool { get; init; }
-        public string? Detail { get; init; }
-        public bool? Failed { get; init; }
-        public string? Outcome { get; init; }
-        public long? DurationMs { get; init; }
-        public int? Turns { get; init; }
-        public decimal? CostUsd { get; init; }
-    }
 }

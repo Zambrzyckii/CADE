@@ -8,28 +8,39 @@ type exists today.
 
 - Each technology gets an adapter project of its own, and the framework that hosts an application stays in that
   application. A project is added only when a design asks for it. An interface an adapter project implements lives in
-  `Cade.Application/Ports/`. An internal seam lives with its feature (`IOutboxHandler` in `Outbox/`, `ILadderRung` in
-  `Verification/Ladder/`, `IRunStep` in `Runs/Steps/`, the task stage interface in `Tasks/Stages/`).
+  `Cade.Application/Ports/` or a sub-folder of it. `Ports/Tasks/` holds the ports of the task queue, of the delivery
+  ledger and the issue ledger and of the outbox, `Ports/Runs/` those that one run works through, `Ports/Repositories/`
+  those of a repository, its lock and its workspaces, `Ports/Night/` those of the night jobs and their findings and
+  `Ports/Panel/` those that only the panel reads, and the five that fit none of them are in `Ports/` itself. An internal
+  seam lives with its feature (`IOutboxHandler` in `Outbox/Dispatch/`, `ILadderRung` in `Verification/Ladder/`,
+  `IRunStep` in `Runs/Steps/`, the task stage interface in `Tasks/Stages/`).
 - Every folder is one concern and the namespace equals the folder, in every project. The exception is `Migrations/`,
   where the migrator expects the SQL files. A folder named for a kind of type (`Names/`) is not allowed.
-- Types that are the language of a port live with the feature that consumes them, not with the port (`Claim`, `Lease`,
-  `NewTask` in `Queue/`, `OpenDelivery` in `Delivery/`).
+- Types that are the language of a port live with the feature that consumes them, not with the port (`Claim` and
+  `Lease` in `Queue/Leases/`, `NewTask` in `Queue/`, `OpenDelivery` in `Delivery/`).
 - `Cade.Application` has one `static partial class Log` per feature folder, in that folder's namespace. `Cade.Worker`
   has `Commands/Log.cs` and `Hosting/Log.cs`, and `Cade.Panel` has `Api/Log.cs`, `Hosting/Log.cs` and `Security/Log.cs`.
   An adapter project keeps its log methods in one root `Log.cs`. No class logs through its own `[LoggerMessage]` methods.
 - `Cade.Adapters.Local` is the reference layout for an adapter.
 - `Cade.Worker` has three folders. `CommandLine/` holds the argument grammar, exit codes and output. `Commands/` holds
-  the three commands and `TaskFile`. `Hosting/` holds the host lifecycle, hosted services, `WorkerFailure` and the
-  configuration hygiene.
+  the three commands and `TaskFile`. `Hosting/` holds the host lifecycle and the configuration hygiene, and its
+  sub-folder `Loops/` holds the hosted services, `StartupSignal` and `WorkerFailure`.
 - `Cade.Panel` has three folders of C# code. `Hosting/` holds the host, its options and its hosted services. `Security/`
-  holds the checks of a request, the headers of an answer, the index page, the answer to a request that fails and the text
-  that a log gets for an exception. `Api/` is the folder of the read API and the hub. `Client/` holds the Angular
-  application, see [The client of the panel](#the-client-of-the-panel).
+  holds the checks of a request, the headers of an answer, the index page, the answer to a request that fails and the
+  text that a log gets for an exception. `Api/` holds the route table of the read API, `GitHubLinks`, which belongs to
+  no page, and one folder for each page, which are `Now/`, `Decisions/`, `Agents/`, `Nights/`, `Tasks/` and `Runs/`. A
+  page folder holds the handlers of its routes, the records of its answers and the rules that fill them, and the hub is
+  in `Api/Runs/`. `Client/` holds the Angular application, see [The client of the panel](#the-client-of-the-panel).
 - Extension order in `Program.cs` is meaningful. An extension that needs another one registered first says so with a
   guard that throws with the name of the extension to call. Host reads (environment, current directory) happen inside
   factories, never at registration.
-- One type per file. The one exception is the DTO document of a persisted file, whose nested DTOs share the document's
-  file.
+- One type per file, and the file is named for the type. That holds for every class, record, struct, interface, enum
+  and delegate, a helper of one class included. A type is nested in another type only as a case of a closed
+  hierarchy, which is an abstract type whose nested types derive from it (`StageResult` with its cases).
+- A folder holds at most 12 `.cs` files directly. A folder above that is split by the parts of its feature.
+- A file under `src` has at most 300 lines. A class that grows past that hands one responsibility to a type of its own.
+- The tests under `tests/Cade.Tests/Architecture/Readability` keep these rules, the build checks every doc comment,
+  and `DocPathTests` keeps the paths that the docs name.
 
 ## Naming
 
@@ -59,6 +70,7 @@ type exists today.
 | `Rung` | One evaluation of the verification ladder. Every rung declares `public const string RungName` and `Name => RungName` |
 | `Claim`, `Lease` | An exclusive hold on one stored row, and the time one worker holds a task. The worker is the lease `Holder` |
 | `Store`, `Codec` | A port that persists one kind of thing, and the type that serialises one kind of thing for one store |
+| `Sql` | A static type that holds the statements of one part of a feature and takes the open connection |
 | `Keys` | The secret keys one adapter requires, or the idempotency keys (`OutboxKeys`) |
 | `Layout`, `Location` | Where files live on disk or in the container, and a validated path that always comes from `Parse` |
 | `Kind` | A closed enum of what a thing is for (`TaskKind`, `RunKind`, `PromptKind`, `ChangeKind`) |
@@ -116,10 +128,23 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
 
 ## Comments
 
-- A C# comment states a fact the reader cannot see in the code, the "why", never the mechanics. A comment that narrates
-  a switch or restates a method name is removed.
-- A port contract comment is one rule per sentence and one sentence per line. A paragraph stays only where the rules
-  depend on each other.
+- C# and TypeScript code has no `//` and no `/* */` comment. By default a comment is deleted. What stays is a doc
+  comment on the declaration it belongs to, `///` in C# and `/** */` in TypeScript.
+- A doc comment stays only where a caller or an editor of the member would make a mistake without it. That is a
+  condition that must hold before the call, a result or an exception that a caller would not expect, what `null`, a
+  unit or an inclusive end means, and an order, a number or an unused result that looks like an error. A sentence that
+  says what the member does or returns in the normal case goes, even when it is true.
+- A doc comment never holds a sentence that restates a name or a signature, a narration of the lines below, the
+  mechanics of another layer (a port names no column and no statement of its adapter), who calls the member, or a
+  rule that a test pins by its name, because the red test warns by itself. What a page under `docs/` states is not
+  repeated either, with one exception. A sentence that the second point lets stay stands at the member as well.
+- A doc comment is one `<summary>` and nothing else, with at most three lines of text. It sits on one line when it
+  fits in 130 characters, and a longer one has one sentence per line. Another member is named with
+  `<see cref="..."/>`, which the build checks. A fact about one parameter of a positional record is a sentence of the
+  summary of the record.
+- A fact about one statement inside a body stands in the doc comment of that member and names the statement.
+- The full contract of a port stands on the page under `docs/architecture/` of its feature, one rule per sentence.
+  The member of the port keeps only what the second point lets stay.
 - A magic number that carries a fact is a named constant with the fact in its name (`ContinuationByteMask`,
   `VerdictKeyCount`).
 - A comment that marks a mutable member, a flag or a test hook as a necessary evil is a signal to redesign, not to keep.
@@ -151,7 +176,7 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
   every argument.
 - Enums are multi-line with a trailing comma. A class whose constructor only stores dependencies uses a primary
   constructor. Member order is constants, static fields, instance fields, public members in the order a caller uses
-  them, private helpers in first-call order, nested types last.
+  them, private helpers in first-call order, the cases of a closed hierarchy last.
 - Lines are at most 130 characters. In a validation, the predicate and the message sit on separate lines.
 - Every enum stored in a column of its own has a `<Enum>Names` table beside it, which gives each value one name. The
   SQL in the C# code of the Postgres adapter holds no quoted state, kind, status or action word. Every such value is a
@@ -171,15 +196,16 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
   its marker inside the budget, `PullRequestBody` keeps the room of its `and <n> more files` line inside the budget of
   the change list, `OutputTail` keeps the end of a check's output and `ItemList` turns `|` and line breaks into `?`.
 - A comment built around one part of untrusted text fits that part through `CommentBudget.Fit` in
-  `src/Cade.Application/Intake/CommentBudget.cs`, so that the comment stays within `CommentText.MaxBytes`, above which
-  `PostCommentHandler` refuses it. The composer passes a function that builds the comment with the part cut to a given
-  room by `CommentText.Cut`. `GateComment`, `QuestionComment`, `ReadinessComment` and `WorkflowHoldComment` fit their
-  part this way, and so does `EpicLifecycle` for the titles of the children that are not confirmed as opened. Two comments with
-  untrusted text have a bound of their own. `FailureComment` cuts each of its parts to the same limit and keeps a halving of its own, see [Comment budget](intake.md#comment-budget). The reply of
+  `src/Cade.Application/Intake/PostedComments/CommentBudget.cs`, so that the comment stays within
+  `CommentText.MaxBytes`, above which `PostCommentHandler` refuses it. The composer passes a function that builds the
+  comment with the part cut to a given room by `CommentText.Cut`. `GateComment`, `QuestionComment`, `ReadinessComment`
+  and `WorkflowHoldComment` fit their part this way, and so does `EpicLifecycle` for the titles of the children that are
+  not confirmed as opened. Two comments with untrusted text have a bound of their own. `FailureComment` cuts each of its
+  parts to the same limit and keeps a halving of its own, see [Comment budget](intake.md#comment-budget). The reply of
   `OwnerCommands` to an unknown command quotes the first word of the owner's comment, which is at most
   `OwnerComment.MaxTextBytes` of 8 KiB, because `OwnerComment.Parse` gives `InvalidComment` for a longer comment.
 - A stage prepares the comment it writes with a transition, and `PostCommentHandler` checks it. When the secrets load,
-  the stage passes the comment to `CommentDraft.Prepare` in `src/Cade.Application/Outbox/CommentDraft.cs`, which
+  the stage passes the comment to `CommentDraft.Prepare` in `src/Cade.Application/Outbox/Comments/CommentDraft.cs`, which
   redacts it with the secret set and runs `CommentChecks.Check`, the check of the handler. When that check refuses the
   redacted comment, `Prepare` gives the stage's withheld comment with the reason of the refusal, which never holds the
   comment. Because both run the same check, the handler refuses a prepared comment only when the secrets changed in

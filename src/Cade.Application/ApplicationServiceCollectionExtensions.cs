@@ -1,20 +1,43 @@
 using Cade.Application.Agents;
 using Cade.Application.Composition;
 using Cade.Application.Delivery;
+using Cade.Application.Delivery.Epics;
+using Cade.Application.Delivery.ExternalReview;
+using Cade.Application.Delivery.PullRequests;
 using Cade.Application.Intake;
+using Cade.Application.Intake.Commands;
+using Cade.Application.Intake.Failures;
+using Cade.Application.Intake.FiledIssues;
+using Cade.Application.Intake.Labels;
 using Cade.Application.Night;
-using Cade.Application.Outbox;
-using Cade.Application.Panel;
-using Cade.Application.Ports;
+using Cade.Application.Night.JobRuns;
+using Cade.Application.Night.Sweep;
+using Cade.Application.Night.Triage;
+using Cade.Application.Outbox.Comments;
+using Cade.Application.Outbox.Dispatch;
+using Cade.Application.Outbox.Issues;
+using Cade.Application.Outbox.Labels;
+using Cade.Application.Outbox.PullRequests;
+using Cade.Application.Panel.LiveView;
+using Cade.Application.Ports.Panel;
+using Cade.Application.Ports.Repositories;
+using Cade.Application.Ports.Runs;
 using Cade.Application.Queue;
+using Cade.Application.Queue.Recovery;
 using Cade.Application.Runs;
 using Cade.Application.Runs.Events;
 using Cade.Application.Runs.Kinds;
+using Cade.Application.Runs.Kinds.Fix;
+using Cade.Application.Runs.Kinds.Implement;
 using Cade.Application.Runs.Kinds.Plan;
+using Cade.Application.Runs.Kinds.Review;
 using Cade.Application.Runs.Kinds.Sweep;
 using Cade.Application.Runs.Kinds.Triage;
+using Cade.Application.Runs.Preparation;
 using Cade.Application.Runs.Steps;
 using Cade.Application.Sandbox;
+using Cade.Application.Sandbox.Environments;
+using Cade.Application.Sandbox.Session;
 using Cade.Application.Secrets;
 using Cade.Application.Tasks;
 using Cade.Application.Tasks.Stages;
@@ -23,7 +46,6 @@ using Cade.Application.Verification.Ladder;
 using Cade.Application.Verification.Ladder.Rungs;
 using Cade.Application.Workspaces;
 using Cade.Domain.Secrets;
-using Cade.Domain.Tasks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -124,8 +146,7 @@ public static class ApplicationServiceCollectionExtensions
         return services;
     }
 
-    // The definition is registered as itself, so that FixKind can take the steps of ImplementKind, and as one of the
-    // definitions that RunPreparation, RunService, RunPipeline and ProvenanceFactory resolve a request against.
+    /// <summary>Registered as itself too, because one kind takes the steps of another, as the fix kind does.</summary>
     private static IServiceCollection AddRunKind<TKind>(this IServiceCollection services) where TKind : RunKindDefinition
     {
         services.AddSingleton<TKind>();
@@ -170,7 +191,7 @@ public static class ApplicationServiceCollectionExtensions
         return services;
     }
 
-    // NightLoop also needs AddCadeIntake, for the list of repositories and HarnessPreflight. Only the worker resolves it.
+    /// <summary>Needs <see cref="AddCadeIntake"/> too, for the list of repositories and the harness preflight.</summary>
     private static IServiceCollection AddNight(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddValidatedOptions<NightOptions, NightOptionsValidator>(configuration, NightOptions.SectionName);

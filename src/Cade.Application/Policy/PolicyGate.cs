@@ -12,13 +12,13 @@ public static class PolicyGate
     private const string WorkflowsFolder = GitHubFolder + "/workflows";
     private const string GitHubFolder = ".github";
 
-    // The two folders are listed themselves, because a symlink at either path can bring in workflows without a changed path
-    // under WorkflowPrefix.
+    /// <summary>The two folders are listed themselves, because a symlink at either can bring in workflows.</summary>
     private static readonly string[] WorkflowPaths = [GitHubFolder, WorkflowsFolder, WorkflowPrefix];
 
-    // Pure. The never-alone rules read the whole change set. sizeIgnored is only used when a routine category counts lines.
-    // On a continued pull request ownChanges is what the agent changed in this attempt. Only its workflow files are held,
-    // because CADE pushes nothing else, and the owner's own workflow commits still count for the category.
+    /// <summary>
+    /// The category is read from changes, the whole change set, so the workflow commits of the owner count for it.
+    /// Only the workflow files of ownChanges, the change of the agent in this attempt, are held, as CADE pushes nothing else.
+    /// </summary>
     public static GateResult Evaluate(
         TaskSpec task, IReadOnlyList<string> labels, ChangeSet changes, ChangeSet ownChanges, VerificationReport report,
         ProjectPolicy policy, IReadOnlyList<PathGlob> sizeIgnored)
@@ -62,13 +62,12 @@ public static class PolicyGate
     private static bool TouchesWorkflow(FileChange change) =>
         IsWorkflowPath(change.Path) || (change.Rename is not null && IsWorkflowPath(change.Rename.OldPath));
 
-    // PathGlob is not used, because it compares letter case and this check ignores it.
+    /// <summary><see cref="PathGlob"/> is not used, because it compares letter case and this check ignores it.</summary>
     private static bool IsWorkflowPath(string path) =>
         WorkflowPaths.Any(workflowPath => workflowPath.EndsWith('/')
             ? path.StartsWith(workflowPath, StringComparison.OrdinalIgnoreCase)
             : path.Equals(workflowPath, StringComparison.OrdinalIgnoreCase));
 
-    // A detail names the path that made the rule fire, so a file renamed out of the match shows its old path.
     private static string PathMatching(FileChange change, Func<string, bool> matches) =>
         matches(change.Path) || change.Rename is null ? change.Path : change.Rename.OldPath;
 
@@ -90,7 +89,7 @@ public static class PolicyGate
         }
     }
 
-    // fired keeps the order of NeverAloneCategory.All, so its first rule names the category that ranks first.
+    /// <summary>fired keeps the order of <see cref="NeverAloneCategory.All"/>, so its first rule gives the category.</summary>
     private static string CategoryOf(
         FiredRule[] fired, TaskSpec task, IReadOnlyList<string> labels, IReadOnlyList<FileChange> files,
         ProjectPolicy policy, IReadOnlyList<PathGlob> sizeIgnored)

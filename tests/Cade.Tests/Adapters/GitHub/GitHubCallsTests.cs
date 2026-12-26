@@ -22,9 +22,9 @@ public sealed class GitHubCallsTests
     {
         Exception failure = kind switch
         {
-            "rate limit" => new RateLimitExceededException(new Answer(HttpStatusCode.Forbidden)),
-            "secondary rate limit" => new SecondaryRateLimitExceededException(new Answer(HttpStatusCode.Forbidden)),
-            "abuse" => new AbuseException(new Answer(HttpStatusCode.Forbidden)),
+            "rate limit" => new RateLimitExceededException(new OctokitAnswer(HttpStatusCode.Forbidden)),
+            "secondary rate limit" => new SecondaryRateLimitExceededException(new OctokitAnswer(HttpStatusCode.Forbidden)),
+            "abuse" => new AbuseException(new OctokitAnswer(HttpStatusCode.Forbidden)),
             "429" => new ApiException("Too Many Requests", HttpStatusCode.TooManyRequests),
             "500" => new ApiException("Server Error", HttpStatusCode.InternalServerError),
             "503" => new ApiException("Unavailable", HttpStatusCode.ServiceUnavailable),
@@ -45,7 +45,7 @@ public sealed class GitHubCallsTests
     {
         ApiException failure = status == HttpStatusCode.Unauthorized
             ? new AuthorizationException(status, new InvalidOperationException("Bad credentials"))
-            : new ForbiddenException(new Answer(status));
+            : new ForbiddenException(new OctokitAnswer(status));
 
         var error = await Assert.ThrowsAsync<UnavailableException>(() => FailWith(failure));
 
@@ -116,18 +116,4 @@ public sealed class GitHubCallsTests
 
     private static Task<int> FailWith(Exception failure) =>
         GitHubCalls.Guard(() => Task.FromException<int>(failure), Subject, CancellationToken.None);
-
-    private sealed class Answer(HttpStatusCode status) : IResponse
-    {
-        public object Body => "";
-
-        public IReadOnlyDictionary<string, string> Headers { get; } = new Dictionary<string, string>();
-
-        public ApiInfo ApiInfo => new(
-            new Dictionary<string, Uri>(), [], [], "", new RateLimit(0, 0, 0), TimeSpan.Zero);
-
-        public HttpStatusCode StatusCode => status;
-
-        public string ContentType => "application/json";
-    }
 }

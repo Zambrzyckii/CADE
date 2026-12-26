@@ -3,14 +3,15 @@ using Cade.Application.Secrets;
 
 namespace Cade.Panel.Security;
 
-// The one way from an exception of the panel to a text that may be logged or answered. It never throws, because a throw from
-// a hosted service stops the host, and one from a request reaches the log of Kestrel as it is.
+/// <summary>
+/// Never throws, because a throw from a hosted service stops the host.
+/// A throw from a request would reach the log of Kestrel as it is.
+/// </summary>
 internal sealed class FailureText([FromKeyedServices(SecretStores.Postgres)] ISecretStore secretStore)
 {
-    // For a log. A bug is found by its type and its stack.
+    /// <summary>For a log only, because the text holds the stack.</summary>
     public string Of(Exception exception) => Redacted(exception, static failure => failure.ToString());
 
-    // For an answer, which never holds a stack.
     public string MessageOf(Exception exception) => Redacted(exception, static failure => failure.Message);
 
     private string Redacted(Exception exception, Func<Exception, string> textOf)
@@ -24,7 +25,6 @@ internal sealed class FailureText([FromKeyedServices(SecretStores.Postgres)] ISe
         }
         catch (Exception)
         {
-            // A pattern of the redaction can time out. A text that was not redacted is left out.
         }
 
         return exception.GetType().Name;
