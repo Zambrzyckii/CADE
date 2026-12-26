@@ -15,11 +15,13 @@ internal static class DockerSidecarFactory
             Name = spec.Name.Value,
             Image = spec.Image.Value,
             Env = [.. spec.Environment.Select(e => $"{e.Key}={e.Value}")],
+
             Labels = new Dictionary<string, string>
             {
                 [DockerContainerFactory.RunLabel] = spec.Run.Value,
                 [DockerContainerFactory.RoleLabel] = DockerContainerFactory.SidecarRoleValue
             },
+
             Healthcheck = new HealthcheckConfig
             {
                 Test = ["CMD", .. spec.Ready],
@@ -27,8 +29,10 @@ internal static class DockerSidecarFactory
                 Timeout = HealthTimeout,
                 Retries = HealthRetries
             },
+
             HostConfig = DockerContainerFactory.WithLimits(
                 new HostConfig { Tmpfs = spec.Tmpfs.ToDictionary(path => path, _ => "") }, spec.Network, spec.Limits),
+
             NetworkingConfig = new NetworkingConfig
             {
                 EndpointsConfig = new Dictionary<string, EndpointSettings>
