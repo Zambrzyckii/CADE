@@ -31,8 +31,8 @@ public sealed class FixKind(ImplementKind implement)
                 Prompt: TaskPromptFor(request, instructions, rules),
                 Failure: secrets.Redact(fix.Failure),
                 Handoff: Redacted(secrets, fix.Handoff)),
-            ContinueRequest { Continue: var continued } =>
-                new ContinuePrompt(TaskPromptFor(request, instructions, rules), secrets.Redact(continued.Brief)),
+            ContinueRequest { Continue: var continued } => new ContinuePrompt(
+                TaskPromptFor(request, instructions, rules), secrets.Redact(continued.Brief)),
             _ => throw Unserved(request),
         };
 }
