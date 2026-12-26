@@ -35,15 +35,15 @@ public static partial class CommentText
     /// Invisible characters, the words after the language of a fence and surplus table cells stay hidden.
     /// </summary>
     public static string Inert(string text) =>
-        CodeMentionTagOrBracket().Replace(
-            text.Replace("<!--", "&lt;!--", StringComparison.Ordinal),
-            match => match.Value[0] switch
-            {
-                '@' => InlineCode(match.Value),
-                '<' => "&lt;",
-                '[' => "&#91;",
-                _ => match.Value,
-            });
+        CodeMentionTagOrBracket().Replace(text.Replace("<!--", "&lt;!--", StringComparison.Ordinal), InertPart);
+
+    private static string InertPart(Match match) => match.Value[0] switch
+    {
+        '@' => InlineCode(match.Value),
+        '<' => "&lt;",
+        '[' => "&#91;",
+        _ => match.Value,
+    };
 
     // The check allows a budget of -1, because a marker that stands alone needs no byte for the line break.
     public static string Cut(string text, int maxBytes)

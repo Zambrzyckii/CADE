@@ -32,12 +32,15 @@ public sealed class GatedStage(
         var reviewRun = attempt.RequiredReviewRun;
         var task = attempt.Task;
 
-        if (attempt.Start is AttemptStart.ContinuePullRequest continued
-            && await deliveryLedger.MergeStateOfAsync(task.Key, ct) is { } current and not PullRequestState.Open)
+        if (attempt.Start is AttemptStart.ContinuePullRequest continued)
         {
-            var finished = current == PullRequestState.Merged ? "merged" : "closed";
-            return new StageResult.Transition(
-                TaskState.NeedsHuman, $"pull request #{continued.Number} was {finished} while CADE worked on it");
+            var mergeState = await deliveryLedger.MergeStateOfAsync(task.Key, ct);
+            if (mergeState is { } current and not PullRequestState.Open)
+            {
+                var finished = current == PullRequestState.Merged ? "merged" : "closed";
+                return new StageResult.Transition(
+                    TaskState.NeedsHuman, $"pull request #{continued.Number} was {finished} while CADE worked on it");
+            }
         }
 
         GateResult gate;

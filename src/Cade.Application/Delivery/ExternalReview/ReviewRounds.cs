@@ -93,8 +93,7 @@ public sealed class ReviewRounds(
         }
 
         var fixes = comments
-            .Where(comment => comment.CreatedAt > window.StateSince && !IsOwn(comment)
-                && OwnerComment.Parse(comment.Body) is FixComment)
+            .Where(comment => IsWaitingFix(comment, window))
             .ToList();
         if (fixes.Count == 0)
         {
@@ -139,6 +138,13 @@ public sealed class ReviewRounds(
     }
 
     private static bool HasText(string body) => !string.IsNullOrWhiteSpace(body);
+
+    private static bool IsWaitingFix(IssueCommentSnapshot comment, ReviewWindow window)
+    {
+        var isNewAndForeign = comment.CreatedAt > window.StateSince && !IsOwn(comment);
+
+        return isNewAndForeign && OwnerComment.Parse(comment.Body) is FixComment;
+    }
 
     private static bool IsOwn(IssueCommentSnapshot comment) =>
         comment.Body.Contains(OutboxMarker.Prefix, StringComparison.Ordinal);

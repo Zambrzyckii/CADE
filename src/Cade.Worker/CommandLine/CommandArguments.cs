@@ -36,24 +36,35 @@ internal abstract record CommandArguments
         var values = new Dictionary<string, string>();
         for (var i = 0; i < options.Length; i += 2)
         {
-            if (options[i] is not (RepoOption or TaskOption or BaseOption or PriorityOption)
-                || !values.TryAdd(options[i], options[i + 1]))
+            var isKnownOption = options[i] is RepoOption or TaskOption or BaseOption or PriorityOption;
+            if (!isKnownOption || !values.TryAdd(options[i], options[i + 1]))
             {
                 return null;
             }
         }
 
         var priority = 0;
-        if (values.TryGetValue(PriorityOption, out var text)
-            && !int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out priority))
+        var hasPriority = values.TryGetValue(PriorityOption, out var text);
+        if (hasPriority && !int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out priority))
         {
             return null;
         }
 
-        return values.TryGetValue(RepoOption, out var repository)
-            && values.TryGetValue(TaskOption, out var taskPath)
-            && values.TryGetValue(BaseOption, out var baseBranch)
-            ? new EnqueueArguments(taskPath, repository, baseBranch, priority)
-            : null;
+        if (!values.TryGetValue(RepoOption, out var repository))
+        {
+            return null;
+        }
+
+        if (!values.TryGetValue(TaskOption, out var taskPath))
+        {
+            return null;
+        }
+
+        if (!values.TryGetValue(BaseOption, out var baseBranch))
+        {
+            return null;
+        }
+
+        return new EnqueueArguments(taskPath, repository, baseBranch, priority);
     }
 }

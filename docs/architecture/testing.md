@@ -154,9 +154,11 @@ project sets a package version, that the shared build files declare no reference
 project. `RepositoryConstructionTests` is described below. `DocPathTests` checks that every path which `CLAUDE.md` or a
 page under `docs/` names exists. The tests under `tests/Cade.Tests/Architecture/Readability` keep the readability rules
 that the Conventions state under [Structure and folders](conventions.md#structure-and-folders) and
-[Comments](conventions.md#comments) for every project of `ProjectRules.All` and for `tests/Cade.Tests`. These tests have
-no Docker trait, so they run in the fast set. A row of `ProjectRules.All` changes only when the dependency rules change,
-never to make a build pass. The rules, the table and the tests are described in [Solution](solution.md).
+[Comments](conventions.md#comments) for every project of `ProjectRules.All` and for `tests/Cade.Tests`.
+`StatementRuleTests` keeps the first three rules under [Statements](conventions.md#statements) for the projects of
+`ProjectRules.All` only. These tests have no Docker trait, so they run in the fast set. A row of `ProjectRules.All`
+changes only when the dependency rules change, never to make a build pass. The rules, the table and the tests are
+described in [Solution](solution.md).
 
 ### Workspace git trust
 

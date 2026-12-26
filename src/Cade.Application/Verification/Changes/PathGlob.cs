@@ -78,9 +78,9 @@ public sealed record PathGlob
             return false;
         }
 
-        return pathIndex < path.Length
-            && MatchSegment(pattern[patternIndex], path[pathIndex])
-            && MatchSegments(pattern, patternIndex + 1, path, pathIndex + 1);
+        var matchesHere = pathIndex < path.Length && MatchSegment(pattern[patternIndex], path[pathIndex]);
+
+        return matchesHere && MatchSegments(pattern, patternIndex + 1, path, pathIndex + 1);
     }
 
     /// <summary>

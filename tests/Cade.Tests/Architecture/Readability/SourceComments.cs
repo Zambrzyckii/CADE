@@ -1,10 +1,13 @@
+using System.Text;
+using System.Text.RegularExpressions;
+
 namespace Cade.Tests.Architecture.Readability;
 
 /// <summary>
 /// Knows of C# only text, character literals and comments, and does not follow the holes of an interpolated text.
 /// A quote or a line break inside a hole can therefore hide a comment or invent one.
 /// </summary>
-internal static class SourceComments
+internal static partial class SourceComments
 {
     private const int LineCommentSlashes = 2;
     private const int DocCommentSlashes = 3;
@@ -36,6 +39,21 @@ internal static class SourceComments
         ];
     }
 
+    // Every text and character literal becomes zeros and every comment becomes spaces, so the lines keep their numbers.
+    public static string CodeOnly(string code)
+    {
+        var only = new StringBuilder(code.Length);
+        var at = 0;
+        while (at < code.Length)
+        {
+            var end = EndOfToken(code, at);
+            only.Append(Masked(code, at, end));
+            at = end;
+        }
+
+        return only.ToString();
+    }
+
     private static IEnumerable<(int Line, int At)> Comments(string code)
     {
         var line = 1;
@@ -51,6 +69,17 @@ internal static class SourceComments
             line += code.AsSpan(at, end - at).Count('\n');
             at = end;
         }
+    }
+
+    private static string Masked(string code, int at, int end)
+    {
+        var token = code[at..end];
+        if (IsAt(code, at, "/*") || IsAt(code, at, "//"))
+        {
+            return MaskText().Replace(token, " ");
+        }
+
+        return code[at] is '"' or '\'' ? MaskText().Replace(token, "0") : token;
     }
 
     private static bool IsLineComment(string code, int at) =>
@@ -172,4 +201,7 @@ internal static class SourceComments
         var found = code.IndexOf(closing, at);
         return found < 0 ? code.Length : found;
     }
+
+    [GeneratedRegex(@"[^\n]")]
+    private static partial Regex MaskText();
 }

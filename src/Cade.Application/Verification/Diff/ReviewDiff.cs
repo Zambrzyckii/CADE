@@ -97,9 +97,11 @@ public static class ReviewDiff
     {
         PackageLockChangeKind.Added => $"added {change.Name} {change.NewVersion ?? Unversioned}",
         PackageLockChangeKind.Removed => $"removed {change.Name} {change.OldVersion ?? Unversioned}",
-        PackageLockChangeKind.VersionChanged =>
-            $"changed {change.Name} {change.OldVersion ?? Unversioned} to {change.NewVersion ?? Unversioned}",
+        PackageLockChangeKind.VersionChanged => DescribeVersionChange(change),
         PackageLockChangeKind.SourceChanged => $"changed source of {change.Name} {change.NewVersion ?? Unversioned}",
         _ => throw new ArgumentOutOfRangeException(nameof(change), change.Kind, "Unknown package lock change kind."),
     };
+
+    private static string DescribeVersionChange(PackageLockChange change) =>
+        $"changed {change.Name} {change.OldVersion ?? Unversioned} to {change.NewVersion ?? Unversioned}";
 }

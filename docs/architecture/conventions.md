@@ -159,6 +159,19 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
   (what, called by, inputs, exit codes or output lines). Inside, a comment only where the "why" is not visible. A rule
   set mirrored from C# is stated once in the header as a numbered list that matches the docs page.
 
+## Statements
+
+- A lambda does not start a line of an argument list. It stands on the line of its call, or it gets a name, as a
+  variable above the call or as a method.
+- A condition does not continue on a next line with `||` or `&&`. It is split into checks that return one after
+  another, or its parts get names.
+- An arm of a switch expression starts its pattern and its result on one line, and a pattern does not continue on a
+  next line with `or`, `and` or `when`. An arm that does not fit calls a method named for its case.
+- An object with more than one nested `new` is built in named steps, or its parts are set apart by blank lines.
+- A run of statements is set apart by blank lines into the steps it takes.
+- `StatementRuleTests` keeps the first three points for the projects of `ProjectRules.All`, and no test keeps the
+  last two. The filter of a `catch` may start the line below its `catch`, because it is no part of a pattern.
+
 ## Construction
 
 - Required facts are positional parameters. `init` without `required` is allowed only for an optional member with a

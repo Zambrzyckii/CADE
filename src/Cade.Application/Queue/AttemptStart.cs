@@ -18,8 +18,8 @@ public abstract record AttemptStart
         {
             PullRequestState.Open => new ContinuePullRequest(link.Number, lastPushed, request, source),
             PullRequestState.Merged => new Refused($"pull request #{link.Number} was merged before CADE continued it"),
-            PullRequestState.Closed when !retriedAfterFinish =>
-                new Refused($"pull request #{link.Number} was closed before CADE continued it"),
+            PullRequestState.Closed when !retriedAfterFinish => new Refused(
+                $"pull request #{link.Number} was closed before CADE continued it"),
             PullRequestState.Closed => new Fresh(),
             _ => throw new ArgumentOutOfRangeException(nameof(link), link.State, "Unknown pull request state."),
         };

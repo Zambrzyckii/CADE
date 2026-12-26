@@ -74,19 +74,17 @@ public sealed class VerifierRunner(
             Network: network,
             Role: SandboxRole.Verifier);
         var tail = new OutputTail(MaxOutputBytes);
-        var exit = await session.RunAsync(
-            spec,
-            async line =>
+        Func<OutputLine, ValueTask> write = async line =>
+        {
+            await output.WriteAsync(line);
+            if (line.Channel == OutputChannel.StdOut)
             {
-                await output.WriteAsync(line);
-                if (line.Channel == OutputChannel.StdOut)
-                {
-                    tail.Add(line.Text);
-                }
-            },
-            TimeSpan.FromSeconds(check.TimeoutSeconds) + ContainerGrace,
-            SecretSet.Empty,
-            ct);
+                tail.Add(line.Text);
+            }
+        };
+
+        var exit = await session.RunAsync(
+            spec, write, TimeSpan.FromSeconds(check.TimeoutSeconds) + ContainerGrace, SecretSet.Empty, ct);
         var status = exit.Termination == Termination.TimedOut
             ? CheckStatus.TimedOut
             : exit.ExitCode == 0 ? CheckStatus.Passed : CheckStatus.Failed;

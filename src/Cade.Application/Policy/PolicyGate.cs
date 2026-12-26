@@ -105,11 +105,25 @@ public static class PolicyGate
 
     private static bool Holds(
         RoutineCategory routine, TaskSpec task, IReadOnlyList<string> labels, IReadOnlyList<FileChange> files,
-        IReadOnlyList<PathGlob> sizeIgnored) =>
-        (routine.OnlyPaths.Count == 0 || files.All(change => change.IsCoveredBy(routine.OnlyPaths)))
-        && (routine.Kinds.Count == 0 || routine.Kinds.Contains(task.Kind))
-        && (routine.Labels.Count == 0 || routine.Labels.Any(labels.Contains))
-        && (routine.MaxLines is not { } maxLines || LinesOf(files, sizeIgnored) <= maxLines);
+        IReadOnlyList<PathGlob> sizeIgnored)
+    {
+        if (routine.OnlyPaths.Count > 0 && !files.All(change => change.IsCoveredBy(routine.OnlyPaths)))
+        {
+            return false;
+        }
+
+        if (routine.Kinds.Count > 0 && !routine.Kinds.Contains(task.Kind))
+        {
+            return false;
+        }
+
+        if (routine.Labels.Count > 0 && !routine.Labels.Any(labels.Contains))
+        {
+            return false;
+        }
+
+        return routine.MaxLines is not { } maxLines || LinesOf(files, sizeIgnored) <= maxLines;
+    }
 
     private static int LinesOf(IReadOnlyList<FileChange> files, IReadOnlyList<PathGlob> sizeIgnored) =>
         files.Where(change => !change.IsCoveredBy(sizeIgnored) && !change.IsBinary)

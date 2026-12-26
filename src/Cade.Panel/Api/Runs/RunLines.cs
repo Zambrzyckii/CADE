@@ -99,10 +99,18 @@ internal static class RunLines
     };
 
     // A task id that ends in a word of a kind does not count, because the stamp of an implement run is too long for an int.
-    private static RunKind KindOf(RunId run) =>
-        run.Value.Split('-') is [.., var word, var number]
-        && int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out _)
-        && RunKindNames.TryParse(word, out var kind)
-            ? kind
-            : RunKind.Implement;
+    private static RunKind KindOf(RunId run)
+    {
+        if (run.Value.Split('-') is not [.., var word, var number])
+        {
+            return RunKind.Implement;
+        }
+
+        if (!int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out _))
+        {
+            return RunKind.Implement;
+        }
+
+        return RunKindNames.TryParse(word, out var kind) ? kind : RunKind.Implement;
+    }
 }

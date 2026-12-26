@@ -54,11 +54,20 @@ internal sealed class PostgresSchemaMigrator(NpgsqlDataSource db, ILogger<Postgr
     {
         var assembly = typeof(PostgresSchemaMigrator).Assembly;
         return assembly.GetManifestResourceNames()
-            .Where(resource => resource.StartsWith(ResourcePrefix, StringComparison.Ordinal)
-                && resource.EndsWith(ResourceSuffix, StringComparison.Ordinal))
+            .Where(IsMigration)
             .Select(resource => (Name: resource[ResourcePrefix.Length..], Resource: resource))
             .OrderBy(migration => migration.Name, StringComparer.Ordinal)
             .Select(migration => (migration.Name, ReadResource(assembly, migration.Resource)));
+    }
+
+    private static bool IsMigration(string resource)
+    {
+        if (!resource.StartsWith(ResourcePrefix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return resource.EndsWith(ResourceSuffix, StringComparison.Ordinal);
     }
 
     private static string ReadResource(Assembly assembly, string resource)

@@ -24,8 +24,8 @@ public static class ImplementTransitions
             RunOutcome.AgentFailed => new StageResult.Transition(
                 TaskState.NeedsHuman, $"agent failed ({RunReportText.AgentFailure(report.Record)})"),
             RunOutcome.TimedOut => new StageResult.Transition(TaskState.NeedsHuman, "agent timed out"),
-            RunOutcome.SecretDetected =>
-                new StageResult.Transition(TaskState.NeedsHuman, RunReportText.FirstError(report.Record)),
+            RunOutcome.SecretDetected => new StageResult.Transition(
+                TaskState.NeedsHuman, RunReportText.FirstError(report.Record)),
             RunOutcome.OrchestratorError when report.Record.Telemetry is null => new StageResult.Requeue(
                 $"orchestrator error before the agent: {RunReportText.FirstError(report.Record)}", ErrorRetryDelay,
                 SpendsAttempt: true),

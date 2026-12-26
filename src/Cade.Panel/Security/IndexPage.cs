@@ -19,9 +19,7 @@ internal sealed class IndexPage(RequestDelegate next, string clientRoot)
     public async Task InvokeAsync(HttpContext context)
     {
         var request = context.Request;
-        if (!HttpMethods.IsGet(request.Method)
-            || request.Path.StartsWithSegments(ApiPath)
-            || request.Path.StartsWithSegments(SameOriginCheck.HubPath))
+        if (IsForNextHandler(request))
         {
             await next(context);
             return;
@@ -41,6 +39,16 @@ internal sealed class IndexPage(RequestDelegate next, string clientRoot)
         response.ContentType = "text/html; charset=utf-8";
         var nonce = ContentSecurityPolicy.NonceOf(context);
         await response.WriteAsync(page.Replace(NoncePlaceholder, nonce, StringComparison.Ordinal), context.RequestAborted);
+    }
+
+    private static bool IsForNextHandler(HttpRequest request)
+    {
+        if (!HttpMethods.IsGet(request.Method))
+        {
+            return true;
+        }
+
+        return request.Path.StartsWithSegments(ApiPath) || request.Path.StartsWithSegments(SameOriginCheck.HubPath);
     }
 
     private async Task<string?> ReadPageAsync(CancellationToken ct)

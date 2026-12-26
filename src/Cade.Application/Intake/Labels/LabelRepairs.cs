@@ -31,13 +31,8 @@ public sealed class LabelRepairs(FailureReports failureReports, ILogger<IssuePol
             var actions = RepairsFor(repository, task, labels);
             if (actions.Count > 0)
             {
-                await IssueGuard.RunAsync(
-                    logger,
-                    repository,
-                    task.Issue.Value,
-                    loaded,
-                    () => failureReports.WriteTaskActionsAsync(task, task.State, actions, ct),
-                    ct);
+                var write = () => failureReports.WriteTaskActionsAsync(task, task.State, actions, ct);
+                await IssueGuard.RunAsync(logger, repository, task.Issue.Value, loaded, write, ct);
             }
         }
     }

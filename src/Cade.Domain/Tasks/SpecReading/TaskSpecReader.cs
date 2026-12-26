@@ -53,8 +53,8 @@ internal static class TaskSpecReader
             }
 
             current = null;
-            var name = KnownSections.FirstOrDefault(
-                known => string.Equals(line.TrimEnd(), marker + known, StringComparison.OrdinalIgnoreCase));
+            var name = KnownSections.FirstOrDefault(known =>
+                string.Equals(line.TrimEnd(), marker + known, StringComparison.OrdinalIgnoreCase));
             if (name is null)
             {
                 continue;
@@ -155,11 +155,12 @@ internal static class TaskSpecReader
         if (issueProject is not null && text.StartsWith(IssueReferenceMarker, StringComparison.Ordinal))
         {
             var digits = text[IssueReferenceMarker.Length..];
-            return digits.Length is > 0 and <= IssueTaskIds.MaxNumberDigits
-                && digits[0] != '0'
-                && digits.All(char.IsAsciiDigit)
-                    ? IssueTaskIds.For(issueProject, int.Parse(digits, NumberStyles.None, CultureInfo.InvariantCulture))
-                    : null;
+            var hasNumberLength = digits.Length is > 0 and <= IssueTaskIds.MaxNumberDigits;
+            var isNumber = hasNumberLength && digits[0] != '0' && digits.All(char.IsAsciiDigit);
+
+            return isNumber
+                ? IssueTaskIds.For(issueProject, int.Parse(digits, NumberStyles.None, CultureInfo.InvariantCulture))
+                : null;
         }
 
         return TaskId.TryParse(text, out var id, out _) ? id : null;

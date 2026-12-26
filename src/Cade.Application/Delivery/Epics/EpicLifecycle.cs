@@ -47,9 +47,15 @@ public sealed class EpicLifecycle(IDeliveryLedger ledger, IOutboxStore outbox, I
         }
     }
 
-    private static bool AllMerged(EpicStatus epic) =>
-        epic.Children.Count == epic.ExpectedChildren
-        && epic.Children.All(child => child.MergeState == PullRequestState.Merged);
+    private static bool AllMerged(EpicStatus epic)
+    {
+        if (epic.Children.Count != epic.ExpectedChildren)
+        {
+            return false;
+        }
+
+        return epic.Children.All(child => child.MergeState == PullRequestState.Merged);
+    }
 
     // A closed child whose pull request reads open is undecided, because the observer records a merge later.
     private static bool ClosedWithoutMerge(ChildStatus child) =>

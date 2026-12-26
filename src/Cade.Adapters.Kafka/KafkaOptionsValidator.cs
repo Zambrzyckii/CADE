@@ -47,7 +47,13 @@ internal sealed class KafkaOptionsValidator : IValidateOptions<KafkaOptions>
             ? host.StartsWith('[') && host.EndsWith(']') && host.Contains(':')
             : !host.Contains(':');
 
-    private static bool IsPort(ReadOnlySpan<char> text) =>
-        int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var port)
-        && port is >= LowestPort and <= HighestPort;
+    private static bool IsPort(ReadOnlySpan<char> text)
+    {
+        if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var port))
+        {
+            return false;
+        }
+
+        return port is >= LowestPort and <= HighestPort;
+    }
 }

@@ -16,20 +16,17 @@ public sealed class FailureReports(IRunEvidenceStore results, IOutboxStore outbo
 {
     public async Task WriteAsync(RepositoryId repository, IReadOnlyList<IssueTask> tasks, SecretSet loaded, CancellationToken ct)
     {
-        foreach (var task in tasks.Where(
-            task => task is { State: TaskState.NeedsHuman, FailureReported: false, ProposalPending: false }))
+        var unreported = tasks.Where(task =>
+            task is { State: TaskState.NeedsHuman, FailureReported: false, ProposalPending: false });
+        foreach (var task in unreported)
         {
-            await IssueGuard.RunAsync(
-                logger,
-                repository,
-                task.Issue.Value,
-                loaded,
-                async () =>
-                {
-                    var evidence = await ReadEvidenceAsync(repository, task, loaded, ct);
-                    await WriteTaskActionsAsync(task, TaskState.NeedsHuman, FailureActionsFor(repository, task, evidence), ct);
-                },
-                ct);
+            var write = async () =>
+            {
+                var evidence = await ReadEvidenceAsync(repository, task, loaded, ct);
+                await WriteTaskActionsAsync(task, TaskState.NeedsHuman, FailureActionsFor(repository, task, evidence), ct);
+            };
+
+            await IssueGuard.RunAsync(logger, repository, task.Issue.Value, loaded, write, ct);
         }
     }
 

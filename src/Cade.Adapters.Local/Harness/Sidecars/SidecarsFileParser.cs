@@ -101,12 +101,30 @@ internal static class SidecarsFileParser
         }
     }
 
-    private static bool IsVariableName(string name) =>
-        name.Length > 0
-        && name.All(c => c is >= 'A' and <= 'Z' or >= '0' and <= '9' or '_')
-        && !ReservedPrefixes.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal))
-        && !ReservedSuffixes.Any(suffix => name.EndsWith(suffix, StringComparison.Ordinal))
-        && !ReservedNames.Contains(name);
+    private static bool IsVariableName(string name)
+    {
+        if (name.Length == 0)
+        {
+            return false;
+        }
+
+        if (!name.All(c => c is >= 'A' and <= 'Z' or >= '0' and <= '9' or '_'))
+        {
+            return false;
+        }
+
+        if (ReservedPrefixes.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal)))
+        {
+            return false;
+        }
+
+        if (ReservedSuffixes.Any(suffix => name.EndsWith(suffix, StringComparison.Ordinal)))
+        {
+            return false;
+        }
+
+        return !ReservedNames.Contains(name);
+    }
 
     private static string VariableNameRule() =>
         $"must be upper-case letters, digits and '_' and must not start with {Alternatives(ReservedPrefixes)} "

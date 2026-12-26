@@ -193,9 +193,8 @@ public sealed class RunningStage(
     // Only a run that finished cleanly with a saved record can ask, so a failed run keeps its failure.
     private async Task<StageResult> AskedAsync(Attempt attempt, RunReport report, CancellationToken ct)
     {
-        if (report.Save is not SaveResult.Saved
-            || report.Outcome is not (RunOutcome.Committed or RunOutcome.NoChanges)
-            || handoffs.ReadQuestion(report.Record.Identity.Run) is not { } question)
+        var finishedCleanly = report is { Save: SaveResult.Saved, Outcome: RunOutcome.Committed or RunOutcome.NoChanges };
+        if (!finishedCleanly || handoffs.ReadQuestion(report.Record.Identity.Run) is not { } question)
         {
             return await NotAskedAsync(attempt, report, ct);
         }
@@ -224,9 +223,13 @@ public sealed class RunningStage(
             ]);
     }
 
-    private async Task<StageResult> NotAskedAsync(Attempt attempt, RunReport report, CancellationToken ct) =>
-        report is { Save: SaveResult.Saved, Outcome: RunOutcome.NoChanges }
-        && attempt.Start is AttemptStart.ContinuePullRequest { Source: ContinuationSource.ExternalReview }
+    private async Task<StageResult> NotAskedAsync(Attempt attempt, RunReport report, CancellationToken ct)
+    {
+        var savedNoChanges = report is { Save: SaveResult.Saved, Outcome: RunOutcome.NoChanges };
+        var isReviewRound = attempt.Start is AttemptStart.ContinuePullRequest { Source: ContinuationSource.ExternalReview };
+
+        return savedNoChanges && isReviewRound
             ? ReviewRoundTransitions.NoChangeFor(attempt, await deliveryLedger.MergeStateOfAsync(attempt.Task.Key, ct))
             : ImplementTransitions.For(report);
+    }
 }

@@ -48,8 +48,9 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
             transaction: null,
             ct)).ToList();
 
-        var keys = rows.ToDictionary(
-            row => row.TaskId, row => FailureReportKey(new TaskKey(row.TaskId), row.Attempt, TaskSql.ToUtc(row.StateSince)));
+        var reportKey = (IssueTaskRow row) =>
+            FailureReportKey(new TaskKey(row.TaskId), row.Attempt, TaskSql.ToUtc(row.StateSince));
+        var keys = rows.ToDictionary(row => row.TaskId, reportKey);
         var reported = (await connection.QueryAsync<string>(
             """select idempotency_key from outbox_actions where idempotency_key = any(@keys)""",
             new { keys = keys.Values.ToArray() },

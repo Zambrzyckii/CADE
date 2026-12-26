@@ -24,12 +24,14 @@ internal static class GitCall
 
     public static T Run<T>(Func<T> call) => Run(call, CancellationToken.None);
 
-    public static void Run(Action call, CancellationToken ct) =>
-        Run(
-            () =>
-            {
-                call();
-                return true;
-            },
-            ct);
+    public static void Run(Action call, CancellationToken ct)
+    {
+        var returning = () =>
+        {
+            call();
+            return true;
+        };
+
+        Run(returning, ct);
+    }
 }

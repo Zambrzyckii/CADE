@@ -27,13 +27,13 @@ internal sealed class LibGit2WorkspaceGit(StorageLayout layout) : IWorkspaceGit
 
     public Task PushBranchAsync(Workspace workspace, CommitId commit, RemoteTarget target, PushMode mode, CancellationToken ct)
     {
-        GitCall.Run(
-            () =>
-            {
-                using var owned = OwnedGitDirectory.OpenBare(layout, workspace);
-                BranchPusher.Push(owned, workspace, commit, target, mode, ct);
-            },
-            ct);
+        var push = () =>
+        {
+            using var owned = OwnedGitDirectory.OpenBare(layout, workspace);
+            BranchPusher.Push(owned, workspace, commit, target, mode, ct);
+        };
+
+        GitCall.Run(push, ct);
         return Task.CompletedTask;
     }
 

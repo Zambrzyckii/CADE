@@ -49,11 +49,13 @@ public sealed class RunEnvironment(ISandboxRuntime runtime, ILogger<RunEnvironme
             Network: network,
             Alias: sidecar.Name,
             Image: sidecar.Image,
-            Environment: sidecar.Environment.ToDictionary(
-                entry => entry.Key, entry => WithPassword(value: entry.Value, password: password)),
+            Environment: EnvironmentFor(sidecar, password),
             Ready: sidecar.Ready,
             Tmpfs: sidecar.Tmpfs,
             Limits: sidecar.Limits);
+
+    private static Dictionary<string, string> EnvironmentFor(SidecarDefinition sidecar, string password) =>
+        sidecar.Environment.ToDictionary(entry => entry.Key, entry => WithPassword(value: entry.Value, password: password));
 
     private static string WithPassword(string value, string password) =>
         value.Replace(SidecarDefinition.PasswordPlaceholder, password, StringComparison.Ordinal);
