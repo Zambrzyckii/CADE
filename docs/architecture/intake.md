@@ -12,13 +12,13 @@ closed. `FindingVerdicts` records what the owner decided on a [filed issue](#fil
 labels `agent:awaiting-owner`, `agent:needs-spec` and `agent:proposed` right again when they drifted from the state of
 the task. `OwnerCommands` reads the owner's comments on waiting issues and on open pull requests of CADE and applies
 each as a command, an answer, `/retry`, `/fix`, `/approve` or `/reject`, see [Owner commands](#owner-commands). An
-approved split of an epic becomes issues that CADE opens with the label `agent`, see [Issues CADE
-creates](#issues-cade-creates). A change that stays too large becomes a [proposed epic](#the-proposed-epic), which the
+approved split of an epic becomes issues that CADE opens with the label `agent`, see [Issues CADE creates](#issues-cade-creates).
+A change that stays too large becomes a [proposed epic](#the-proposed-epic), which the
 pipeline writes, and a finding that the triage wants filed becomes a [filed issue](#the-filed-finding).
 `IssuePollerService` in `src/Cade.Worker/Hosting/Loops/` calls the poller once a minute. The service exists only when a
 repository is configured, so a worker without intake sends GitHub no intake request. Every write to GitHub is an outbox
-action, see [Outbox](outbox.md). The calls the poller makes to the task queue and the issue ledger are in [Task
-queue](task-queue.md), and the task rules are in [Task states](task-states.md#task-file-sections).
+action, see [Outbox](outbox.md). The calls the poller makes to the task queue and the issue ledger are in
+[Task queue](task-queue.md), and the task rules are in [Task states](task-states.md#task-file-sections).
 
 ## How it works
 

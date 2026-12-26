@@ -34,15 +34,15 @@ and `StepResult`), and the seven steps that implement `IRunStep`. The folder `Ru
 events of the newest runs in memory, and `NoRunEventSource`, see [Run events](run-events.md#reading-the-stream). It also
 holds `LiveRuns`, and the folder `Panel/` holds the rows of `IPanelQueries`, see [Panel](panel.md). The folder
 `Runs/Kinds/` holds `RunKindDefinition`, `RunKindShape`, `SkillNeed` and one sub-folder for each kind, where its
-definition stands beside its requests. They are `ImplementKind` in `Implement/`, `FixKind` in `Fix/`, `ReviewKind` in
+definition stands beside its requests. The definitions are `ImplementKind` in `Implement/`, `FixKind` in `Fix/`, `ReviewKind` in
 `Review/`, `PlanKind` in `Plan/`, `SweepKind` in `Sweep/` and `TriageKind` in `Triage/`. A definition says which
 requests it serves, the `RunKind` its run records, the name of its `AgentProfileOptions` and the `AgentProfile` that
 `ProfileFrom` builds from them, its `RunKindShape`, its `PromptKind` and prompt values, and its steps. `FixKind` serves
 both the `FixRequest` and the `ContinueRequest` and holds the step list of `ImplementKind`. The step order of a kind is
 written in one place, its definition. The folder `Night/JobRuns/` holds `JobSpecs`, which writes the spec of a run that
 a job owns, see [Agent run](agent-run.md#runs-of-a-job). `Night/Sweep/` holds `FindingsFile` and `FindingLine`, which
-carry what a sweep wrote, and `SweepFindings`, which turns those lines into findings to store, see [Agent
-run](agent-run.md#sweep-runs). `Night/Triage/` holds `TriageInput`, which holds what a triage reads within its limits,
+carry what a sweep wrote, and `SweepFindings`, which turns those lines into findings to store, see
+[Agent run](agent-run.md#sweep-runs). `Night/Triage/` holds `TriageInput`, which holds what a triage reads within its limits,
 and `TriageAnswers`, which redacts and checks what it returned, see [Agent run](agent-run.md#triage-runs), and
 `FindingFiling` with `FindingIssues` and `TriagedFinding`, which turn an accepted answer into stored verdicts and
 proposed issues, see [Intake](intake.md#the-filed-finding). `NightLoop` in `Night/` drives them with `NightWindow`,
