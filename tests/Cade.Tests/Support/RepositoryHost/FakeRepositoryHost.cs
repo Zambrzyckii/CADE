@@ -1,6 +1,5 @@
 using Cade.Adapters.GitHub;
 using Cade.Application.Delivery;
-using Cade.Application.Outbox;
 using Cade.Application.Outbox.Labels;
 using Cade.Application.Ports.Repositories;
 using Cade.Domain.Issues;

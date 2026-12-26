@@ -1,4 +1,3 @@
-using Cade.Application.Outbox;
 using Cade.Application.Outbox.Issues;
 using Cade.Domain.Errors;
 using Cade.Domain.Findings;
