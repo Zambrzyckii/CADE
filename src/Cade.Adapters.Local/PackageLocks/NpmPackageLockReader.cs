@@ -229,10 +229,15 @@ internal sealed class NpmPackageLockReader : IPackageLockReader
         return null;
     }
 
-    private static bool IsUnsafe(char character) =>
-        char.IsWhiteSpace(character)
-        || char.IsControl(character)
-        || CharUnicodeInfo.GetUnicodeCategory(character) is UnicodeCategory.Format or UnicodeCategory.Surrogate;
+    private static bool IsUnsafe(char character)
+    {
+        if (char.IsWhiteSpace(character) || char.IsControl(character))
+        {
+            return true;
+        }
+
+        return CharUnicodeInfo.GetUnicodeCategory(character) is UnicodeCategory.Format or UnicodeCategory.Surrogate;
+    }
 
     private static string NotALock(string rule) => "it is not an npm lock file, " + rule;
 }
