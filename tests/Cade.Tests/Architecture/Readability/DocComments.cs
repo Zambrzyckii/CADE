@@ -6,7 +6,7 @@ internal static class DocComments
     private const int MostLinesOfText = 3;
     private const string CSharpStart = "///";
     private const string JsDocStart = "/**";
-    private const string JsDocOpening = "/*";
+    private const string BlockCommentStart = "/*";
     private const string JsDocEnd = "*/";
 
     private static readonly string[] SummaryTags = ["<summary>", "</summary>"];
@@ -61,7 +61,7 @@ internal static class DocComments
 
             var first = at;
             var text = 0;
-            var rest = opening[JsDocOpening.Length..];
+            var rest = opening[BlockCommentStart.Length..];
             while (!rest.Contains(JsDocEnd, StringComparison.Ordinal) && at < lines.Count - 1)
             {
                 text += HoldsJsDocText(rest) ? 1 : 0;
