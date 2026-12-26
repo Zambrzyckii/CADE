@@ -4,7 +4,6 @@ using Cade.Adapters.Docker;
 using Cade.Application.Sandbox.Environments;
 using Cade.Domain.Errors;
 using Docker.DotNet;
-using Docker.DotNet.Models;
 
 namespace Cade.Tests.Adapters.Docker;
 

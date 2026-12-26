@@ -4,7 +4,6 @@ using Cade.Application.Ports.Repositories;
 using Cade.Application.Workspaces;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
-using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
 using Microsoft.Extensions.DependencyInjection;
 

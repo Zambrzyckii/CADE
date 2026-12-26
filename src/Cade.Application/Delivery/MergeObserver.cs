@@ -10,7 +10,6 @@ using Cade.Application.Ports.Tasks;
 using Cade.Application.Tasks;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories.PullRequests;
-using Cade.Domain.Tasks;
 using Cade.Domain.Tasks.Lifecycle;
 using Microsoft.Extensions.Logging;
 

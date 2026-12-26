@@ -12,7 +12,6 @@ using Cade.Domain.Planning;
 using Cade.Domain.Repositories;
 using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Secrets;
-using Cade.Domain.Tasks;
 using Cade.Domain.Tasks.Lifecycle;
 using Microsoft.Extensions.Logging;
 

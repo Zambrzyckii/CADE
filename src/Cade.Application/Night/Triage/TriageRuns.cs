@@ -3,7 +3,6 @@ using Cade.Application.Ports;
 using Cade.Application.Ports.Night;
 using Cade.Application.Ports.Repositories;
 using Cade.Application.Ports.Runs;
-using Cade.Application.Runs;
 using Cade.Application.Runs.Kinds.Triage;
 using Cade.Domain.Findings.Triage;
 using Cade.Domain.Jobs;

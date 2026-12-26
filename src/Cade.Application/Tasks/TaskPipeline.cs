@@ -7,7 +7,6 @@ using Cade.Application.Telemetry;
 using Cade.Application.Workspaces;
 using Cade.Domain.Errors;
 using Cade.Domain.Runs;
-using Cade.Domain.Tasks;
 using Cade.Domain.Tasks.Lifecycle;
 using Microsoft.Extensions.Logging;
 

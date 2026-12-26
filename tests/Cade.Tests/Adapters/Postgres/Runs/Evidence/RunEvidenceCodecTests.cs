@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Cade.Adapters.Postgres.Runs.Evidence;
 using Cade.Application.Verification;
-using Cade.Application.Verification.Checks;
 using Cade.Application.Verification.Ladder;
 using Cade.Application.Verification.Ladder.Rungs;
 using Cade.Domain.Errors;
