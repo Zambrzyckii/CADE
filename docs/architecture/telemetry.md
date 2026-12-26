@@ -124,11 +124,12 @@ sends while a span is current. The header holds a trace id and a span id and no 
 `Cade.Adapters.OpenTelemetry` is the only project under `src/` that declares an OpenTelemetry package. `Program.cs`
 calls its `AddOpenTelemetryExport` for every command. With an endpoint the method registers one exporter for the spans
 of the source `Cade` and one for the metrics of the meter `Cade`, both with OTLP over gRPC and the service name
-`cade-worker`. It sends no instance id, so every process is the same source `cade-worker` in the dashboard, also after a
-restart. The count of a metric starts again from zero with each process. Two workers that export to one dashboard cannot
-be told apart. With kept days the method also registers the exporter for the store, and the metrics still need an
-endpoint. With no endpoint and 0 days it registers nothing of the SDK. The adapter implements no port, because
-`System.Diagnostics` already separates the core from the exporters.
+`cade-worker`. The worker can send to any backend that receives OTLP over gRPC,
+see [Setup](../operations/setup.md#telemetry). It sends no instance id, so every process is the same source
+`cade-worker` in the backend, also after a restart. The count of a metric starts again from zero with each process. Two
+workers that export to one backend cannot be told apart. With kept days the method also registers the exporter for the
+store, and the metrics still need an endpoint. With no endpoint and 0 days it registers nothing of the SDK. The adapter
+implements no port, because `System.Diagnostics` already separates the core from the exporters.
 
 OpenTelemetry puts its hosted service before the loops of the worker, so it listens before the first attempt after a
 start. Spans are sent in batches on a thread of the SDK, so no run waits for the export.
@@ -185,29 +186,6 @@ These spans are lost without a log line.
 - a batch inside a pause, because the warning counts only the batch that started the pause
 - the spans still queued when those 5 seconds run out
 
-### The dashboard
-
-`deploy/compose.yaml` defines `cade-dashboard`, the Aspire dashboard from the image
-`mcr.microsoft.com/aspire/dashboard:17.0.1`, which receives the export and shows it on a web page. It sits in the compose
-profile `view`, so `docker compose up` starts it only when the profile or the service is named. CADE sends to it and reads
-nothing from it, and works the same without it. [Setup](../operations/setup.md#the-telemetry-dashboard) has the commands.
-
-| Item | Value |
-|---|---|
-| Page | `127.0.0.1:18888`, behind a login token that the log of the container prints |
-| OTLP over gRPC | `127.0.0.1:4317`, which is port 18889 in the container, without authentication |
-| Data | the volume `cade-dashboard-data` at `/home/app`. `ASPIRE_DASHBOARD_DATA_DIRECTORY` is `/home/app/dashboard-data` and `ASPIRE_DASHBOARD_PERSISTENCE_MODE` is `Resume` |
-| Network | `cade-telemetry`, which no sandbox joins |
-| Labels | `cade.role` is `telemetry`, `telemetry-network` and `telemetry-data` for the container, the network and the volume |
-| Restart policy | `unless-stopped` |
-| Memory limit | 512 MiB |
-
-Both ports are published on the loopback address only. Any program on the PC can send telemetry to the OTLP port.
-`scripts/check-egress.sh` checks that a sandbox has no route to the dashboard, see [Egress proxy](egress-proxy.md#tests).
-
-By default the dashboard would send data about its own use to Microsoft. `ASPIRE_DASHBOARD_TELEMETRY_OPTOUT` is `true` in
-`deploy/compose.yaml`, which switches that off.
-
 ## Configuration
 
 | Key | Default | Meaning |
@@ -256,5 +234,4 @@ leaves the table empty.
 endpoint or with kept days, and the metrics only with an endpoint.
 `OpenTelemetryModuleTests.A_stop_waits_no_longer_than_the_grace` checks that a stop returns with a store that never
 answers. `OptionsValidationTests` has a row for an endpoint without a scheme and one for kept days below 0. No test
-sends anything over OTLP. `scripts/check-egress.sh` probes the dashboard from a probe run network when the container
-`cade-dashboard` exists.
+sends anything over OTLP.
