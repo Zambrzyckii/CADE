@@ -27,21 +27,22 @@ internal static class GitHubCalls
         }
     }
 
-    public static Task<T> Guard<T>(Func<Task<T>> call, string subject, T missing, CancellationToken ct) =>
-        Guard(
-            async () =>
+    public static Task<T> Guard<T>(Func<Task<T>> call, string subject, T missing, CancellationToken ct)
+    {
+        var callOrMissing = async () =>
+        {
+            try
             {
-                try
-                {
-                    return await call();
-                }
-                catch (ApiException exception) when (IsMissing(exception))
-                {
-                    return missing;
-                }
-            },
-            subject,
-            ct);
+                return await call();
+            }
+            catch (ApiException exception) when (IsMissing(exception))
+            {
+                return missing;
+            }
+        };
+
+        return Guard(callOrMissing, subject, ct);
+    }
 
     public static string Subject(RepositoryId repository, int number) => $"{repository}#{number}";
 
@@ -75,9 +76,13 @@ internal static class GitHubCalls
             $"GitHub refused the call for {subject} with {status}: {exception.Message}", exception);
     }
 
-    private static bool IsRateLimited(ApiException exception) =>
-        exception is RateLimitExceededException or SecondaryRateLimitExceededException or AbuseException
-        || exception.StatusCode is HttpStatusCode.TooManyRequests;
+    private static bool IsRateLimited(ApiException exception)
+    {
+        var isLimitException = exception is RateLimitExceededException or SecondaryRateLimitExceededException or AbuseException;
+        var isLimitStatus = exception.StatusCode is HttpStatusCode.TooManyRequests;
+
+        return isLimitException || isLimitStatus;
+    }
 
     private static bool IsRefusedToken(ApiException exception) =>
         exception.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden;

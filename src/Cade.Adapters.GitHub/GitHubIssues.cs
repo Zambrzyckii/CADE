@@ -45,10 +45,7 @@ internal sealed class GitHubIssues(GitHubClients clients, GitHubIdentities ident
         request.Creator = own.Login;
         var issues = await IssuesAsync(repository, request, secrets, ct);
 
-        var found = issues.FirstOrDefault(issue =>
-            issue.PullRequest is null
-            && issue.User?.Id == own.Id
-            && issue.Body?.Contains(marker, StringComparison.Ordinal) == true);
+        var found = issues.FirstOrDefault(issue => IsOwnIssueWithMarker(issue, own, marker));
 
         return found is null ? null : new IssueNumber(found.Number);
     }
@@ -72,16 +69,15 @@ internal sealed class GitHubIssues(GitHubClients clients, GitHubIdentities ident
     public async Task CloseIssueAsync(
         RepositoryId repository, IssueNumber number, SecretSet secrets, CancellationToken ct)
     {
-        await GitHubCalls.Guard(
-            async () =>
-            {
-                var issues = clients.For(secrets).Issue;
-                var issue = await issues.Get(repository.Owner, repository.Name, number.Value).WaitAsync(ct);
-                var update = new IssueUpdate { State = ItemState.Closed, Milestone = issue.Milestone?.Number };
-                return await issues.Update(repository.Owner, repository.Name, number.Value, update).WaitAsync(ct);
-            },
-            GitHubCalls.Subject(repository, number.Value),
-            ct);
+        var close = async () =>
+        {
+            var issues = clients.For(secrets).Issue;
+            var issue = await issues.Get(repository.Owner, repository.Name, number.Value).WaitAsync(ct);
+            var update = new IssueUpdate { State = ItemState.Closed, Milestone = issue.Milestone?.Number };
+            return await issues.Update(repository.Owner, repository.Name, number.Value, update).WaitAsync(ct);
+        };
+
+        await GitHubCalls.Guard(close, GitHubCalls.Subject(repository, number.Value), ct);
     }
 
     public async Task AddLabelsAsync(
@@ -104,23 +100,29 @@ internal sealed class GitHubIssues(GitHubClients clients, GitHubIdentities ident
     {
         foreach (var label in labels)
         {
-            await GitHubCalls.Guard(
-                async () =>
+            Func<Task<IReadOnlyList<Label>>> remove = async () =>
+            {
+                try
                 {
-                    try
-                    {
-                        return await clients.For(secrets).Issue.Labels
-                            .RemoveFromIssue(repository.Owner, repository.Name, number.Value, label.Value)
-                            .WaitAsync(ct);
-                    }
-                    catch (NotFoundException)
-                    {
-                        return [];
-                    }
-                },
-                GitHubCalls.Subject(repository, number.Value),
-                ct);
+                    return await clients.For(secrets).Issue.Labels
+                        .RemoveFromIssue(repository.Owner, repository.Name, number.Value, label.Value)
+                        .WaitAsync(ct);
+                }
+                catch (NotFoundException)
+                {
+                    return [];
+                }
+            };
+
+            await GitHubCalls.Guard(remove, GitHubCalls.Subject(repository, number.Value), ct);
         }
+    }
+
+    private static bool IsOwnIssueWithMarker(Issue issue, HostUser own, string marker)
+    {
+        var isOwnIssue = issue.PullRequest is null && issue.User?.Id == own.Id;
+
+        return isOwnIssue && issue.Body?.Contains(marker, StringComparison.Ordinal) == true;
     }
 
     private static IssueSnapshot ToSnapshot(Issue issue)
