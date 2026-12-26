@@ -14,9 +14,7 @@
 </p>
 
 <p align="center">
-<b>CADE is a software factory that runs in your own cloud.</b><br>
-You label a GitHub issue. An agent writes the change, your checks run, a second agent reads the diff,
-and a pull request arrives.
+<picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/readme/headline-phone-dark.svg"><source media="(max-width: 600px)" srcset="docs/assets/readme/headline-phone.svg"><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/headline-dark.svg"><img src="docs/assets/readme/headline.svg" alt="CADE is a software factory that runs in your own cloud." width="100%"></picture>
 </p>
 
 <br>
@@ -26,12 +24,6 @@ and a pull request arrives.
 <p align="center">
 <picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/readme/how-it-works-phone-dark.svg"><source media="(max-width: 600px)" srcset="docs/assets/readme/how-it-works-phone.svg"><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/how-it-works-dark.svg"><img src="docs/assets/readme/how-it-works.svg" alt="An issue gets the label agent, a writer changes the code in a sandbox, checks and a reviewer read the commit, and the pull request is merged" width="100%"></picture>
 </p>
-
-1. **Label an issue.** Put the label `agent` on it. CADE reads your repositories every minute and queues what is ready.
-2. **An agent writes the change.** It works on a branch of its own in a Docker sandbox, where it reads, edits and tests.
-3. **Checks, then a second agent.** The commit goes through the checks of your project. Then a reviewer reads the diff.
-   When one of them says no, a fix run starts, twice at most.
-4. **A pull request arrives.** Write `/fix` on it with what to change, and an agent goes back to work.
 
 <br>
 
@@ -43,41 +35,7 @@ and a pull request arrives.
 
 No agent does everything. Each one gets a narrow job and its own limits, and hands its result to the next.
 
-| Role | Its job | Runs on |
-|---|---|---|
-| **Planner** | Splits an epic into issues that you approve | Opus 5.6 |
-| **Writer** | Changes the code and runs the tests | Sonnet 5.6 |
-| **Reviewer** | Reads the diff with the review rules of your project | Sonnet 5.6 |
-| **Night sweep** | Looks for problems while nobody waits | Sonnet 5.6 |
-| **Triage** | Judges every finding and proposes the real ones as issues | Sonnet 5.6 |
-
 The model of each role is one line of [configuration](docs/operations/configuration.md).
-
-<br>
-
-<h2 align="center">Many runs, one conversation</h2>
-
-<p align="center">
-<picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/readme/network-phone-dark.svg"><source media="(max-width: 600px)" srcset="docs/assets/readme/network-phone.svg"><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/network-dark.svg"><img src="docs/assets/readme/network.svg" alt="A turning sphere of agent runs and checks, with you in the middle" width="100%"></picture>
-</p>
-
-<p align="center">
-Every dot is one piece of work, a run of an agent or a round of checks. The threads are what they hand to each other,
-and all of it starts with you.
-</p>
-
-<br>
-
-<h2 align="center">It looks for problems while you sleep</h2>
-
-<p align="center">
-<picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/readme/night-phone-dark.svg"><source media="(max-width: 600px)" srcset="docs/assets/readme/night-phone.svg"><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/night-dark.svg"><img src="docs/assets/readme/night.svg" alt="A night run reads the files of a repository and turns three of five findings into issues" width="100%"></picture>
-</p>
-
-<p align="center">
-The night is a good time for long, repetitive work, because nobody has to wait for it.<br>
-A sweep reads the repository, a triage judges what it found, and in the morning you pick the issues you want.
-</p>
 
 <br>
 

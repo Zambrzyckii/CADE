@@ -203,17 +203,27 @@ def logo():
     write("footer", high, "CADE, a software factory for your backlog, in your own cloud", body, css, SPECTRUM.replace('"hue"', '"wide"'), type_)
 
 
+def headline():
+    """The one sentence under the buttons. It is a picture because GitHub fixes the size of a heading and draws a line under it."""
+    for name, wide, size, lines in (("headline", W, 31, ["CADE is a software factory that runs in your own cloud."]), ("headline-phone", 360, 29, ["CADE is a software", "factory that runs in", "your own cloud."])):
+        for suffix, ink in (("", INK), ("-dark", PAPER)):
+            type_ = Type()
+            high = round(len(lines) * size * 1.28 + 14)
+            body = "".join(type_.text(line, wide / 2, 7 + size * (1 + i * 1.28), size, 600, ink, anchor="middle", spacing=-0.02) for i, line in enumerate(lines))
+            write(f"{name}{suffix}", high, lines[0] if len(lines) == 1 else " ".join(lines), body, "", "", type_, wide=wide, plate=False)
+
+
 def buttons():
     arrow = "M0 6h14M9.5 1.5 14 6l-4.5 4.5"
     for name, words, main in (("site", "Visit cade.team", True), ("how", "How it works", False), ("setup", "Setup guide", False), ("docs", "Documentation", False)):
         for suffix, solid, on_solid, back, edge, ink in (("", INK, PAPER, "#ffffff", "#c9c6bb", INK), ("-dark", PAPER, INK, "#151a21", "#3a414c", PAPER)):
             type_ = Type()
             long = type_.width(words, 15, 500)
-            wide = round(long + 40 + (26 if main else 0))
+            wide = round(long + 48 + (26 if main else 0))
             fill, line, colour = (solid, solid, on_solid) if main else (back, edge, ink)
-            body = f'<rect x="4.5" y="4.5" width="{wide - 1}" height="43" fill="{fill}" stroke="{line}"/>' + type_.text(words, 24, 31.4, 15, 500, colour)
+            body = f'<rect x="4.5" y="4.5" width="{wide - 1}" height="43" rx="21.5" fill="{fill}" stroke="{line}"/>' + type_.text(words, 28, 31.4, 15, 500, colour)
             if main:
-                body += f'<g transform="translate({n(long + 36)} 20)"><path class="go" d="{arrow}" fill="none" stroke="{colour}" stroke-width="1.6"/></g>'
+                body += f'<g transform="translate({n(long + 40)} 20)"><path class="go" d="{arrow}" fill="none" stroke="{colour}" stroke-width="1.6"/></g>'
             css = "@keyframes go{0%,70%,to{transform:none}82%{transform:translateX(4px)}}.go{animation:go 4s ease-in-out infinite}" if main else ""
             write(f"button-{name}{suffix}", 52, words, body, css, "", type_, wide=wide + 8, plate=False)
 
@@ -222,4 +232,5 @@ if __name__ == "__main__":
     hero()
     hero("hero-phone", 360, 372, 122, 188, 36, 21, (170, 202, 227), False, 240, 70, 26, 0.34, 1.0, 74)
     logo()
+    headline()
     buttons()

@@ -1,6 +1,6 @@
 """How it works: one issue on its way to a pull request, told in four scenes over a branch that comes back to main."""
-import json
 
+import json
 from kit import *  # noqa: F403
 
 MARKS = json.loads((HERE / "marks.json").read_text())
@@ -251,95 +251,6 @@ def agents():
     write("agents", high, "Five agent roles hand work to each other, from an issue to a pull request, and the night shift brings new issues", body, css, "", t)
 
 
-def night(phone=False):
-    sky, t, k = json.loads((HERE / "sky.json").read_text()), Type(), 0.838
-    wide, high, loop = (360, 590, 18.0) if phone else (W, 500, 18.0)
-    X, Y = (lambda x: (x - 497) * 0.42 + 180, lambda y: (y - 320) * 0.62 + 164) if phone else (lambda x: x * k, lambda y: y * k - 6)
-    at = lambda ms: f"animation-delay:{n(ms / 1000 - loop, 2)}s"
-    p = lambda ms: n(ms / 1000 / loop * 100, 2) + "%"
-    begin, points, own = 900, sky["stars"], []
-
-    def life(start, fade=300, stop=None):
-        """A part that is dark before `start` and stays until the whole night fades, or until `stop`."""
-        own.append(f"@keyframes l{len(own)}{{0%,{p(start)}{{opacity:0}}{p(start + fade)}{f',{p(stop)}' if stop else ',to'}{{opacity:1}}{f'{p(stop + 300)},to{{opacity:0}}' if stop else ''}}}")
-        return f"animation-name:l{len(own) - 1}"
-
-    def reading(start):
-        own.append(f"@keyframes l{len(own)}{{0%,{p(start)}{{stroke-dashoffset:1}}{p(start + 420)},to{{stroke-dashoffset:0}}}}")
-        return f"animation-name:l{len(own) - 1}"
-
-    dice = seeded(5)
-    body = stars(dice, 60 if phone else 170, wide, 320 if phone else high, lambda x, y: 1 - smooth(0.42, 0.98, math.hypot((x - wide / 2) / (wide / 2), (y - (160 if phone else high / 2)) / (160 if phone else high / 2))))
-    body += f'<ellipse class="dawn" cx="{wide / 2}" cy="{high - 60}" rx="{wide * .4}" ry="60" fill="url(#dawn)"/>'
-    lines, read, heads = "", "", ""
-    for edge in sky["edges"]:
-        a, b = points[edge["from"]], points[edge["to"]]
-        path = f'M{n(X(a["x"]))} {n(Y(a["y"]))}L{n(X(b["x"]))} {n(Y(b["y"]))}'
-        lines += path
-        read += f'<path class="read" pathLength="1" stroke-dasharray="1" d="{path}" style="{reading(begin + edge["start"])}"/>'
-        heads += f'<path class="head" pathLength="1" stroke-dasharray=".22 3" d="{path}" style="{at(begin + edge["start"])}"/>'
-    body += f'<path d="{lines}" stroke="#baccff" stroke-opacity=".22" fill="none"/><g class="all" stroke="{SWEEP}" stroke-opacity=".4" fill="none">{read}</g><g stroke="{SWEEP}" stroke-width="2.2" stroke-linecap="round" fill="none">{heads}</g>'
-    for star in points:
-        x, y, size = X(star["x"]), Y(star["y"]), star["size"]
-        body += f'<g transform="translate({n(x)} {n(y)})"><circle class="flash" r="{n(size * 4 + 4)}" fill="{SWEEP}" style="{at(begin + star["at"])}"/><circle r="{n(size * 1.9)}" fill="#baccff" fill-opacity=".22"/><circle r="{n(size * .82, 2)}" fill="#f2f5ff"/></g>'
-    for group in [] if phone else sky["groups"]:
-        body += t.mono(group["name"], X(group["cx"]), Y(group["cy"] - group["reach"] * 0.8 - 26), 13, "#8b887c", "middle")
-    finds, judge = sky["finds"], begin + sky["span"] + 700
-    hop, way, frames = 1250, [(-40, 330)], ""
-    body += '<g class="all">'
-    for i, find in enumerate(finds):
-        star = points[find["star"]]
-        x, y = X(star["x"]), Y(star["y"])
-        way.append((x, y))
-        said, kept = judge + i * hop + 900, find["verdict"] == "file"
-        lx, ly = x + find["dx"] * k * 1.05, y + find["dy"] * k + 4
-        # The name of the last finding would touch the edge of the picture.
-        anchor = "middle" if find["align"] == "center" else "start"
-        lx = min(lx, W - 112) if anchor == "middle" else lx
-        lx = max(lx, 84) if anchor == "middle" else lx
-        if i == 0:
-            lx, ly = x - 30, ly + 6
-        if phone:
-            # A phone has no room for words in the sky, so the findings stand in a list under it.
-            lx, ly, anchor = 44, 350 + i * 42, "start"
-            body += f'<g class="find" style="{life(begin + star["at"])}"><circle cx="25" cy="{ly + 4}" r="6" fill="none" stroke="{GREEN if kept else DUST}" stroke-width="2"/></g>'
-        up = not phone and find["dy"] < 0
-        y1, y2 = (ly - 19, ly) if up else (ly, ly + 19)
-        body += f'<circle class="ring" cx="{n(x)}" cy="{n(y)}" r="11" fill="none" stroke="{SWEEP}" stroke-width="1.6" style="{life(begin + star["at"], 300, said)}"/>'
-        body += f'<g class="find" style="{life(begin + star["at"])}">{t.text(find["name"], lx, y1, 14.5, 500, anchor=anchor)}</g>'
-        if kept:
-            body += f'<g class="said" style="{life(said)}"><circle cx="{n(x)}" cy="{n(y)}" r="19" fill="{GREEN}" fill-opacity=".2"/><circle cx="{n(x)}" cy="{n(y)}" r="8.5" fill="{INK}" stroke="{GREEN}" stroke-width="2.2"/><circle cx="{n(x)}" cy="{n(y)}" r="2.8" fill="{GREEN}"/></g>'
-        else:
-            body += f'<circle class="said" cx="{n(x)}" cy="{n(y)}" r="9" fill="none" stroke="{DUST}" stroke-opacity=".6" style="{life(said)}"/>'
-        body += f'<g class="said" style="{life(said)}">{t.text(find["words"], lx, y2, 13.5, 400, GREEN if kept else DUST, anchor=anchor)}</g>'
-    body += "</g>"
-    way.append((wide + 50, 130))
-    for i, (x, y) in enumerate(way):
-        arrive = judge + (i - 1) * hop
-        frames += f"{p(arrive + 200)}{{transform:translate({n(x)}px,{n(y)}px)}}" + (f"{p(arrive + 750)}{{transform:translate({n(x)}px,{n(y)}px)}}" if 0 < i < len(way) - 1 else "")
-    body += f'<g class="walk"><circle r="17" fill="{TRIAGE}" fill-opacity=".22"/><circle r="5" fill="{TRIAGE}"/><circle r="2" fill="{PAPER}"/></g>'
-    end = judge + len(finds) * hop
-    said = [(0, begin, "The night window opens", DUST), (begin, judge - 300, "A sweep run reads the repository", SWEEP), (judge - 300, end, "A triage run judges every finding", TRIAGE), (end, loop * 1000 - 300, "By morning three real problems are issues", GREEN)]
-    captions = ""
-    for i, (start, stop, words, colour) in enumerate(said):
-        captions += f"@keyframes c{i}{{0%,{p(start)}{{opacity:0}}{p(start + 300)},{p(stop - 200)}{{opacity:1}}{p(stop + 100)},to{{opacity:0}}}}.c{i}{{animation:c{i} {loop}s linear infinite}}"
-        body += f'<g class="c{i}"{"" if i == 3 else " opacity=\"0\""}><circle cx="{25 if phone else 32}" cy="{high - 25 if phone else high - 31}" r="4.5" fill="{colour}"/>{t.text(words, 44 if phone else 46, high - 20 if phone else high - 26, 14.5 if phone else 15, 500)}</g>'
-    css = (
-        STAR_CSS + captions + "".join(own)
-        + f".read,.head,.flash,.ring,.find,.said{{animation-duration:{loop}s;animation-iteration-count:infinite;animation-timing-function:linear}}"
-        f"@keyframes all{{0%,{p(loop * 1000 - 900)}{{opacity:1}}{p(loop * 1000 - 60)},to{{opacity:0}}}}.all{{animation:all {loop}s linear infinite}}"
-        f"@keyframes head{{0%{{stroke-dashoffset:.22;opacity:1}}{p(480)}{{stroke-dashoffset:-1;opacity:1}}{p(481)},to{{stroke-dashoffset:-1;opacity:0}}}}.head{{animation-name:head;opacity:0}}"
-        f"@keyframes flash{{0%{{opacity:.55}}{p(900)},to{{opacity:0}}}}.flash{{animation-name:flash;opacity:0}}"
-        f"@keyframes walk{{0%,{frames}to{{transform:translate({wide + 50}px,130px)}}}}"
-        + f".walk{{transform:translate(-60px,0);animation:walk {loop}s cubic-bezier(.45,0,.4,1) infinite}}"
-        + f"@keyframes dawn{{0%,{p(end - 400)}{{opacity:0}}{p(end + 1200)},{p(loop * 1000 - 800)}{{opacity:1}}to{{opacity:0}}}}.dawn{{animation:dawn {loop}s linear infinite}}"
-    )
-    defs = '<radialGradient id="dawn"><stop stop-color="#ff9f5a" stop-opacity=".2"/><stop offset=".5" stop-color="#de8caa" stop-opacity=".08"/><stop offset="1" stop-color="#a67dff" stop-opacity="0"/></radialGradient>'
-    write("night-phone" if phone else "night", high, "A night run reads the repository as a constellation of files and turns three findings into issues", body, css, defs, t, wide=wide)
-
-
 if __name__ == "__main__":
     how()
     agents()
-    night()
-    night(phone=True)
