@@ -28,7 +28,7 @@ dotnet build
 dotnet test --filter-not-trait "Category=Docker" --filter-not-trait "Category=Postgres"
 
 # One class, one method
-dotnet test --filter-class "Cade.Tests.Domain.TaskIdTests"
+dotnet test --filter-class "Cade.Tests.Domain.Tasks.TaskIdTests"
 dotnet test --filter-method "*Every_source_project_has_a_rule"
 
 # The sets that need services, and everything
@@ -94,7 +94,7 @@ The solution is ports and adapters. Dependencies point inwards.
 | Project | Role |
 |---|---|
 | `Cade.Domain` | Value objects, task states, run records and exceptions. References nothing |
-| `Cade.Application` | The core, one folder per feature. Interfaces that adapters implement are in `Ports/` |
+| `Cade.Application` | The core, one folder per feature. Interfaces that adapters implement are in `Ports/` and its sub-folders |
 | `Cade.Adapters.*` | One technology each, which are `ClaudeCode`, `Docker`, `GitHub` (Octokit), `Kafka` (Confluent.Kafka), `Local` (files and LibGit2Sharp), `OpenTelemetry` and `Postgres` (Npgsql and Dapper). Adapters never reference each other |
 | `Cade.Worker` | Composition root, command line and hosted services. Reaches adapters only through their `Add*` extension methods, because the implementations are `internal` |
 | `Cade.Panel` | The second composition root, an ASP.NET Core process of its own on the loopback address. It only reads, and it references the Kafka, Postgres and Local adapters |
@@ -109,7 +109,7 @@ queued -> running -> verifying -> reviewing -> gated -> delivering -> delivered 
 ```
 
 This is the main path. Side states are `awaiting_answer`, `awaiting_decision` and `needs_human`. `TaskTransitions` in
-`Cade.Domain/Tasks` is the only place that decides which change is allowed.
+`Cade.Domain/Tasks/Lifecycle` is the only place that decides which change is allowed.
 
 1. Enqueue. `cade enqueue` reads a task file, or `IssuePoller` in `Intake/` reads issues with the label `agent`. Both
    end in `ITaskQueue.EnqueueAsync`.
@@ -119,8 +119,8 @@ This is the main path. Side states are `awaiting_answer`, `awaiting_decision` an
    returns a `StageResult` and does not move the task itself.
 4. Runs. A stage that needs an agent calls `RunService` in `Runs/`. `RunPreparation` does every input check before the
    run id exists, `RunPipeline` runs the steps, and from then on `RunFinalizer` runs on every path and saves the record.
-   A `RunKindDefinition` in `Runs/Kinds/` declares the steps, the prompt and the agent profile of its kind. An implement
-   or fix run ends at a local commit with the outcome `Committed` and pushes nothing.
+   A `RunKindDefinition` in the folder of its kind under `Runs/Kinds/` declares the steps, the prompt and the agent
+   profile of its kind. An implement or fix run ends at a local commit with the outcome `Committed` and pushes nothing.
 5. Verification. `VerificationLadder` evaluates the rungs in `Verification/Ladder/Rungs/`, then a reviewer run with
    fresh context judges the diff. Failed rungs and requested changes share at most two fix rounds (`FixPolicy`).
 6. Gate. `PolicyGate` in `Policy/` classifies the change with the project's `policy.json`. A change under
