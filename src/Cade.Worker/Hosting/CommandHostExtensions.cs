@@ -136,8 +136,7 @@ internal static class CommandHostExtensions
     private static ExitCode ReportFailure(IHost host, Exception exception)
     {
         var output = host.Services.GetRequiredService<CommandOutput>();
-        if (exception is AggregateException aggregate
-            && aggregate.InnerExceptions.All(inner => inner is OptionsValidationException))
+        if (exception is AggregateException aggregate && HoldsOnlyInvalidOptions(aggregate))
         {
             foreach (var inner in aggregate.InnerExceptions)
             {
@@ -155,4 +154,7 @@ internal static class CommandHostExtensions
 
         return ExitCode.Error;
     }
+
+    private static bool HoldsOnlyInvalidOptions(AggregateException aggregate) =>
+        aggregate.InnerExceptions.All(inner => inner is OptionsValidationException);
 }
