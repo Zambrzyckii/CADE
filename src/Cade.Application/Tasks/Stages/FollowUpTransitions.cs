@@ -26,11 +26,11 @@ public static class FollowUpTransitions
         {
             RunOutcome.Committed or RunOutcome.Reviewed => null,
             RunOutcome.NoChanges => new StageResult.Transition(TaskState.NeedsHuman, $"{label} made no changes"),
-            RunOutcome.AgentFailed =>
-                new StageResult.Transition(TaskState.NeedsHuman, $"{label} failed ({FailureText(report.Record)})"),
+            RunOutcome.AgentFailed => new StageResult.Transition(
+                TaskState.NeedsHuman, $"{label} failed ({FailureText(report.Record)})"),
             RunOutcome.TimedOut => new StageResult.Transition(TaskState.NeedsHuman, $"{label} timed out"),
-            RunOutcome.SecretDetected =>
-                new StageResult.Transition(TaskState.NeedsHuman, RunReportText.FirstError(report.Record)),
+            RunOutcome.SecretDetected => new StageResult.Transition(
+                TaskState.NeedsHuman, RunReportText.FirstError(report.Record)),
             RunOutcome.OrchestratorError => new StageResult.Transition(
                 TaskState.NeedsHuman, $"orchestrator error in {label}: {RunReportText.FirstError(report.Record)}"),
             RunOutcome.Cancelled => new StageResult.Cancelled(),
