@@ -22,6 +22,10 @@ internal static class SecretsFileParser
         return entries;
     }
 
-    private static string Unquote(string value) =>
-        value.Length >= 2 && value[0] == '"' && value[^1] == '"' ? value[1..^1] : value;
+    private static string Unquote(string value)
+    {
+        var isQuoted = value.Length >= 2 && value.StartsWith('"') && value.EndsWith('"');
+
+        return isQuoted ? value[1..^1] : value;
+    }
 }
