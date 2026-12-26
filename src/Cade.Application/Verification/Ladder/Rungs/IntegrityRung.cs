@@ -65,9 +65,15 @@ public sealed class IntegrityRung : ILadderRung
             : new RungResult(Name, RungStatus.Recorded, "rules fired: " + string.Join(", ", fired), null, fired);
     }
 
-    private static bool IsDeleted(FileChange change, IReadOnlyList<PathGlob> testFiles) =>
-        change.Kind == ChangeKind.Deleted
-        || (change.Kind == ChangeKind.Renamed && !testFiles.Any(glob => glob.Matches(change.Path)));
+    private static bool IsDeleted(FileChange change, IReadOnlyList<PathGlob> testFiles)
+    {
+        if (change.Kind == ChangeKind.Deleted)
+        {
+            return true;
+        }
+
+        return change.Kind == ChangeKind.Renamed && !testFiles.Any(glob => glob.Matches(change.Path));
+    }
 
     private static int Count(IEnumerable<string> lines, IReadOnlyList<string> markers) =>
         lines.Sum(line => markers.Sum(marker => Occurrences(line, marker)));
