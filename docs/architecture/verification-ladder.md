@@ -47,12 +47,10 @@ Two callers read the files. `EnqueueCommand` reads them after the project instru
 `PreparedRun` as `VerificationRules` and `Sidecars`, so a broken file fails before the run exists.
 
 The internal document classes in `Harness/Verification/` and `Harness/Sidecars/`, one file each, are read with camel
-case names.
-An unknown key, a key of the wrong type, a `null` where a value is required and a missing required key are
-`JsonException`s. A `null` inside a list or as a value of `environment` is not, so `ProjectFiles` rejects the first
-and `SidecarsFileParser` the second before the list is used. `ProjectFiles` turns every error into an
-`InvalidInputException` with the message
-`Harness file '<path>' is invalid, <rule>.`
+case names. An unknown key, a key of the wrong type, a `null` where a value is required and a missing required key are
+`JsonException`s. A `null` inside a list or as a value of `environment` is not, so `ProjectFiles` rejects the first and
+`SidecarsFileParser` the second before the list is used. `ProjectFiles` turns every error into an
+`InvalidInputException` with the message `Harness file '<path>' is invalid, <rule>.`
 
 #### Path patterns
 

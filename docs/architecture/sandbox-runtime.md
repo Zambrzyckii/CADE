@@ -371,9 +371,8 @@ no trait.
 | `Given_message_replaces_the_answer_of_the_daemon` | a message passed to the guard is the whole message, for a 404 and for a 500 |
 | `Transport_failure_passes_unchanged` | an `HttpRequestException` is rethrown as it is |
 
-`tests/Cade.Tests/Application/Sandbox/Environments/RunNetworkNameTests.cs` has `Network_is_named_after_the_run`, which pins
-the name
-`cade-run-<RunId>`.
+`tests/Cade.Tests/Application/Sandbox/Environments/RunNetworkNameTests.cs` has `Network_is_named_after_the_run`, which
+pins the name `cade-run-<RunId>`.
 
 `tests/Cade.Tests/Application/Sandbox/Environments/RunEnvironmentTests.cs` runs `RunEnvironment` against
 `ScriptedSandboxRuntime` and needs
@@ -396,9 +395,8 @@ no Docker.
 `tests/Cade.Tests/Application/Sandbox/ImageReferenceTests.cs` and `SandboxNameTests.cs`, `HarnessLocationTests.cs` and
 `HandoffLocationTests.cs` in `tests/Cade.Tests/Application/Sandbox/Mounts/` and
 `tests/Cade.Tests/Domain/Workspaces/WorkspaceLocationTests.cs` cover the value objects of the spec.
-`Sidecar_name_extends_the_run_name`
-in `SandboxNameTests.cs` pins the name `cade-run-<RunId>-sidecar-<name>` and `Check_name_extends_the_run_name` the name
-`cade-run-<RunId>-check-<name>`.
+`Sidecar_name_extends_the_run_name` in `SandboxNameTests.cs` pins the name `cade-run-<RunId>-sidecar-<name>` and
+`Check_name_extends_the_run_name` the name `cade-run-<RunId>-check-<name>`.
 
 `tests/Cade.Tests/Adapters/Docker/DockerSandboxRuntimeTests.cs` runs real containers. The class carries
 `[Trait("Category", "Docker")]`, and [Testing](testing.md) says what it needs. It creates one run network in

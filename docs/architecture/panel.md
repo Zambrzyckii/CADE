@@ -66,8 +66,9 @@ The nonce is 16 random bytes in base64 and is new for each response. The part wi
 header that passes the host check, so no foreign text enters the header. Every answer also carries
 `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `X-Frame-Options: DENY`.
 
-`IndexPage` reads `index.html` for every request, replaces each `CADE_NONCE` in it with the nonce of the response and
-sends it with `Cache-Control: no-store`. A path of a file that the client folder does not hold gets the same page.
+`IndexPage` reads `index.html` for every request, so that a client built anew shows without a restart. It replaces each
+`CADE_NONCE` in it with the nonce of the response and sends it with `Cache-Control: no-store`. A path of a file that the
+client folder does not hold gets the same page.
 
 ### A request that fails
 

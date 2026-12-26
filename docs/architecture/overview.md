@@ -144,11 +144,11 @@ of the code.
    `RunKindShape` of the definition. It opens a log scope with the run id and the task id. The `RunContext` also carries
    the `RunEventPublisher` of the run, and `RunService` publishes the start and the end of the run through it, see
    [Run events](run-events.md).
-4. `RunPipeline` picks the `Steps` of the same definition, checks the cancellation token before each step, runs the steps in
-   order and stops at the first one that finishes the run. Each step records its facts
-   on the `Run` and returns `StepResult.Continue` or `StepResult.Finish(outcome)`. The order is written in one place,
-   the definition of the kind in `src/Cade.Application/Runs/Kinds`. A list of steps that ends without an outcome is a bug
-   and throws `InvalidOperationException`.
+4. `RunPipeline` picks the `Steps` of the same definition, checks the cancellation token before each step, runs the
+   steps in order and stops at the first one that finishes the run. Each step records its facts on the `Run` and returns
+   `StepResult.Continue` or `StepResult.Finish(outcome)`. The order is written in one place, the definition of the kind
+   in its folder under `src/Cade.Application/Runs/Kinds/`. A list of steps that ends without an outcome is a bug and
+   throws `InvalidOperationException`.
 5. `RunFinalizer` archives or deletes the workspace, deletes the git directory unless the outcome is `Committed`,
    redacts the errors, saves the record as `record.json` through `IRunRecordStore` and returns a `RunReport` with the
    outcome, the record, `SaveResult.Saved` with the location of the record or `SaveResult.NotSaved` with the reason,

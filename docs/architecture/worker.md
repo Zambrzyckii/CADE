@@ -96,16 +96,16 @@ before it claims again, so one failing task does not stop the worker or spin it.
 
 ### Polling services
 
-`ReaperService`, `OutboxDispatcherService`, `MergeObserverService`, `IssuePollerService` and `NightLoopService` derive from
-`PollingService` in `src/Cade.Worker/Hosting/Loops/PollingService.cs`, which runs the same loop for all five. Each service passes the name of
-its loop, its wait and its logger to the base, and its `TickAsync` runs one pass of the type it drives. Each service
-reads its interval once, in its constructor. The loop runs the first tick as soon as the host starts the service and
-waits after every tick, so a wait runs from the end of one tick to the start of the next. An `OperationCanceledException`
-after the stop was requested ends the loop without a log line and without a wait. Any other exception is logged as
-`The <loop> loop failed and goes on`, with the loop name `reaper`, `outbox dispatcher`, `merge observer`,
-`issue poller` or `night loop`, and the loop waits before it ticks again, so one failed tick neither stops the worker nor makes it spin.
-A stop during the wait ends the loop. `WaitAfter(failed)` gives the wait after each tick. It is the wait the service
-passed, whether the tick failed or not, and only `ReaperService` overrides it.
+`ReaperService`, `OutboxDispatcherService`, `MergeObserverService`, `IssuePollerService` and `NightLoopService` derive
+from `PollingService` in `src/Cade.Worker/Hosting/Loops/PollingService.cs`, which runs the same loop for all five. Each
+service passes the name of its loop, its wait and its logger to the base, and its `TickAsync` runs one pass of the type
+it drives. Each service reads its interval once, in its constructor. The loop runs the first tick as soon as the host
+starts the service and waits after every tick, so a wait runs from the end of one tick to the start of the next. An
+`OperationCanceledException` after the stop was requested ends the loop without a log line and without a wait. Any other
+exception is logged as `The <loop> loop failed and goes on`, with the loop name `reaper`, `outbox dispatcher`,
+`merge observer`, `issue poller` or `night loop`, and the loop waits before it ticks again, so one failed tick neither
+stops the worker nor makes it spin. A stop during the wait ends the loop. `WaitAfter(failed)` gives the wait after each
+tick. It is the wait the service passed, whether the tick failed or not, and only `ReaperService` overrides it.
 
 ### Reaper
 

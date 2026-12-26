@@ -23,9 +23,10 @@ and the label repair of a task as outbox actions, see [Intake](intake.md).
 ## How it works
 
 Every operation is a SQL statement or a short transaction in `PostgresTaskQueue`, `PostgresDeliveryLedger` or
-`PostgresIssueLedger`. They use the clock of Postgres
-(`now()`) for leases, availability and backoff, never the clock of the application, so every worker agrees on one time.
-A duration crosses the port as a `TimeSpan` and reaches Postgres as an `interval`.
+`PostgresIssueLedger`, or in a `Sql` type that the class calls, such as `ClaimSql`, `EnqueueSql`, `ReviewRoundSql` and
+`OwnerCommandSql`. They use the clock of Postgres (`now()`) for leases, availability and backoff, never the clock of the
+application, so every worker agrees on one time. A duration crosses the port as a `TimeSpan` and reaches Postgres as an
+`interval`.
 
 | Port | Operation | What it does |
 |---|---|---|

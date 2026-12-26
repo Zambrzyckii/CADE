@@ -365,17 +365,16 @@ search by the token's user keeps a stranger's issue with a guessed marker from c
 A crash between the comment and the close therefore ends with one comment. The repeated action finds the marker and only
 closes the issue.
 
-`CommentText` in `src/Cade.Application/Intake/PostedComments/CommentText.cs` prepares text that CADE did not write, such as the
-agent's
-question, check output or a patch. `Fenced(text, info)` puts the text in a fenced block whose fence is one backtick longer
-than the longest run of backticks in the text, and at least three, each fence on its own line. GitHub renders no
-mention, link, image or issue reference inside a code block, so such text cannot notify people or load an image, and
-text that holds backticks cannot close the block early. `InlineCode(text)` does the same for one word inside a sentence,
-with a code span whose backtick run is longer than any run in the text, and one space inside the span on both sides when
-the text starts or ends with a backtick. `Cut(text, maxBytes)` keeps whole lines while their UTF-8 size
-plus the final line `[cut at <maxBytes> bytes]` stay within the limit, so the result is never longer than `maxBytes`.
-A line is kept whole or dropped, so no UTF-8 sequence is split. Text that fits is returned unchanged, and when even the
-final line does not fit the result is empty.
+`CommentText` in `src/Cade.Application/Intake/PostedComments/CommentText.cs` prepares text that CADE did not write, such
+as the agent's question, check output or a patch. `Fenced(text, info)` puts the text in a fenced block whose fence is
+one backtick longer than the longest run of backticks in the text, and at least three, each fence on its own line.
+GitHub renders no mention, link, image or issue reference inside a code block, so such text cannot notify people or load
+an image, and text that holds backticks cannot close the block early. `InlineCode(text)` does the same for one word
+inside a sentence, with a code span whose backtick run is longer than any run in the text, and one space inside the span
+on both sides when the text starts or ends with a backtick. `Cut(text, maxBytes)` keeps whole lines while their UTF-8
+size plus the final line `[cut at <maxBytes> bytes]` stay within the limit, so the result is never longer than
+`maxBytes`. A line is kept whole or dropped, so no UTF-8 sequence is split. Text that fits is returned unchanged, and
+when even the final line does not fit the result is empty.
 
 `CommentText.Inert(text)` is for Markdown of an agent that stays Markdown, such as the fields of a triage. It writes
 `<!--` as `&lt;!--` everywhere, also in code, so the text holds no HTML comment and no CADE marker. One regular expression

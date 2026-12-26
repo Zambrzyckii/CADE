@@ -598,12 +598,12 @@ entry of its own.
 | `duplicate_of_finding_id` | an integer, optional |
 | `duplicate_of_issue` | an integer, optional |
 
-`TriageReader.Read` returns `null` for output that breaks the schema, and the parser then returns only `SessionFinished`.
-It takes a `null` for one of the last three fields as a missing one, and refuses every other `null`. A string that holds
-an escaped lone surrogate breaks the schema too, as in the reader of a split. Otherwise it returns
-an `UncheckedTriage`. The adapter does not know which findings the run was given, so it checks no rule beyond the shape.
-The word `epic` is outside the enum of the schema, but the reader reads it, so the rule of `TriageAnswer.Create` that
-refuses an epic names the finding.
+`TriageReader.Read` returns `null` for output that breaks the schema, and the parser then returns only
+`SessionFinished`. It takes a `null` for one of the last three fields as a missing one, and refuses every other `null`.
+`Read` also returns `null` for a string that holds an escaped lone surrogate, as in the reader of a split. Otherwise it
+returns an `UncheckedTriage`. The adapter does not know which findings the run was given, so it checks no rule beyond
+the shape. The word `epic` is outside the enum of the schema, but the reader reads it, so the rule of
+`TriageAnswer.Create` that refuses an epic names the finding.
 
 `TriageAnswers.For(returned, input, redact)` in `src/Cade.Application/Night/Triage/TriageAnswers.cs` checks the answer. It passes
 every text of the answer through `redact` first and then calls `TriageAnswer.Create` in
@@ -972,9 +972,9 @@ The runtime takes its scenarios in order, the last one repeating, and answers a 
 | `A_review_run_that_asks_for_changes_returns_that_verdict` | the verdict `request_changes` reaches the telemetry |
 
 `tests/Cade.Tests/Application/Runs/RunScenarioDockerTests.cs` carries `[Trait("Category", "Docker")]`.
-`A_review_run_in_docker_returns_the_verdict`
-runs a review run in the fake Claude image, which prints `review-approve.jsonl` and exits before it touches `/workspace`
-when `--json-schema` is among its arguments. The test proves the outcome `Reviewed`, the verdict `approve`, and that neither the container nor the run network is left.
+`A_review_run_in_docker_returns_the_verdict` runs a review run in the fake Claude image, which prints
+`review-approve.jsonl` and exits before it touches `/workspace` when `--json-schema` is among its arguments. The test
+proves the outcome `Reviewed`, the verdict `approve`, and that neither the container nor the run network is left.
 
 `tests/Cade.Tests/Application/Sandbox/Session/SandboxSessionTests.cs` needs no Docker. The first three cases use a runtime whose
 `StartAsync` throws `OperationCanceledException`. The fourth and fifth use a runtime that returns scripted lines. The

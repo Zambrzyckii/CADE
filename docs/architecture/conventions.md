@@ -8,9 +8,12 @@ type exists today.
 
 - Each technology gets an adapter project of its own, and the framework that hosts an application stays in that
   application. A project is added only when a design asks for it. An interface an adapter project implements lives in
-  `Cade.Application/Ports/` or a sub-folder of it. An internal seam lives with its feature (`IOutboxHandler` in
-  `Outbox/Dispatch/`, `ILadderRung` in `Verification/Ladder/`, `IRunStep` in `Runs/Steps/`, the task stage interface in
-  `Tasks/Stages/`).
+  `Cade.Application/Ports/` or a sub-folder of it. `Ports/Tasks/` holds the ports of the task queue, of the two ledgers
+  and of the outbox, `Ports/Runs/` those that one run works through, `Ports/Repositories/` those of a repository, its
+  lock and its workspaces, `Ports/Night/` those of the night jobs and their findings and `Ports/Panel/` those that only
+  the panel reads, and the five that fit none of them are in `Ports/` itself. An internal seam lives with its feature
+  (`IOutboxHandler` in `Outbox/Dispatch/`, `ILadderRung` in `Verification/Ladder/`, `IRunStep` in `Runs/Steps/`, the
+  task stage interface in `Tasks/Stages/`).
 - Every folder is one concern and the namespace equals the folder, in every project. The exception is `Migrations/`,
   where the migrator expects the SQL files. A folder named for a kind of type (`Names/`) is not allowed.
 - Types that are the language of a port live with the feature that consumes them, not with the port (`Claim` and
@@ -23,11 +26,11 @@ type exists today.
   the three commands and `TaskFile`. `Hosting/` holds the host lifecycle and the configuration hygiene, and its
   sub-folder `Loops/` holds the hosted services, `StartupSignal` and `WorkerFailure`.
 - `Cade.Panel` has three folders of C# code. `Hosting/` holds the host, its options and its hosted services. `Security/`
-  holds the checks of a request, the headers of an answer, the index page, the answer to a request that fails and the text
-  that a log gets for an exception. `Api/` holds the route table of the read API and one folder for each page, which
-  are `Now/`, `Decisions/`, `Agents/`, `Nights/`, `Tasks/` and `Runs/`. A page folder holds the handlers of its routes,
-  the records of its answers and the rules that fill them, and the hub is in `Api/Runs/`. `Client/` holds the Angular
-  application, see [The client of the panel](#the-client-of-the-panel).
+  holds the checks of a request, the headers of an answer, the index page, the answer to a request that fails and the
+  text that a log gets for an exception. `Api/` holds the route table of the read API, `GitHubLinks`, which belongs to
+  no page, and one folder for each page, which are `Now/`, `Decisions/`, `Agents/`, `Nights/`, `Tasks/` and `Runs/`. A
+  page folder holds the handlers of its routes, the records of its answers and the rules that fill them, and the hub is
+  in `Api/Runs/`. `Client/` holds the Angular application, see [The client of the panel](#the-client-of-the-panel).
 - Extension order in `Program.cs` is meaningful. An extension that needs another one registered first says so with a
   guard that throws with the name of the extension to call. Host reads (environment, current directory) happen inside
   factories, never at registration.
@@ -193,12 +196,12 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
   its marker inside the budget, `PullRequestBody` keeps the room of its `and <n> more files` line inside the budget of
   the change list, `OutputTail` keeps the end of a check's output and `ItemList` turns `|` and line breaks into `?`.
 - A comment built around one part of untrusted text fits that part through `CommentBudget.Fit` in
-  `src/Cade.Application/Intake/PostedComments/CommentBudget.cs`, so that the comment stays within `CommentText.MaxBytes`, above
-  which
-  `PostCommentHandler` refuses it. The composer passes a function that builds the comment with the part cut to a given
-  room by `CommentText.Cut`. `GateComment`, `QuestionComment`, `ReadinessComment` and `WorkflowHoldComment` fit their
-  part this way, and so does `EpicLifecycle` for the titles of the children that are not confirmed as opened. Two comments with
-  untrusted text have a bound of their own. `FailureComment` cuts each of its parts to the same limit and keeps a halving of its own, see [Comment budget](intake.md#comment-budget). The reply of
+  `src/Cade.Application/Intake/PostedComments/CommentBudget.cs`, so that the comment stays within
+  `CommentText.MaxBytes`, above which `PostCommentHandler` refuses it. The composer passes a function that builds the
+  comment with the part cut to a given room by `CommentText.Cut`. `GateComment`, `QuestionComment`, `ReadinessComment`
+  and `WorkflowHoldComment` fit their part this way, and so does `EpicLifecycle` for the titles of the children that are
+  not confirmed as opened. Two comments with untrusted text have a bound of their own. `FailureComment` cuts each of its
+  parts to the same limit and keeps a halving of its own, see [Comment budget](intake.md#comment-budget). The reply of
   `OwnerCommands` to an unknown command quotes the first word of the owner's comment, which is at most
   `OwnerComment.MaxTextBytes` of 8 KiB, because `OwnerComment.Parse` gives `InvalidComment` for a longer comment.
 - A stage prepares the comment it writes with a transition, and `PostCommentHandler` checks it. When the secrets load,

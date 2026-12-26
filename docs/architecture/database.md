@@ -148,7 +148,7 @@ with a lease by its end time, and `tasks_open_pull_requests` covers rows with an
 `TransitionAsync` (the statement that `DeliverAsync` runs too),
 `RequeueAsync`, `ReapAsync` and `RetryAsync`. In `PostgresDeliveryLedger` they are `ParkBlockedTasksAsync` and
 `RecordReviewRoundAsync`, whose statement is in `ReviewRoundSql`, and in
-`PostgresIssueLedger` they are `CloseAsync` and `ApplyCommandAsync`, whose statements are in `OwnerCommandSql`. In
+`PostgresIssueLedger` they are `CloseAsync`, and `ApplyCommandAsync`, whose two statements are in `OwnerCommandSql`. In
 `PostgresOutboxClaim` it is `CompleteAsync`, which delivers the task, and in `OutboxFailureSql` it is `FailForGoodAsync`, which
 sends it to `needs_human`. `FailAsync` without a retry delay and the store
 that cannot read a payload both reach `FailForGoodAsync`, so one assignment covers both paths. `RenewAsync` and the update of the

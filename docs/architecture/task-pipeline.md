@@ -569,11 +569,10 @@ continuation pushed a commit is recorded as merged after changes. After a `/fix`
 
 #### The external review round
 
-An external reviewer is an account whose numeric id stands in `externalReviewers` of the project's `policy.json`, such as a
-review bot, see [Harness](harness.md#project-policy). CADE answers what such reviewers wrote on a pull request once.
-`ReviewRounds` in `src/Cade.Application/Delivery/ExternalReview/ReviewRounds.cs` does it, and the merge observer calls it on every
-pass,
-see [Worker](worker.md#merge-observer).
+An external reviewer is an account whose numeric id stands in `externalReviewers` of the project's `policy.json`, such
+as a review bot, see [Harness](harness.md#project-policy). CADE answers what such reviewers wrote on a pull request
+once. `ReviewRounds` in `src/Cade.Application/Delivery/ExternalReview/ReviewRounds.cs` does it, and the merge observer
+calls it on every pass, see [Worker](worker.md#merge-observer).
 
 ```mermaid
 flowchart TD

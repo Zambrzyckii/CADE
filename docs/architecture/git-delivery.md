@@ -432,11 +432,10 @@ at each call. The text of a `RemoteTarget` shows the secret as `CADE_GITHUB_TOKE
 ### Pull request body
 
 `PullRequestBody.Build(task, issue, changes, identity, provenance, agent, notes)` in
-`src/Cade.Application/Delivery/PullRequests/PullRequestBody.cs` builds the body. `DeliveryActions.For` passes `attempt.Task.Issue`
-and
-`attempt.Changes`. The headings are those of `harness/templates/pull_request_template.md`. The method takes no
-`RunResult`, so `DeliveryActions` can build the body before the pull request exists. The layout changed with this
-contract. Earlier bodies started with the task text and a line `---`.
+`src/Cade.Application/Delivery/PullRequests/PullRequestBody.cs` builds the body. `DeliveryActions.For` passes
+`attempt.Task.Issue` and `attempt.Changes`. The headings are those of `harness/templates/pull_request_template.md`. The
+method takes no `RunResult`, so `DeliveryActions` can build the body before the pull request exists. The layout changed
+with this contract. Earlier bodies started with the task text and a line `---`.
 
 1. For an issue task, the line `Closes #<issue>` and a blank line.
 2. `## Task`, the line `Kind: <kind>.` and then the text. A file task shows its task file, trimmed. An issue task shows
@@ -503,13 +502,13 @@ Each pull request call builds a new Octokit `GitHubClient` with the `cade` produ
    names of `PullRequest.Labels`, the empty list when GitHub sends none. The merge observer calls it, see
    [Worker](worker.md#merge-observer).
 
-`PullRequestPublisher` in `src/Cade.Application/Delivery/PullRequests/PullRequestPublisher.cs` decides which of the calls to make.
-Both
-`OpenAsync` and `UpdateAsync` find the open pull request first. `OpenAsync` creates one only when there is none, and both
-update the body only when the found body differs from the body of the draft. A rerun of a task therefore stays on the same pull request and shows the new
-body, because the force push already updated its branch. `UpdateAsync` serves a continuation and never creates one.
-When it finds none, it throws `StateChangedException` with `pull request #<n> is no longer open, CADE did not open a new one`.
-`OpenPullRequestHandler` calls the publisher, see [Outbox](outbox.md#handlers). The token is the owner's fine-grained token.
+`PullRequestPublisher` in `src/Cade.Application/Delivery/PullRequests/PullRequestPublisher.cs` decides which of the
+calls to make. Both `OpenAsync` and `UpdateAsync` find the open pull request first. `OpenAsync` creates one only when
+there is none, and both update the body only when the found body differs from the body of the draft. A rerun of a task
+therefore stays on the same pull request and shows the new body, because the force push already updated its branch.
+`UpdateAsync` serves a continuation and never creates one. When it finds none, it throws `StateChangedException` with
+`pull request #<n> is no longer open, CADE did not open a new one`. `OpenPullRequestHandler` calls the publisher, see
+[Outbox](outbox.md#handlers). The token is the owner's fine-grained token.
 
 `PushBranchHandler` calls `PushBranchAsync` for a push action of the outbox, with the workspace and the commit stored in
 the payload, see [Outbox](outbox.md#handlers). `TaskPipeline` writes the push action, the pull request action and the
