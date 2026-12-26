@@ -7,7 +7,7 @@ public abstract record WorkspaceOrigin
 {
     public sealed record FromBase : WorkspaceOrigin;
 
-    /// <summary>The agent branch of Source must be at Commit.</summary>
+    /// <summary>The agent branch in the orchestrator's git directory of Source must be at Commit.</summary>
     public sealed record FromWorkspace(Workspace Source, CommitId Commit) : WorkspaceOrigin;
 
     /// <summary>Starts the new workspace at the agent branch as the mirror holds it, which must contain LastPushed.</summary>

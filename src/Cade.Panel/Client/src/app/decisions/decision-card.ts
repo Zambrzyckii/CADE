@@ -93,7 +93,7 @@ export class DecisionCard {
   protected readonly roleWord = roleWord;
 
   protected readonly pill = computed(() => pillOf(this.card()));
-  /** Moves on only with the poll, which brings a new card each time. */
+  /** The time it shows moves on only with the poll, which brings a new card each time. */
   protected readonly waited = computed(() => waitWord(this.card().since));
   protected readonly where = computed(() => whereWords(this.card().repository, this.card().task?.issue ?? null));
   protected readonly quote = computed(() => quoteOf(this.card()));

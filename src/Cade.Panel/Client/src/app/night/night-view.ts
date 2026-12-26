@@ -95,7 +95,7 @@ export class NightView {
   readonly night = input.required<Night>();
   readonly older = input(false);
 
-  /** Moves on only with the poll, which brings a new night each time. */
+  /** The time in it moves on only with the poll, which brings a new night each time. */
   protected readonly view = computed(() => viewOf(this.night(), this.older()));
 }
 

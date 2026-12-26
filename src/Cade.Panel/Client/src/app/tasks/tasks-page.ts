@@ -21,7 +21,7 @@ export class TasksPage {
   protected readonly followRowLink = followRowLink;
   protected readonly fromHere = fromHere;
 
-  /** Moves on only with the poll, which brings new lines each time. */
+  /** The time in it moves on only with the poll, which brings new lines each time. */
   protected readonly rows = computed(() => this.answer()?.tasks.map(rowOf));
 }
 

@@ -10,7 +10,6 @@ public sealed partial class DocPathTests
     private static readonly string[] Roots = ["src/", "tests/", "scripts/", "harness/", "deploy/", "docs/"];
     private static readonly SearchValues<char> PatternCharacters = SearchValues.Create(" *<>{}");
 
-    /// <summary>Some of these are a path of a target repository.</summary>
     private static readonly string[] Examples =
     [
         "src/Playground/",

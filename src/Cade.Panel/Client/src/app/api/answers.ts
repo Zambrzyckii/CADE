@@ -132,7 +132,7 @@ export interface Attempt { number: number; runs: RunLine[]; question: string | n
 
 export interface RunResponse {
   line: RunLine;
-  /** Null for a run of a job. */
+  /** Null for a run of a job, and for a run whose task the panel cannot name. */
   task: TaskLine | null;
   repository: string | null;
   recordPath: string | null;

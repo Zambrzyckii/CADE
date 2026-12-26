@@ -10,7 +10,10 @@ internal static class NightsEndpoints
 {
     public const int NightsListed = 14;
 
-    /// <summary>The nights are read a second time after <see cref="HeldRuns.ReadAsync"/>, which states the reason.</summary>
+    /// <summary>
+    /// The nights are read a second time after <see cref="HeldRuns.ReadAsync"/>, which states the reason.
+    /// <see cref="HeldRuns.LinesWithoutRow"/> is given no task, because a night lists runs of its job, which name no task.
+    /// </summary>
     public static async Task<NightsResponseDto> NightsAsync(
         IPanelQueries queries, RunEventLog log, IOptions<PanelOptions> options, CancellationToken ct)
     {

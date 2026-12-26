@@ -52,7 +52,8 @@ public static class PanelHost
     }
 
     /// <summary>
-    /// Validates every options section and builds the data source before the first request.
+    /// Validates every options section before the first request.
+    /// Resolving <see cref="IPanelQueries"/> builds the data source, which is why its result is unused.
     /// An invalid value or a missing password file then ends the start with its message alone.
     /// </summary>
     public static void CheckStart(WebApplication app)
@@ -76,7 +77,6 @@ public static class PanelHost
     }
 
     /// <summary>
-    /// The order is the guard.
     /// The policy is set on every answer, also on a failed one, and both checks run before anything answers.
     /// UseEndpoints is called before the index page is added, so that the routes answer first.
     /// </summary>
