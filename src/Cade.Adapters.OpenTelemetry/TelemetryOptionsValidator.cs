@@ -17,7 +17,13 @@ internal sealed class TelemetryOptionsValidator : IValidateOptions<TelemetryOpti
         return ValidateOptionsResult.Success;
     }
 
-    public static bool TryParseEndpoint(string? value, [NotNullWhen(true)] out Uri? endpoint) =>
-        Uri.TryCreate(value, UriKind.Absolute, out endpoint)
-        && (endpoint.Scheme == Uri.UriSchemeHttp || endpoint.Scheme == Uri.UriSchemeHttps);
+    public static bool TryParseEndpoint(string? value, [NotNullWhen(true)] out Uri? endpoint)
+    {
+        if (!Uri.TryCreate(value, UriKind.Absolute, out endpoint))
+        {
+            return false;
+        }
+
+        return endpoint.Scheme == Uri.UriSchemeHttp || endpoint.Scheme == Uri.UriSchemeHttps;
+    }
 }
