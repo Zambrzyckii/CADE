@@ -8,6 +8,7 @@ using Cade.Adapters.Postgres.Panel;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Adapters.Postgres.Runs;
 using Cade.Adapters.Postgres.Schema;
+using Cade.Adapters.Postgres.Telemetry;
 using Cade.Adapters.Postgres.Workspaces;
 using Cade.Application;
 using Cade.Application.Composition;
@@ -50,6 +51,7 @@ public static class PostgresServiceCollectionExtensions
         services.AddSingleton<IFindingStore, PostgresFindingStore>();
         services.AddSingleton<IJobLedger, PostgresJobLedger>();
         services.AddSingleton<IPanelQueries, PostgresPanelQueries>();
+        services.AddSingleton<ISpanStore, PostgresSpanStore>();
         services.Decorate<IRunRecordStore>((provider, inner) =>
             new PostgresRunRecordStore(inner, provider.GetRequiredService<NpgsqlDataSource>()));
         return services;

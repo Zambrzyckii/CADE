@@ -6,8 +6,8 @@ CADE describes its work as spans and as two metrics, so that one task attempt or
 each run has a duration and a cost. `Cade.Application` creates both through `System.Diagnostics`, which is part of .NET,
 so it needs no package for them. `Cade.Adapters.OpenTelemetry` exports both over OTLP when
 `Cade:Telemetry:OtlpEndpoint` is set. It hands the finished spans to the port `ISpanStore` when
-`Cade:Spans:RetentionDays` is above 0, see [Where a span goes](#where-a-span-goes). The endpoint is empty and the days
-are 0 by default. Then nothing in CADE listens, `StartActivity` returns null, no span exists and no measurement is kept.
+`Cade:Spans:RetentionDays` is above 0, and `Cade.Adapters.Postgres` keeps them in the table `spans`, see
+[Where a span goes](#where-a-span-goes). The endpoint is empty and the days are 0 by default. Then nothing in CADE listens, `StartActivity` returns null, no span exists and no measurement is kept.
 
 ## How it works
 
@@ -150,8 +150,19 @@ wait. `SpanRecords.Of` turns each span into a `SpanRecord` of the core.
 | `Marks` | one `SpanMark` with a name and a time for each event of the span |
 
 The port is `ISpanStore` in `src/Cade.Application/Ports/ISpanStore.cs`. `StoreAsync` takes one batch and throws when the
-batch could not be written. The batch is then dropped and never sent again. No adapter implements the port yet, see
-[Failure modes](#failure-modes).
+batch could not be written. The batch is then dropped and never sent again.
+
+`PostgresSpanStore` in `src/Cade.Adapters.Postgres/Telemetry/PostgresSpanStore.cs` implements the port, and `AddPostgres`
+registers it. One call of `StoreAsync` opens one connection and one transaction, and the token of the call covers the
+opening of the connection and every statement.
+
+1. With kept days above 0, the first batch of a UTC day and the first batch after a start delete the rows that started
+   longer ago than the kept days. The day is that of the `TimeProvider` of the application, and the age of a row is
+   counted from `now()` of Postgres.
+2. One insert writes the whole batch. A row that already has the same trace id and span id is left alone.
+3. The call commits, and only then does the day count as swept.
+
+The columns of the table are in [Database](database.md#spans).
 
 The exporter calls the store on a thread of the pool, so a store that blocks its caller does not hold the thread of the
 SDK. The token of the call is cancelled after 3 seconds (`SpanStoreExporter.WriteLimit`), and the exporter waits for
@@ -164,7 +175,9 @@ failure, never its message. It reads
 arrives inside the pause is dropped without a call to the store.
 
 The exporter for the store is added before the one for OTLP. At a stop of the worker the SDK gives the exporters of
-spans 5 seconds together, in the order they were added.
+spans 5 seconds together, in the order they were added, so the store adds at most those 5 seconds to a stop. A write that
+fails or runs out of time starts the pause, and the batches still queued are then dropped without another call. The whole
+stop is in [What a stop waits for](worker.md#what-a-stop-waits-for).
 
 These spans are lost without a log line.
 
@@ -200,7 +213,7 @@ By default the dashboard would send data about its own use to Microsoft. `ASPIRE
 | Key | Default | Meaning |
 |---|---|---|
 | `Cade:Telemetry:OtlpEndpoint` | empty | The address of the OTLP receiver over gRPC, an absolute `http` or `https` URL such as `http://127.0.0.1:4317`. Empty turns the export off |
-| `Cade:Spans:RetentionDays` | `0` | A whole number from 0 to 3650. Above 0 the finished spans are handed to `ISpanStore`. 0 keeps no span. Nothing uses the number of days beyond that yet, because no store exists |
+| `Cade:Spans:RetentionDays` | `0` | A whole number from 0 to 3650. Above 0 the finished spans are handed to `ISpanStore`, and the rows of `spans` that started longer ago than that many days are deleted with the first batch of a UTC day or after a start. 0 keeps no span and deletes no row that exists |
 
 The environment variables are `Cade__Telemetry__OtlpEndpoint` and `Cade__Spans__RetentionDays`. All three commands
 register the export, so `enqueue` and `retry` register it too when a variable is set for them.
@@ -218,7 +231,7 @@ register the export, so `enqueue` and `retry` register it too when a variable is
 | The worker stops while spans are still queued | The spans that the 5 seconds of the stop do not cover are lost without a log line |
 | `Cade:Spans:RetentionDays` is below 0 or above 3650 | The command prints `Cade:Spans:RetentionDays must be from 0 to 3650.` and exits with code 3 |
 | `Cade:Spans:RetentionDays` is empty or no whole number | The command says that `Cade:Spans` cannot be read and exits with code 3 |
-| `Cade:Spans:RetentionDays` is above 0 | No adapter implements `ISpanStore` yet, so the command prints `No service for type 'Cade.Application.Ports.ISpanStore' has been registered.` and exits with code 3 |
+| The delete of the old rows or the insert of a batch fails | The transaction rolls back, so the batch is lost and the day does not count as swept. The next batch that reaches the store tries the delete again |
 
 The variables `OTEL_*` of the SDK also apply. The endpoint, the protocol, the timeout of the exporter and the service name
 that CADE sets win over them.
@@ -232,6 +245,12 @@ that a delivery continues a readable stored trace, and that it still runs with a
 and `RunScenarioTests.A_failing_span_store_changes_no_outcome` that a run ends the same with a store that throws.
 `TaskPipelineTests`, `RunPipelineTests` and `AgentRunnerTests` run the instrumented code and register no listener. No
 test reads a measurement.
+
+`PostgresSpanStoreTests` checks that a batch becomes one row for each span and reads back as it was, that a span that
+comes twice stays one row, and that old rows go with the first batch of a day and not with the next one of that day.
+`WorkerHostTests.Worker_stores_the_spans_of_a_task` runs a task through the worker loops and finds the spans of its trace
+in the table, and `WorkerHostTests.A_worker_with_the_store_off_writes_no_span` checks that a worker without the export
+leaves the table empty.
 
 `OpenTelemetryModuleTests.The_sdk_is_registered_for_an_endpoint_or_a_store` checks that the SDK is registered with an
 endpoint or with kept days, and the metrics only with an endpoint.

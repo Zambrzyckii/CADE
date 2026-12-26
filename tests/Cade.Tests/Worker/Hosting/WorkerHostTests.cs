@@ -1,10 +1,13 @@
 using System.Runtime.Versioning;
+using Cade.Adapters.OpenTelemetry;
 using Cade.Application;
+using Cade.Application.Telemetry;
 using Cade.Worker.Hosting;
 using LibGit2Sharp;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using OpenTelemetry.Trace;
 
 namespace Cade.Tests.Worker.Hosting;
 
@@ -16,7 +19,8 @@ public sealed class WorkerHostTests
 
     internal static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static Task<PipelineFixture> CreateAsync(RunScenario scenario, int concurrency = 1) =>
+    private static Task<PipelineFixture> CreateAsync(
+        RunScenario scenario, int concurrency = 1, Action<IServiceCollection>? more = null) =>
         PipelineFixture.CreateAsync(
             scenario,
             services =>
@@ -32,7 +36,17 @@ public sealed class WorkerHostTests
                     })
                     .Build();
                 services.AddCadeQueue(configuration).AddWorkerLoops(configuration).AddMirrorLock();
+                more?.Invoke(services);
             });
+
+    private static void KeepSpansForOneDay(IServiceCollection services)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Cade:Spans:RetentionDays"] = "1" })
+            .Build();
+        services.AddOpenTelemetryExport(configuration);
+        services.Configure<SpanStoreOptions>(options => options.RetentionDays = 1);
+    }
 
     private static async Task<RunningWorker> StartAsync(PipelineFixture fixture)
     {
@@ -65,6 +79,14 @@ public sealed class WorkerHostTests
 
     private static async Task<bool> AreDelivered(PipelineFixture fixture, int count) =>
         await fixture.Scalar<int>("select count(*) from tasks where status = 'delivered'") == count;
+
+    private static Task<IReadOnlyList<string>> SpanNamesOfAsync(PipelineFixture fixture, string slug) =>
+        fixture.Strings(
+            """
+            select name from spans
+            where trace_id in (select trace_id from spans where name = 'attempt' and attributes->>'cade.task.id' = @slug)
+            """,
+            new { slug });
 
     [Fact]
     public async Task Worker_delivers_an_enqueued_task()
@@ -142,5 +164,43 @@ public sealed class WorkerHostTests
         using var remote = new Repository(fixture.Scenario.Remote.Path);
         Assert.NotNull(remote.Branches["agent/worker-first"]);
         Assert.NotNull(remote.Branches["agent/worker-second"]);
+    }
+
+    [Fact]
+    public async Task Worker_stores_the_spans_of_a_task()
+    {
+        await using var fixture = await CreateAsync(RunScenario.InProcess().AgentEditsTheReadme(), more: KeepSpansForOneDay);
+        await fixture.EnqueueAsync("worker-keeps-spans");
+        await using var worker = await StartAsync(fixture);
+        var tracing = fixture.Scenario.Services.GetRequiredService<TracerProvider>();
+        IReadOnlyList<string> names = [];
+
+        async Task<bool> IsPullRequestSpanStored()
+        {
+            tracing.ForceFlush();
+            names = await SpanNamesOfAsync(fixture, "worker-keeps-spans");
+            return names.Contains("delivery open_pull_request");
+        }
+
+        await WaitUntilAsync(() => AreDelivered(fixture, 1), "The delivery");
+        await WaitUntilAsync(IsPullRequestSpanStored, "The span of the pull request");
+        await worker.StopAsync();
+
+        Assert.Contains("stage running", names);
+        Assert.Contains("run implement", names);
+        Assert.Contains(names, name => name.StartsWith("step", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_worker_with_the_store_off_writes_no_span()
+    {
+        await using var fixture = await CreateAsync(RunScenario.InProcess().AgentEditsTheReadme());
+        await fixture.EnqueueAsync("worker-keeps-none");
+        await using var worker = await StartAsync(fixture);
+
+        await WaitUntilAsync(() => AreDelivered(fixture, 1), "The delivery");
+        await worker.StopAsync();
+
+        Assert.Equal(0, await fixture.Scalar<int>("select count(*) from spans"));
     }
 }

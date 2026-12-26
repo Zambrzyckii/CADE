@@ -13,7 +13,7 @@ store writes `runs`, see [Run records](run-records.md#runs-table), and the run e
 The issue ledger sets the decision of an `approve_split` row when the owner answers a split, see
 [Task queue](task-queue.md#owner-commands).
 The queries of the panel read `tasks`, `issues`, `runs`, `decisions`, `findings` and `jobs` and never write, see
-[Panel](panel.md).
+[Panel](panel.md). The span store writes `spans`, see [`spans`](#spans).
 
 ## How it works
 
@@ -72,7 +72,7 @@ a wrong password, passes unchanged.
 
 ### Schema
 
-The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`, changed by seven migrations.
+The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`, changed by eight migrations.
 `0002_review_outcome.sql` adds `reviewed` to the `check` constraint `runs_outcome_check` of `runs.outcome`.
 `0003_intake.sql` adds the tables `issues` and `owner_commands`, the columns `tasks.labels` and `tasks.state_since`,
 and the actions of an issue and the type `remove_labels` in `outbox_actions`.
@@ -101,6 +101,7 @@ table `findings`, and with the verdicts of a triage also `outbox_actions.finding
 `PostgresJobLedger` writes the table `jobs`, and `PostgresRunRecordStore` writes `runs.job_id` for the run of a job.
 `0008_outbox_traceparent.sql` adds the nullable column `outbox_actions.traceparent`, see
 [Telemetry](telemetry.md#the-delivery-belongs-to-the-attempt).
+`0009_spans.sql` adds the table [`spans`](#spans).
 Table and column names are snake_case. Every enumeration is a `text` column with a `check` constraint that lists its values. A column that a later
 stage of CADE fills is named as such in the tables below.
 
@@ -464,6 +465,36 @@ other row, an untriaged one included, has none. A finding is never a duplicate o
 The partial index `findings_untriaged` orders the untriaged findings of a repository by `created_at`, and
 `findings_repo_created` does so for all of them.
 
+#### `spans`
+
+One row per finished span that the worker stored, see [Telemetry](telemetry.md#where-a-span-goes). `ISpanStore` in
+`src/Cade.Application/Ports/ISpanStore.cs` has the one method `StoreAsync`, and `PostgresSpanStore` in
+`src/Cade.Adapters.Postgres/Telemetry/` implements it. It inserts a batch with one statement. Nothing in CADE reads the
+table at this commit.
+
+| Column | Meaning |
+|---|---|
+| `trace_id`, `span_id` | The ids of the span as lowercase hexadecimal text. The pair is the key, and an insert of a pair that exists changes nothing |
+| `parent_span_id` | The id of the parent span, or null for a span without a parent |
+| `name` | The name of the span, such as `stage running` |
+| `started_at` | When the span started |
+| `duration_ms` | How long it took in whole milliseconds, never negative |
+| `failed` | True for a span with the status `Error` |
+| `attributes` | The attributes as one JSON object. A text attribute is a string and a number attribute is a number |
+| `events` | The events of the span as a JSON array of objects with `name` and `at`, empty for most spans |
+
+The index `spans_started` orders the rows by `started_at`. `spans_run`, `spans_task` and `spans_night` are partial indexes
+on one attribute each, which are `cade.run.id`, `cade.task.id` and `cade.night`, so a row without the attribute has no
+entry in that index.
+
+With `Cade:Spans:RetentionDays` above 0, the first batch of a UTC day and the first batch after a start delete the rows
+whose `started_at` is older than the kept days, in the transaction of that batch. Nothing else deletes a row, so the rows
+stay when the days are set back to 0.
+
+`SpanJson.Read` in `src/Cade.Adapters.Postgres/Telemetry/SpanJson.cs` turns a row back into a `SpanRecord`. An attribute
+that is neither a string nor a number, and a document that is JSON `null` or has another shape, throw
+`StoredDataException` with the table `spans` and both ids.
+
 ### Migrations
 
 A migration is a `.sql` file in `src/Cade.Adapters.Postgres/Migrations/` that the project embeds as a resource. The
@@ -503,6 +534,8 @@ because `findings` starts empty. No code before this migration writes a `finding
 `0008_outbox_traceparent.sql` has no guard. It adds one nullable column without a default, so the existing rows hold
 null and no constraint changes.
 
+`0009_spans.sql` has no guard. It creates the table `spans` with its indexes and changes no other table.
+
 Migrations are the one place where SQL is not a raw string literal next to the method that runs it. Every other
 statement is written in the adapter's code, in a raw string literal beside the method. The reason is readability.
 A statement that decides which task runs next and who owns it must be readable whole where it runs, not assembled
@@ -533,8 +566,8 @@ the value.
 | no password | `Cade:Postgres:ConnectionString must not hold a password, it comes from postgres.env.` |
 
 `AddPostgres` also registers `ISchemaMigrator`, `ITaskQueue`, `IDeliveryLedger`, `IIssueLedger`, `IOutboxStore`,
-`IRepositoryLock`, `IRunEvidenceStore`, `IFindingStore`, `IJobLedger`, `IPanelQueries` and the data source. `Program.cs` of
-the Worker calls it after the other modules, and `AddPanel` of the [panel](panel.md#the-host) calls it too.
+`IRepositoryLock`, `IRunEvidenceStore`, `IFindingStore`, `IJobLedger`, `IPanelQueries`, `ISpanStore` and the data source.
+`Program.cs` of the Worker calls it after the other modules, and `AddPanel` of the [panel](panel.md#the-host) calls it too.
 
 The compose service reads its password file from `$XDG_CONFIG_HOME/cade/postgres.env` or
 `$HOME/.config/cade/postgres.env`, and it does not read `Cade:Storage:PostgresEnvFile`. Keep the default path unless you
@@ -564,7 +597,9 @@ character of a string as U+FFFD, because `jsonb` rejects the escape `\u0000`. Ea
 omits a member or holds `null` in a string still reads. Both read through `Json.Read`, which turns a `JsonException`
 into `StoredDataException` with the reason `its <what> is invalid: <message>`, where `<what>` is `payload`,
 `verification` or `verdict`. A document that is the JSON `null` throws `its payload is a null document` for a payload
-and `its <what> is empty` for a result document.
+and `its <what> is empty` for a result document. `SpanJson` writes and reads the two documents of
+[`spans`](#spans) with the same options and the same `Json.Read`. There `<what>` is `attributes` or `events`, and the
+JSON `null` throws `its <what> is empty`.
 
 ## Failure modes
 
@@ -588,10 +623,11 @@ and `its <what> is empty` for a result document.
 | `PostgresConnectionsTests` | a transient `NpgsqlException` and a `PostgresException` for too many connections become a `TransientException` with the message and the Npgsql exception inside, and a wrong password passes unchanged. It fakes each exception and needs no database |
 | `IntakeSchemaTests` | the tables and columns of `0003_intake.sql`, the unique issue per repository and number, the unique task of an issue, the one owner of an action, the type `remove_labels` and the unique command per comment |
 | `StateSinceTests` | each of the eight statements sets `state_since`, with the requeue driven once with a spent and once with an unspent attempt, and the renewal of a lease keeps it |
-| `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a decision before its proposal. On a database at `0004_retried_at.sql`, `0005_names_and_outcomes.sql`, `0006_stage_2_day.sql`, `0007_stage_2_night.sql` and `0008_outbox_traceparent.sql` apply in this order, and the first fills `agent_cli`, `agent_version` and the `reviewed_sha` of the open decision only, keeps the decided one and makes a second open `merge` decision violate `decisions_open`, and its guard refuses an `approve_split` decision and leaves the database at `0004_retried_at.sql` |
+| `PostgresSpanStoreTests` | a batch becomes one row for each span that `SpanJson.Read` reads back, a number is a JSON number, a span that comes twice stays one row, and old rows go with the first batch of a day and not with the next one of that day |
+| `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a decision before its proposal. On a database at `0004_retried_at.sql`, `0005_names_and_outcomes.sql`, `0006_stage_2_day.sql`, `0007_stage_2_night.sql`, `0008_outbox_traceparent.sql` and `0009_spans.sql` apply in this order, and the first fills `agent_cli`, `agent_version` and the `reviewed_sha` of the open decision only, keeps the decided one and makes a second open `merge` decision violate `decisions_open`, and its guard refuses an `approve_split` decision and leaves the database at `0004_retried_at.sql` |
 | `PostgresConnectionTests` | the data source connects with the password file, and the error for a wrong password does not contain it |
 
-`IntakeSchemaTests`, `StateSinceTests` and the last two classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The
+`IntakeSchemaTests`, `StateSinceTests`, `PostgresSpanStoreTests` and the last two classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The
 queue and the lock have their own classes, see [Task queue](task-queue.md#tests), and the outbox store is covered by `OutboxDispatcherTests`, see [Outbox](outbox.md#tests). `PostgresRunRecordStoreTests` also
 needs `cade-postgres`, and [Run records](run-records.md#tests) lists its tests. So does `PostgresRunEvidenceStoreTests`, which
 stores a report and a verdict on a `runs` row, checks the database time of `recordedAt`, checks that a verdict keeps an

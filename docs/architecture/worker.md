@@ -313,6 +313,19 @@ second worker on the same host would lose the sandbox it is running. The reaper,
 wait for the sweep. None starts a sandbox or reads a git directory outside the keep set. The issue poller does not wait
 either and starts no sandbox. The night loop starts one, so it waits, see [Night loop](#night-loop).
 
+### What a stop waits for
+
+A stop of `cade worker` waits for these, in this order.
+
+1. The loops get up to 60 seconds, the `HostOptions.ShutdownTimeout` that `AddWorkerLoops` sets, so the slots can hand
+   their tasks back.
+2. The host is then disposed. The SDK of OpenTelemetry gives the exporters of spans 5 seconds together. The SDK is there
+   with `Cade:Telemetry:OtlpEndpoint` set or `Cade:Spans:RetentionDays` above 0, and the exporter for the table `spans`
+   comes first, see [Telemetry](telemetry.md#where-a-span-goes).
+3. With `Cade:Telemetry:OtlpEndpoint` set, the export of metrics has 5 seconds of its own.
+4. With servers in `Cade:Kafka:BootstrapServers`, the producer of run events flushes for at most 2 seconds, see
+   [Run events](run-events.md).
+
 ## Configuration
 
 `IntakeOptions` binds the section `Cade:Intake`, which [Intake](intake.md#configuration) describes.
@@ -406,10 +419,12 @@ others need nothing. [Testing](testing.md) says how to run them.
 | `Failure_waits_before_the_next_tick` | a `PollingService` whose tick throws logs `The test loop failed and goes on`, asks `WaitAfter` with `failed` true, gets the wait of an hour it was built with and ticks no second time within 200 milliseconds. A stop during that wait ends `ExecuteAsync` without an error |
 | `Reaper_waits_less_after_a_failure` | with `ReaperPollSeconds` at an hour and `PollSeconds` at 0, a reap that throws is logged as `The reaper loop failed and goes on` and the next reap follows at once. After that good reap no third reap comes within 200 milliseconds |
 | `Dispatcher_drains_before_waiting` | with `PollSeconds` at an hour, one tick dispatches three due actions and claims once more to find the outbox empty, and no fifth claim comes within 200 milliseconds |
-| `Worker_migrates_a_fresh_database_before_its_loops_start` | the command `worker` on an empty database applies `0001_initial.sql`, `0002_review_outcome.sql`, `0003_intake.sql` and `0004_retried_at.sql`, logs the startup sweep, stops when the test asks it to and exits with 0 |
+| `Worker_migrates_a_fresh_database_before_its_loops_start` | the command `worker` on an empty database applies every migration, logs the startup sweep, stops when the test asks it to and exits with 0 |
 | `Failed_startup_sweep_prints_one_line_and_exits_3` | a sweep that throws `InvalidInputException` prints its message as the only stderr line and exits with 3 |
 | `Cancelled_call_that_is_not_a_stop_fails_the_worker` | a `TaskCanceledException` from the sweep exits with 3 and does not read as a stop |
 | `Worker_delivers_an_enqueued_task` | with real loops over a scripted sandbox, the task is delivered. The remote has one commit on `agent/<id>` by the configured author, one draft pull request exists, all five actions are done, the git directory is gone and the run row is `committed`. The test waits up to 30 seconds |
+| `Worker_stores_the_spans_of_a_task` | with one kept day, the `spans` table gets the trace of the delivered task, with its `attempt`, `stage running`, `run implement`, step and `delivery open_pull_request` spans |
+| `A_worker_with_the_store_off_writes_no_span` | without the export, a delivered task leaves `spans` empty |
 | `Stopping_the_worker_returns_a_running_task_to_queued` | stopping the host during a hanging run leaves the task `queued` on attempt 1 and removes every sandbox it started |
 | `Reaper_requeues_a_task_whose_worker_died` | a task claimed by `dead-worker` with an expired lease is reaped, run again and delivered on attempt 2 |
 | `Two_slots_deliver_two_tasks_of_one_repository` | with two slots, two tasks of one repository are both delivered and the remote has both branches |
