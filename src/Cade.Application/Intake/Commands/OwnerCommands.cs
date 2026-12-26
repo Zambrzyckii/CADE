@@ -36,17 +36,27 @@ public sealed class OwnerCommands(
                 continue;
             }
 
-            await IssueGuard.RunAsync(
-                logger,
-                repository,
-                task.Issue.Value,
-                loaded,
-                () => HandleCommentsAsync(repository, task, number, owner, loaded, ct),
-                ct);
+            var handle = () => HandleCommentsAsync(repository, task, number, owner, loaded, ct);
+            await IssueGuard.RunAsync(logger, repository, task.Issue.Value, loaded, handle, ct);
         }
     }
 
     internal static OutboxPurpose CommandPurpose(string prefix, long commentId) => OutboxPurpose.For(prefix, commentId);
+
+    private static bool IsNewOwnerComment(IssueCommentSnapshot comment, HostUser owner, IssueTask task)
+    {
+        if (comment.Author.Id != owner.Id)
+        {
+            return false;
+        }
+
+        if (comment.Body.Contains(OutboxMarker.Prefix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return comment.CreatedAt > task.StateSince;
+    }
 
     private static IssueNumber? ListeningNumber(IssueTask task) => task.State switch
     {
@@ -64,9 +74,7 @@ public sealed class OwnerCommands(
     {
         var listed = await host.ListCommentsAsync(repository, number, task.StateSince.AddMinutes(-1), loaded, ct);
         var comments = listed
-            .Where(comment => comment.Author.Id == owner.Id
-                && !comment.Body.Contains(OutboxMarker.Prefix, StringComparison.Ordinal)
-                && comment.CreatedAt > task.StateSince)
+            .Where(comment => IsNewOwnerComment(comment, owner, task))
             .OrderBy(comment => comment.CreatedAt)
             .ThenBy(comment => comment.Id);
         foreach (var comment in comments)

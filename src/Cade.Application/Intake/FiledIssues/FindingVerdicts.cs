@@ -48,21 +48,17 @@ public sealed class FindingVerdicts(IRepositoryHost host, IIssueLedger issueLedg
         var proposedNumbers = proposed.Select(issue => issue.Number).ToHashSet();
         foreach (var issue in unlisted.Where(issue => !proposedNumbers.Contains(issue.Issue.Value)))
         {
-            await IssueGuard.RunAsync(
-                logger,
-                repository,
-                issue.Issue.Value,
-                loaded,
-                async () =>
+            var reject = async () =>
+            {
+                var found = await host.FindIssueAsync(repository, issue.Issue, loaded, ct);
+                var isGone = found is null || found.State == IssueState.Closed;
+                if (isGone && await issueLedger.RejectFindingAsync(issue.Finding, ct) == FindingDecisionResult.Decided)
                 {
-                    var found = await host.FindIssueAsync(repository, issue.Issue, loaded, ct);
-                    if ((found is null || found.State == IssueState.Closed)
-                        && await issueLedger.RejectFindingAsync(issue.Finding, ct) == FindingDecisionResult.Decided)
-                    {
-                        Log.FilingRejected(logger, issue.Finding.Value, issue.Issue.Value, repository);
-                    }
-                },
-                ct);
+                    Log.FilingRejected(logger, issue.Finding.Value, issue.Issue.Value, repository);
+                }
+            };
+
+            await IssueGuard.RunAsync(logger, repository, issue.Issue.Value, loaded, reject, ct);
         }
     }
 

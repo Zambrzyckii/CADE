@@ -45,23 +45,19 @@ public sealed class IssueIngest(
                 continue;
             }
 
-            await IssueGuard.RunAsync(
-                logger,
-                repository,
-                issue.Number,
-                loaded,
-                async () =>
+            var enqueue = async () =>
+            {
+                if (await EnqueueIssueAsync(repository, baseBranch, issue, ct))
                 {
-                    if (await EnqueueIssueAsync(repository, baseBranch, issue, ct))
-                    {
-                        enqueued++;
-                    }
-                    else
-                    {
-                        notReady++;
-                    }
-                },
-                ct);
+                    enqueued++;
+                }
+                else
+                {
+                    notReady++;
+                }
+            };
+
+            await IssueGuard.RunAsync(logger, repository, issue.Number, loaded, enqueue, ct);
         }
 
         return (issues, enqueued, notReady);
