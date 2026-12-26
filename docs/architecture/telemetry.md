@@ -7,7 +7,9 @@ each run has a duration and a cost. `Cade.Application` creates both through `Sys
 so it needs no package for them. `Cade.Adapters.OpenTelemetry` exports both over OTLP when
 `Cade:Telemetry:OtlpEndpoint` is set. It hands the finished spans to the port `ISpanStore` when
 `Cade:Spans:RetentionDays` is above 0, and `Cade.Adapters.Postgres` keeps them in the table `spans`, see
-[Where a span goes](#where-a-span-goes). The endpoint is empty and the days are 0 by default. Then nothing in CADE listens, `StartActivity` returns null, no span exists and no measurement is kept.
+[Where a span goes](#where-a-span-goes). The port `ISpanQueries` reads them back by trace, see
+[Reading spans](#reading-spans). The endpoint is empty and the days are 0 by default. Then nothing in CADE listens,
+`StartActivity` returns null, no span exists and no measurement is kept.
 
 ## How it works
 
@@ -186,6 +188,36 @@ These spans are lost without a log line.
 - a batch inside a pause, because the warning counts only the batch that started the pause
 - the spans still queued when those 5 seconds run out
 
+### Reading spans
+
+The port is `ISpanQueries` in `src/Cade.Application/Ports/Panel/ISpanQueries.cs`. `PostgresSpanQueries` in
+`src/Cade.Adapters.Postgres/Panel/Timelines/PostgresSpanQueries.cs` implements it, and `AddPostgres` registers it. It
+writes nothing. No code calls the port at this commit.
+
+`ListTracesAsync` takes a `SpanSearch`, which names ids of runs, at most one task and dates of nights. A span that
+matches one of them picks its trace.
+
+| The search names | A trace is picked by | Which is the |
+|---|---|---|
+| a run | a span with that id in `cade.run.id` | `run` span |
+| the task | a span with its id in `cade.task.id` | `attempt` span |
+| a night | a span with that date in `cade.night`, as `yyyy-MM-dd` | `night` span |
+
+- The answer holds every stored span of each picked trace, ordered by `StartedAt` and then by span id.
+- A trace that is picked in more than one way is in the answer once.
+- A search that picks nothing gives an empty list, and so does one that names no run, no task and no night.
+- The task picks the trace of every one of its attempts whose `attempt` span is stored.
+- An `attempt` span is written only when its attempt ends, so a caller names the runs of the task too.
+- Two repositories share a date, so a night picks the traces of both, and `cade.repository` of a `night` span tells
+  them apart.
+- A delivery that has a trace of its own is picked in none of the three ways.
+- A row that cannot be read throws `StoredDataException`, see [Database](database.md#spans).
+
+The names that a reader needs are in `src/Cade.Application/Panel/Timelines/`. `SpanKinds.TryOf` splits the name of a
+span into its `SpanKind` and the word after it. It refuses a name of no kind, a `stage`, `run`, `step` or `delivery`
+without a word, and an `attempt` or `night` with one. `SpanAttributes` holds the names of the attributes and of the two
+events that a reader looks for. `Spans` writes the same names on its own, and `SpanKindsTests` keeps the two alike.
+
 ## Configuration
 
 | Key | Default | Meaning |
@@ -229,6 +261,11 @@ comes twice stays one row, and that old rows go with the first batch of a day an
 `WorkerHostTests.Worker_stores_the_spans_of_a_task` runs a task through the worker loops and finds the spans of its trace
 in the table, and `WorkerHostTests.A_worker_with_the_store_off_writes_no_span` checks that a worker without the export
 leaves the table empty.
+
+`PostgresSpanQueriesTests.Every_trace_the_search_picks_is_read_whole` checks that a search by a task, by a run and by a
+night reads each picked trace whole and by start, and that an empty search reads nothing.
+`SpanKindsTests.Every_span_the_worker_starts_has_a_kind` checks that `SpanKinds.TryOf` tells the kind of a span from each
+start method of `Spans`, that there are six such methods, and that those spans carry the names of `SpanAttributes`.
 
 `OpenTelemetryModuleTests.The_sdk_is_registered_for_an_endpoint_or_a_store` checks that the SDK is registered with an
 endpoint or with kept days, and the metrics only with an endpoint.

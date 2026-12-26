@@ -13,7 +13,7 @@ store writes `runs`, see [Run records](run-records.md#runs-table), and the run e
 The issue ledger sets the decision of an `approve_split` row when the owner answers a split, see
 [Task queue](task-queue.md#owner-commands).
 The queries of the panel read `tasks`, `issues`, `runs`, `decisions`, `findings` and `jobs` and never write, see
-[Panel](panel.md). The span store writes `spans`, see [`spans`](#spans).
+[Panel](panel.md). The span store writes `spans` and the span queries read it, see [`spans`](#spans).
 
 ## How it works
 
@@ -469,8 +469,9 @@ The partial index `findings_untriaged` orders the untriaged findings of a reposi
 
 One row per finished span that the worker stored, see [Telemetry](telemetry.md#where-a-span-goes). `ISpanStore` in
 `src/Cade.Application/Ports/ISpanStore.cs` has the one method `StoreAsync`, and `PostgresSpanStore` in
-`src/Cade.Adapters.Postgres/Telemetry/` implements it. It inserts a batch with one statement. Nothing in CADE reads the
-table at this commit.
+`src/Cade.Adapters.Postgres/Telemetry/` implements it. It inserts a batch with one statement. `PostgresSpanQueries` in
+`src/Cade.Adapters.Postgres/Panel/Timelines/` reads whole traces behind the port `ISpanQueries`, see
+[Reading spans](telemetry.md#reading-spans). No code calls that port at this commit.
 
 | Column | Meaning |
 |---|---|
@@ -566,7 +567,8 @@ the value.
 | no password | `Cade:Postgres:ConnectionString must not hold a password, it comes from postgres.env.` |
 
 `AddPostgres` also registers `ISchemaMigrator`, `ITaskQueue`, `IDeliveryLedger`, `IIssueLedger`, `IOutboxStore`,
-`IRepositoryLock`, `IRunEvidenceStore`, `IFindingStore`, `IJobLedger`, `IPanelQueries`, `ISpanStore` and the data source.
+`IRepositoryLock`, `IRunEvidenceStore`, `IFindingStore`, `IJobLedger`, `IPanelQueries`, `ISpanStore`, `ISpanQueries` and the
+data source.
 `Program.cs` of the Worker calls it after the other modules, and `AddPanel` of the [panel](panel.md#the-host) calls it too.
 
 The compose service reads its password file from `$XDG_CONFIG_HOME/cade/postgres.env` or
@@ -624,10 +626,11 @@ JSON `null` throws `its <what> is empty`.
 | `IntakeSchemaTests` | the tables and columns of `0003_intake.sql`, the unique issue per repository and number, the unique task of an issue, the one owner of an action, the type `remove_labels` and the unique command per comment |
 | `StateSinceTests` | each of the eight statements sets `state_since`, with the requeue driven once with a spent and once with an unspent attempt, and the renewal of a lease keeps it |
 | `PostgresSpanStoreTests` | a batch becomes one row for each span that `SpanJson.Read` reads back, a number is a JSON number, a span that comes twice stays one row, and old rows go with the first batch of a day and not with the next one of that day |
+| `PostgresSpanQueriesTests` | a search by a task, by a run and by a night reads each picked trace whole and ordered by start, and an empty search reads nothing |
 | `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a decision before its proposal. On a database at `0004_retried_at.sql`, `0005_names_and_outcomes.sql`, `0006_stage_2_day.sql`, `0007_stage_2_night.sql`, `0008_outbox_traceparent.sql` and `0009_spans.sql` apply in this order, and the first fills `agent_cli`, `agent_version` and the `reviewed_sha` of the open decision only, keeps the decided one and makes a second open `merge` decision violate `decisions_open`, and its guard refuses an `approve_split` decision and leaves the database at `0004_retried_at.sql` |
 | `PostgresConnectionTests` | the data source connects with the password file, and the error for a wrong password does not contain it |
 
-`IntakeSchemaTests`, `StateSinceTests`, `PostgresSpanStoreTests` and the last two classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The
+`IntakeSchemaTests`, `StateSinceTests`, `PostgresSpanStoreTests`, `PostgresSpanQueriesTests` and the last two classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The
 queue and the lock have their own classes, see [Task queue](task-queue.md#tests), and the outbox store is covered by `OutboxDispatcherTests`, see [Outbox](outbox.md#tests). `PostgresRunRecordStoreTests` also
 needs `cade-postgres`, and [Run records](run-records.md#tests) lists its tests. So does `PostgresRunEvidenceStoreTests`, which
 stores a report and a verdict on a `runs` row, checks the database time of `recordedAt`, checks that a verdict keeps an
