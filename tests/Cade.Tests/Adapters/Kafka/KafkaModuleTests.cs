@@ -62,7 +62,7 @@ public sealed class KafkaModuleTests
 
         Assert.True(publishing.Elapsed < TimeSpan.FromSeconds(2), $"Publishing took {publishing.Elapsed}.");
         Assert.True(disposing.Elapsed < TimeSpan.FromSeconds(5), $"The disposal took {disposing.Elapsed}.");
-        var warning = Assert.Single(logs.Entries, entry => entry.StartsWith(nameof(LogLevel.Warning), StringComparison.Ordinal));
+        var warning = Assert.Single(logs.Entries, entry => entry.Level == LogLevel.Warning).Message;
         Assert.Contains(run.Value, warning);
         Assert.Contains("Local_QueueFull", warning);
         Assert.DoesNotContain(text, warning);

@@ -3,7 +3,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Cade.Tests.Support.Logging;
 
-internal sealed class CategoryCapturingLogger(string category, ConcurrentQueue<string> entries) : ILogger
+internal sealed class CategoryCapturingLogger(string category, ConcurrentQueue<LogEntry> entries) : ILogger
 {
     public IDisposable? BeginScope<TState>(TState state)
         where TState : notnull => null;
@@ -12,5 +12,5 @@ internal sealed class CategoryCapturingLogger(string category, ConcurrentQueue<s
 
     public void Log<TState>(
         LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-        entries.Enqueue($"{logLevel} {category} {formatter(state, exception)}");
+        entries.Enqueue(new LogEntry(logLevel, $"{logLevel} {category} {formatter(state, exception)}", exception));
 }

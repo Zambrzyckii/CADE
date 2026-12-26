@@ -931,9 +931,9 @@ public sealed class IssuePollerTests : IAsyncLifetime
         Assert.Equal("queued", await _fixture.Scalar<string>("select status from tasks where slug = 'sample-issue-7'"));
         Assert.Equal(0, await _fixture.Scalar<int>("select count(*) from owner_commands"));
         Assert.Empty(await _fixture.ActionsAsync());
-        Assert.Single(
-            logs.Entries, entry => entry.Contains($"Intake of test/sample failed: {thrown.Message}", StringComparison.Ordinal));
-        Assert.DoesNotContain(logs.Entries, entry => entry.Contains("harness file problem", StringComparison.Ordinal));
+        var failed = $"Intake of test/sample failed: {thrown.Message}";
+        Assert.Single(logs.Entries, entry => entry.Message.Contains(failed, StringComparison.Ordinal));
+        Assert.DoesNotContain(logs.Entries, entry => entry.Message.Contains("harness file problem", StringComparison.Ordinal));
     }
 
     [Fact]

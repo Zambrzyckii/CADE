@@ -16,5 +16,5 @@ public sealed class CapturingLogger<T> : ILogger<T>
 
     public void Log<TState>(
         LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-        _entries.Enqueue(new LogEntry(logLevel, formatter(state, exception)));
+        _entries.Enqueue(new LogEntry(logLevel, formatter(state, exception), exception));
 }

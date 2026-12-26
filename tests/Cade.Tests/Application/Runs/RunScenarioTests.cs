@@ -15,7 +15,6 @@ using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
-using Cade.Tests.Support.Telemetry;
 using LibGit2Sharp;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -259,19 +258,50 @@ public sealed class RunScenarioTests
     [Fact]
     public async Task A_failing_span_store_changes_no_outcome()
     {
-        var store = new ScriptedSpanStore((_, _) => Task.FromException(new InvalidOperationException("The store is away.")));
+        var ct = TestContext.Current.CancellationToken;
+        using var called = new ManualResetEventSlim();
+        var store = new ScriptedSpanStore((_, _) =>
+        {
+            called.Set();
+            return Task.FromException(new InvalidOperationException("The store is away."));
+        });
+        var events = new RecordingRunEvents(published =>
+        {
+            if (published.Content is RunEventContent.Said)
+            {
+                called.Wait(TimeSpan.FromSeconds(2), ct);
+            }
+
+            return false;
+        });
         await using var plain = RunScenario.InProcess().AgentEditsTheReadme();
         await using var failing = RunScenario.InProcess().AgentEditsTheReadme()
+            .WithRunEvents(events)
             .ConfigureServices(services => AddSpanStore(services, store));
 
-        var expected = await plain.RunTaskAsync(TestContext.Current.CancellationToken);
+        var expected = await plain.RunTaskAsync(ct);
         var tracing = failing.Services.GetRequiredService<TracerProvider>();
-        var run = await failing.RunTaskAsync(TestContext.Current.CancellationToken);
+
+        var ended = new TaskCompletionSource();
+        var flushing = FlushUntilAsync(tracing, ended.Task);
+        ScenarioResult run;
+        bool storeCalledDuringTheRun;
+        try
+        {
+            run = await failing.RunTaskAsync(ct);
+            storeCalledDuringTheRun = store.Batches.Count > 0;
+        }
+        finally
+        {
+            ended.SetResult();
+            await flushing;
+        }
+
         tracing.ForceFlush();
 
+        Assert.True(storeCalledDuringTheRun);
         Assert.Equal(expected.Outcome, run.Outcome);
         Assert.Equal(CommitCountOf(plain, expected), CommitCountOf(failing, run));
-        Assert.NotEmpty(store.Batches);
     }
 
     [Fact]
@@ -517,6 +547,16 @@ public sealed class RunScenarioTests
         services.AddOpenTelemetryExport(configuration);
         services.AddSingleton(store);
     }
+
+    private static Task FlushUntilAsync(TracerProvider tracing, Task ended) =>
+        Task.Run(async () =>
+        {
+            while (!ended.IsCompleted)
+            {
+                tracing.ForceFlush();
+                await Task.Delay(TimeSpan.FromMilliseconds(1));
+            }
+        });
 
     private static IEnumerable<string> TextsOf(SpanRecord record) =>
         [record.Name, .. record.Texts.Values, .. record.Marks.Select(mark => mark.Name)];

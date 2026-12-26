@@ -4,8 +4,6 @@ using Cade.Application.Telemetry;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Cade.Domain.Tasks.Lifecycle;
-using Cade.Tests.Support.Logging;
-using Cade.Tests.Support.Telemetry;
 using OpenTelemetry;
 
 namespace Cade.Tests.Adapters.OpenTelemetry.SpanExport;
@@ -60,13 +58,19 @@ public sealed class SpanStoreExporterTests : IDisposable
         Assert.Equal(ExportResult.Failure, result);
         var line = Assert.Single(_logger.Entries);
         Assert.DoesNotContain(token, line.Message, StringComparison.Ordinal);
+        Assert.Null(line.Exception);
     }
 
     [Fact]
     public void A_store_that_never_answers_is_left_after_the_limit()
     {
         var never = new TaskCompletionSource();
-        var store = new ScriptedSpanStore((_, _) => never.Task);
+        var given = CancellationToken.None;
+        var store = new ScriptedSpanStore((_, limit) =>
+        {
+            given = limit;
+            return never.Task;
+        });
         using var exporter = ExporterTo(store);
         var span = EndedSpan();
 
@@ -75,6 +79,7 @@ public sealed class SpanStoreExporterTests : IDisposable
 
         Assert.Equal(ExportResult.Failure, result);
         Assert.True(watch.Elapsed < SpanStoreExporter.LeaveAfter + TimeSpan.FromSeconds(2), $"Export took {watch.Elapsed}.");
+        Assert.True(given.IsCancellationRequested);
     }
 
     [Fact]

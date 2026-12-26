@@ -3,7 +3,6 @@ using Cade.Adapters.OpenTelemetry;
 using Cade.Application.Ports;
 using Cade.Application.Telemetry;
 using Cade.Domain.Tasks.Lifecycle;
-using Cade.Tests.Support.Telemetry;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
