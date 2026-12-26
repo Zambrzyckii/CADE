@@ -5,8 +5,9 @@
 CADE describes its work as spans and as two metrics, so that one task attempt or one night can be read as a timeline and
 each run has a duration and a cost. `Cade.Application` creates both through `System.Diagnostics`, which is part of .NET,
 so it needs no package for them. `Cade.Adapters.OpenTelemetry` exports both over OTLP when
-`Cade:Telemetry:OtlpEndpoint` is set, see [Configuration](#configuration). It is empty by default. Then nothing in CADE
-listens, `StartActivity` returns null, no span exists and no measurement is kept.
+`Cade:Telemetry:OtlpEndpoint` is set. It hands the finished spans to the port `ISpanStore` when
+`Cade:Spans:RetentionDays` is above 0, see [Where a span goes](#where-a-span-goes). The endpoint is empty and the days
+are 0 by default. Then nothing in CADE listens, `StartActivity` returns null, no span exists and no measurement is kept.
 
 ## How it works
 
@@ -75,7 +76,7 @@ span with it as the parent.
 
 A value that is null or cannot be read gives the delivery a trace of its own, and the action runs as it would with any
 other value. The column has no `check` constraint, so no value refuses the insert of an action. The dispatcher uses the
-column for the span only. Without an endpoint no span is current, so the column stays null.
+column for the span only. Without an endpoint and with 0 kept days no span is current, so the column stays null.
 
 `cade.delivery.id` is the `id` of the action's row in `outbox_actions`. Every delivery span has it, so a trace leads to
 the row. Its `last_error` holds the error of the last try that was recorded and is null once the action is done. The
@@ -115,21 +116,61 @@ failed span has the status `Error` and no description. The reason stays where CA
 lead there. For a delivery this holds only in part, see
 [The delivery belongs to the attempt](#the-delivery-belongs-to-the-attempt).
 
-With the export on, `HttpClient` adds a `traceparent` header to a request that `GitHubRepositoryHost` sends while a span
-is current. The header holds a trace id and a span id and no secret, and CADE does not suppress it.
+With an endpoint or with kept days, `HttpClient` adds a `traceparent` header to a request that `GitHubRepositoryHost`
+sends while a span is current. The header holds a trace id and a span id and no secret, and CADE does not suppress it.
 
 ### The export
 
-`Cade.Adapters.OpenTelemetry` is the only project under `src/` that declares an OpenTelemetry package. `Program.cs` calls
-its `AddOpenTelemetryExport` for every command. With an endpoint the method registers one exporter for the spans of the
-source `Cade` and one for the metrics of the meter `Cade`, both with OTLP over gRPC and the service name `cade-worker`.
-It sends no instance id, so every process is the same source `cade-worker` in the dashboard, also after a restart. The
-count of a metric starts again from zero with each process. Two workers that export to one dashboard cannot be told
-apart.
-The adapter implements no port, because `System.Diagnostics` already separates the core from the exporter.
+`Cade.Adapters.OpenTelemetry` is the only project under `src/` that declares an OpenTelemetry package. `Program.cs`
+calls its `AddOpenTelemetryExport` for every command. With an endpoint the method registers one exporter for the spans
+of the source `Cade` and one for the metrics of the meter `Cade`, both with OTLP over gRPC and the service name
+`cade-worker`. It sends no instance id, so every process is the same source `cade-worker` in the dashboard, also after a
+restart. The count of a metric starts again from zero with each process. Two workers that export to one dashboard cannot
+be told apart. With kept days the method also registers the exporter for the store, and the metrics still need an
+endpoint. With no endpoint and 0 days it registers nothing of the SDK. The adapter implements no port, because
+`System.Diagnostics` already separates the core from the exporters.
 
 OpenTelemetry puts its hosted service before the loops of the worker, so it listens before the first attempt after a
 start. Spans are sent in batches on a thread of the SDK, so no run waits for the export.
+
+### Where a span goes
+
+With `Cade:Spans:RetentionDays` above 0, `SpanStoreExporter` in
+`src/Cade.Adapters.OpenTelemetry/SpanExport/SpanStoreExporter.cs` gets the ended spans of the source `Cade` from a batch
+processor of the SDK. The processor queues at most 2048 spans and exports every 5 seconds, or sooner when 512 spans
+wait. `SpanRecords.Of` turns each span into a `SpanRecord` of the core.
+
+| Member | Content |
+|---|---|
+| `TraceId`, `SpanId`, `ParentSpanId` | the ids as lowercase hexadecimal text. `ParentSpanId` is null for a span without a parent |
+| `Name` | the name of the span |
+| `StartedAt`, `Duration` | when the span started, in UTC, and how long it took |
+| `Failed` | true for a span with the status `Error` |
+| `Texts`, `Numbers` | the attributes. A number is in `Numbers`, and every other value is in `Texts` as its invariant text |
+| `Marks` | one `SpanMark` with a name and a time for each event of the span |
+
+The port is `ISpanStore` in `src/Cade.Application/Ports/ISpanStore.cs`. `StoreAsync` takes one batch and throws when the
+batch could not be written. The batch is then dropped and never sent again. No adapter implements the port yet, see
+[Failure modes](#failure-modes).
+
+The exporter calls the store on a thread of the pool, so a store that blocks its caller does not hold the thread of the
+SDK. The token of the call is cancelled after 3 seconds (`SpanStoreExporter.WriteLimit`), and the exporter waits for
+the call at most 4 seconds (`SpanStoreExporter.LeaveAfter`).
+
+A store that throws, or a wait that ran out, drops the batch and starts a pause of 30 seconds
+(`SpanStoreExporter.PauseAfterFailure`). One warning names the number of spans of that batch and the type of the
+failure, never its message. It reads
+`<count> spans were not stored after <failure>. Later batches are dropped for a while without a log line`. A batch that
+arrives inside the pause is dropped without a call to the store.
+
+The exporter for the store is added before the one for OTLP. At a stop of the worker the SDK gives the exporters of
+spans 5 seconds together, in the order they were added.
+
+These spans are lost without a log line.
+
+- a span that meets a full queue of the SDK
+- a batch inside a pause, because the warning counts only the batch that started the pause
+- the spans still queued when those 5 seconds run out
 
 ### The dashboard
 
@@ -159,17 +200,25 @@ By default the dashboard would send data about its own use to Microsoft. `ASPIRE
 | Key | Default | Meaning |
 |---|---|---|
 | `Cade:Telemetry:OtlpEndpoint` | empty | The address of the OTLP receiver over gRPC, an absolute `http` or `https` URL such as `http://127.0.0.1:4317`. Empty turns the export off |
+| `Cade:Spans:RetentionDays` | `0` | A whole number from 0 to 3650. Above 0 the finished spans are handed to `ISpanStore`. 0 keeps no span. Nothing uses the number of days beyond that yet, because no store exists |
 
-The environment variable is `Cade__Telemetry__OtlpEndpoint`. All three commands register the export, so `enqueue` and
-`retry` register it too when the variable is set for them.
+The environment variables are `Cade__Telemetry__OtlpEndpoint` and `Cade__Spans__RetentionDays`. All three commands
+register the export, so `enqueue` and `retry` register it too when a variable is set for them.
 
 ## Failure modes
 
 | Failure | What happens |
 |---|---|
-| The endpoint cannot be reached | The spans are lost. Nothing else changes, and the worker writes no log line |
-| The endpoint accepts the connection and does not answer | The spans are lost and no run waits for it. The stop of the worker takes some seconds longer, 6.6 instead of 0.5 seconds in a trial |
+| The endpoint cannot be reached | The spans sent there are lost. Nothing else changes, and the worker writes no log line |
+| The endpoint accepts the connection and does not answer | The spans sent there are lost and no run waits for it. The stop of the worker takes some seconds longer, 6.6 instead of 0.5 seconds in a trial |
 | The value is not empty and not an absolute `http` or `https` URL, such as `127.0.0.1:4317` | The command prints `Cade:Telemetry:OtlpEndpoint must be empty or an absolute http or https URL.` and exits with code 3 |
+| The store throws or does not answer within 4 seconds | The batch is dropped, one warning is written and the next 30 seconds of batches are dropped. No run, stage or delivery changes |
+| A store blocks a call for good | That call keeps one thread of the pool, and each later try that blocks keeps one more |
+| The queue of the SDK is full | Further spans are dropped without a log line |
+| The worker stops while spans are still queued | The spans that the 5 seconds of the stop do not cover are lost without a log line |
+| `Cade:Spans:RetentionDays` is below 0 or above 3650 | The command prints `Cade:Spans:RetentionDays must be from 0 to 3650.` and exits with code 3 |
+| `Cade:Spans:RetentionDays` is empty or no whole number | The command says that `Cade:Spans` cannot be read and exits with code 3 |
+| `Cade:Spans:RetentionDays` is above 0 | No adapter implements `ISpanStore` yet, so the command prints `No service for type 'Cade.Application.Ports.ISpanStore' has been registered.` and exits with code 3 |
 
 The variables `OTEL_*` of the SDK also apply. The endpoint, the protocol, the timeout of the exporter and the service name
 that CADE sets win over them.
@@ -177,11 +226,16 @@ that CADE sets win over them.
 ## Tests
 
 `OutboxDispatcherTests.Delivery_continues_a_readable_trace_and_survives_another` listens to the source `Cade`. It checks
-that a delivery continues a readable stored trace, and that it still runs with a value that cannot be read. No other test reads
-a span, and none reads a measurement. `TaskPipelineTests`, `RunScenarioTests`, `RunPipelineTests` and `AgentRunnerTests`
-run the instrumented code and register no listener.
+that a delivery continues a readable stored trace, and that it still runs with a value that cannot be read.
+`SpanStoreExporterTests` checks the record of a span, a store that throws, never answers or blocks, and the pause.
+`RunScenarioTests.Spans_hold_no_token` checks that the records of the spans of two failing runs hold no made-up token,
+and `RunScenarioTests.A_failing_span_store_changes_no_outcome` that a run ends the same with a store that throws.
+`TaskPipelineTests`, `RunPipelineTests` and `AgentRunnerTests` run the instrumented code and register no listener. No
+test reads a measurement.
 
-`OpenTelemetryModuleTests.Export_is_registered_only_with_an_endpoint` checks that the export is registered with an
-endpoint and not without one. `OptionsValidationTests` has a row for an endpoint without a scheme. No test exports
-anything. `scripts/check-egress.sh` probes the dashboard from a probe run network when the container `cade-dashboard`
-exists.
+`OpenTelemetryModuleTests.The_sdk_is_registered_for_an_endpoint_or_a_store` checks that the SDK is registered with an
+endpoint or with kept days, and the metrics only with an endpoint.
+`OpenTelemetryModuleTests.A_stop_waits_no_longer_than_the_grace` checks that a stop returns with a store that never
+answers. `OptionsValidationTests` has a row for an endpoint without a scheme and one for kept days below 0. No test
+sends anything over OTLP. `scripts/check-egress.sh` probes the dashboard from a probe run network when the container
+`cade-dashboard` exists.

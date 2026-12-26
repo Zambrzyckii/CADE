@@ -20,10 +20,10 @@ one run. `Cade.Application` holds the ports `IAgentCli`, `IRunEvents`, `IRunEven
 `IRunOutputStore`, `IRunRecordStore`, `IRunEvidenceStore`, `IFindingStore`, `IPanelQueries`, `ISandboxRuntime`,
 `ISecretStore`, `IWorkspaceStore`, `IWorkspaceGit`, `IPackageLockReader`, `IHarness`, `ICommitAuthorSource`,
 `IRepositoryHost`, `ISchemaMigrator`, `ITaskQueue`, `IDeliveryLedger`, `IIssueLedger`, `IRepositoryLock`,
-`IAutonomyPolicy`, `IHandoffStore`, `IOutboxClaim` and `IOutboxStore`. `Cade.Application` keeps every interface that an
-adapter project implements in its `Ports/` folder or a sub-folder of it, and it keeps an internal seam such as
-`IOutboxHandler`, `IRunStep`, `ITaskStage` or `ILadderRung` in the folder of its feature. It also holds the queue
-records in `Queue/` with `LeaseLostException` in `Queue/Leases/`, `OutboxActionTypeNames` in `Outbox/` and
+`IAutonomyPolicy`, `IHandoffStore`, `IOutboxClaim`, `IOutboxStore` and `ISpanStore`. `Cade.Application` keeps every
+interface that an adapter project implements in its `Ports/` folder or a sub-folder of it, and it keeps an internal seam
+such as `IOutboxHandler`, `IRunStep`, `ITaskStage` or `ILadderRung` in the folder of its feature. It also holds the
+queue records in `Queue/` with `LeaseLostException` in `Queue/Leases/`, `OutboxActionTypeNames` in `Outbox/` and
 `OwnerCommandKindNames` in `Intake/Commands/`, the agent runner, the sandbox session and spec, the delivery types with
 the secret scan policy and the pull request body, and the prompt template. It also holds the run flow, which is
 `RunService`, `RunPreparation`, `RunPipeline`, `RunFinalizer` and `ProvenanceFactory`, the types they pass around
@@ -49,11 +49,12 @@ proposed issues, see [Intake](intake.md#the-filed-finding). `NightLoop` in `Nigh
 `SelfStartCheck`, `SweepRuns` in `Sweep/`, `TriageRuns` in `Triage/` and `NightRuns` in `JobRuns/`, see
 [Worker](worker.md#night-loop). `AddCadeApplication` registers its services by feature through the private `AddRunFlow`,
 `AddVerification`, `AddOutboxHandlers`, `AddTaskStages` and `AddNight`. The folder `Telemetry/` holds `Spans` and
-`RunMetrics`, through which the core starts its spans and records its metrics, see [Telemetry](telemetry.md). A new step
-is one class, one `AddSingleton` line in `AddRunFlow`, and a constructor parameter and a list entry in the definition
-that runs it. `AnswerStep` is the exception, because a kind builds it with its own outcome and error, so it has no
-`AddSingleton` line. `AddRunFlow` registers each definition with one `AddRunKind<T>` line. The task pipeline is in
-`Tasks/`. It holds `TaskPipeline`, `ITaskStage` with the running, verifying, reviewing and fixing stages and the
+`RunMetrics`, through which the core starts its spans and records its metrics, `SpanRecord` with its `SpanMark`, which
+is a finished span as `ISpanStore` takes it, and `SpanStoreOptions` with its validator, see [Telemetry](telemetry.md). A
+new step is one class, one `AddSingleton` line in `AddRunFlow`, and a constructor parameter and a list entry in the
+definition that runs it. `AnswerStep` is the exception, because a kind builds it with its own outcome and error, so it
+has no `AddSingleton` line. `AddRunFlow` registers each definition with one `AddRunKind<T>` line. The task pipeline is
+in `Tasks/`. It holds `TaskPipeline`, `ITaskStage` with the running, verifying, reviewing and fixing stages and the
 pass-through stage of the gate in `Tasks/Stages/`, `Attempt`, `FixPolicy`, `FixBriefs`, `LadderNotes` and
 `DeliveryActions`, see [Task pipeline](task-pipeline.md). `AddCadeApplication` also registers `TimeProvider.System` and
 `NoRunEvents` when nothing else is registered, `AddCadePanel` registers `RunEventLog`, and `TimeProvider.System` and
@@ -69,7 +70,7 @@ wrap `IWorkspaceStore`, see [Task queue](task-queue.md#mirror-lock). The adapter
 | `Cade.Adapters.Local` | `SecretsFileStore` behind `ISecretStore`, `FileRunOutputStore` behind `IRunOutputStore`, `FileRunRecordStore` behind `IRunRecordStore`, `FileHandoffStore` behind `IHandoffStore`, `GitWorkspaceStore` behind `IWorkspaceStore`, `LibGit2WorkspaceGit` behind `IWorkspaceGit`, `NpmPackageLockReader` behind `IPackageLockReader`, `GitHarness` behind `IHarness`, `HarnessAutonomyPolicy` behind `IAutonomyPolicy` and `GitConfigCommitAuthor` behind `ICommitAuthorSource`, and a second `SecretsFileStore` for the database password file, registered under the service key `SecretStores.Postgres` |
 | `Cade.Adapters.GitHub` | `GitHubRepositoryHost` behind `IRepositoryHost` with its parts `GitHubPullRequests`, `GitHubIssues`, `GitHubIssueComments`, `GitHubIdentities` and `GitHubClients`, its `GitHubOptions`, and the secret key of the GitHub token |
 | `Cade.Adapters.Postgres` | `PostgresSchemaMigrator` behind `ISchemaMigrator` in the folder `Schema`, `PostgresTaskQueue` behind `ITaskQueue` in the folder `Queue`, `PostgresDeliveryLedger` behind `IDeliveryLedger` in the folder `Delivery`, `PostgresIssueLedger` behind `IIssueLedger` in the folder `Intake`, the three sharing the SQL helpers of `TaskSql` in `Queue`, `PostgresOutboxStore` and `PostgresOutboxClaim` behind `IOutboxStore` and `IOutboxClaim`, `PostgresRepositoryLock` behind `IRepositoryLock` in the folder `Workspaces`, `PostgresRunEvidenceStore` behind `IRunEvidenceStore`, `PostgresFindingStore` behind `IFindingStore` in the folder `Findings`, `PostgresJobLedger` behind `IJobLedger` in the folder `Night`, `PostgresPanelQueries` behind `IPanelQueries` in the folder `Panel`, `PostgresRunRecordStore`, which decorates `IRunRecordStore`, the data source factory, `PostgresOptions` and the secret key of the database password in the folder `Connection`, the migrations, `OutboxPayloadCodec` and `RunEvidenceCodec`, the two sharing the JSON options of `Json` in the folder `Jsonb`. The name tables it uses live beside their enums in `Cade.Domain` and `Cade.Application`, see [Database](database.md), [Task queue](task-queue.md), [Task states](task-states.md) and [Outbox](outbox.md) |
-| `Cade.Adapters.OpenTelemetry` | The export of the spans and metrics of the core over OTLP, and its `TelemetryOptions`. It implements no port, see [Telemetry](telemetry.md) |
+| `Cade.Adapters.OpenTelemetry` | The export of the spans and metrics of the core over OTLP, `SpanStoreExporter` in the folder `SpanExport`, which hands finished spans to `ISpanStore`, and its `TelemetryOptions`. It implements no port, see [Telemetry](telemetry.md) |
 | `Cade.Adapters.Kafka` | `KafkaRunEvents` behind `IRunEvents`, which replaces `NoRunEvents` only when servers are named, `KafkaRunEventSource` behind `IRunEventSource`, which replaces `NoRunEventSource` on the same condition, its `KafkaOptions`, and the wire format in `RunEventCodec`, see [Run events](run-events.md) |
 
 `Cade.Worker` is the composition root of the worker. `Program.cs` creates the host and calls the module extensions. The

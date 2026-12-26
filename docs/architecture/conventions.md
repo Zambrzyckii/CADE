@@ -11,7 +11,7 @@ type exists today.
   `Cade.Application/Ports/` or a sub-folder of it. `Ports/Tasks/` holds the ports of the task queue, of the delivery
   ledger and the issue ledger and of the outbox, `Ports/Runs/` those that one run works through, `Ports/Repositories/`
   those of a repository, its lock and its workspaces, `Ports/Night/` those of the night jobs and their findings and
-  `Ports/Panel/` those that only the panel reads, and the five that fit none of them are in `Ports/` itself. An internal
+  `Ports/Panel/` those that only the panel reads, and the six that fit none of them are in `Ports/` itself. An internal
   seam lives with its feature (`IOutboxHandler` in `Outbox/Dispatch/`, `ILadderRung` in `Verification/Ladder/`,
   `IRunStep` in `Runs/Steps/`, the task stage interface in `Tasks/Stages/`).
 - Every folder is one concern and the namespace equals the folder, in every project. The exception is `Migrations/`,

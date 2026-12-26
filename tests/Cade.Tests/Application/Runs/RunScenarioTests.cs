@@ -1,16 +1,25 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Runtime.Versioning;
 using Cade.Adapters.Local.Runs;
+using Cade.Adapters.OpenTelemetry;
+using Cade.Adapters.OpenTelemetry.SpanExport;
+using Cade.Application.Ports;
 using Cade.Application.Ports.Runs;
 using Cade.Application.Runs.Events;
 using Cade.Application.Sandbox;
 using Cade.Application.Sandbox.Environments;
+using Cade.Application.Telemetry;
 using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
+using Cade.Tests.Support.Telemetry;
 using LibGit2Sharp;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using OpenTelemetry.Trace;
 
 namespace Cade.Tests.Application.Runs;
 
@@ -221,6 +230,48 @@ public sealed class RunScenarioTests
         Assert.Empty(scenario.Host.Created);
         Assert.False(run.RemoteHasAgentBranch);
         Assert.Equal(WorkspaceState.Archived, run.Workspace);
+    }
+
+    [Fact]
+    public async Task Spans_hold_no_token()
+    {
+        var records = new ConcurrentQueue<SpanRecord>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == Spans.SourceName,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStopped = span => records.Enqueue(SpanRecords.Of(span)),
+        };
+        ActivitySource.AddActivityListener(listener);
+        await using var leaking = RunScenario.InProcess().AgentCommitsTheClaudeToken();
+        await using var failing = RunScenario.InProcess()
+            .WorkspaceCannotBeCreated($"could not reach the remote with {RunScenario.GitHubToken}");
+
+        var first = await leaking.RunTaskAsync(TestContext.Current.CancellationToken);
+        await failing.RunTaskAsync(TestContext.Current.CancellationToken);
+
+        Assert.Contains(records, record => record.Texts.GetValueOrDefault("cade.run.id") == first.Record.RunId);
+        var written = records.SelectMany(TextsOf).ToList();
+        Assert.DoesNotContain(written, text => text.Contains(RunScenario.ClaudeToken, StringComparison.Ordinal));
+        Assert.DoesNotContain(written, text => text.Contains(RunScenario.GitHubToken, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_failing_span_store_changes_no_outcome()
+    {
+        var store = new ScriptedSpanStore((_, _) => Task.FromException(new InvalidOperationException("The store is away.")));
+        await using var plain = RunScenario.InProcess().AgentEditsTheReadme();
+        await using var failing = RunScenario.InProcess().AgentEditsTheReadme()
+            .ConfigureServices(services => AddSpanStore(services, store));
+
+        var expected = await plain.RunTaskAsync(TestContext.Current.CancellationToken);
+        var tracing = failing.Services.GetRequiredService<TracerProvider>();
+        var run = await failing.RunTaskAsync(TestContext.Current.CancellationToken);
+        tracing.ForceFlush();
+
+        Assert.Equal(expected.Outcome, run.Outcome);
+        Assert.Equal(CommitCountOf(plain, expected), CommitCountOf(failing, run));
+        Assert.NotEmpty(store.Batches);
     }
 
     [Fact]
@@ -455,5 +506,24 @@ public sealed class RunScenarioTests
 
         Assert.Equal(RunOutcome.Reviewed, review.Outcome);
         Assert.Equal(ReviewApproval.RequestChanges, review.Report.Record.Telemetry?.Verdict?.Approval);
+    }
+
+    private static void AddSpanStore(IServiceCollection services, ISpanStore store)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Cade:Spans:RetentionDays"] = "1" })
+            .Build();
+
+        services.AddOpenTelemetryExport(configuration);
+        services.AddSingleton(store);
+    }
+
+    private static IEnumerable<string> TextsOf(SpanRecord record) =>
+        [record.Name, .. record.Texts.Values, .. record.Marks.Select(mark => mark.Name)];
+
+    private static int CommitCountOf(RunScenario scenario, ScenarioResult run)
+    {
+        using var gitDirectory = new Repository(scenario.GitDirectoryOf(run.Record.RunId));
+        return gitDirectory.Branches[RunScenario.AgentBranchName].Commits.Count();
     }
 }
