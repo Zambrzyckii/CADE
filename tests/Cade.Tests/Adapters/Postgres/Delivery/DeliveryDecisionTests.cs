@@ -330,7 +330,7 @@ public sealed class DeliveryDecisionTests : IAsyncLifetime
         Assert.Equal("merged_as_is", await Scalar<string>("select decision from decisions"));
     }
 
-    /// <summary>The update to gated stands for a first delivery that failed before the pull request existed.</summary>
+    // The update to gated stands for a first delivery that failed before the pull request existed.
     [Fact]
     public async Task Replaced_proposal_carries_the_reviewed_commit()
     {

@@ -31,17 +31,17 @@ public sealed class Attempt(Claim claim)
 
     public AttemptStart Start => Task.Start;
 
-    /// <summary>The continue run is fix sequence 1, so a fix round of a continuation takes its round plus one.</summary>
+    // The continue run is fix sequence 1, so a fix round of a continuation takes its round plus one.
     public int NextSequence(RunKind kind, int round) =>
         kind == RunKind.Fix && Start is AttemptStart.ContinuePullRequest ? round + 1 : round;
 
-    /// <summary>False for a continuation the owner asked for, which leaves the open decision as it is.</summary>
+    // False for a continuation the owner asked for, which leaves the open decision as it is.
     public bool MakesProposal => Start is not AttemptStart.ContinuePullRequest { Source: ContinuationSource.Owner };
 
-    /// <summary>The merge base of the branch and the base branch, and null unless the attempt continues a pull request.</summary>
+    // The merge base of the branch and the base branch, and null unless the attempt continues a pull request.
     public CommitId? PullRequestBase { get; set; }
 
-    /// <summary>On a continuation this is the branch tip, with the owner's commits.</summary>
+    // On a continuation this is the branch tip, with the owner's commits.
     public CommitId StartCommit => Implement?.Workspace?.BaseCommit ?? throw Missing("implement workspace");
 
     public CommitId BaseCommit => PullRequestBase ?? StartCommit;
@@ -62,7 +62,7 @@ public sealed class Attempt(Claim claim)
 
     public ChangeSet RequiredChanges => Changes ?? throw Missing("verified change set");
 
-    /// <summary>On a continuation this is the change since the branch tip at the start, without the owner's commits.</summary>
+    // On a continuation this is the change since the branch tip at the start, without the owner's commits.
     public ChangeSet? OwnChanges { get; set; }
 
     public ChangeSet RequiredOwnChanges => OwnChanges ?? throw Missing("own change set");

@@ -26,13 +26,16 @@ internal sealed class GitHubIssues(GitHubClients clients, GitHubIdentities ident
     }
 
     public Task<IssueSnapshot?> FindIssueAsync(
-        RepositoryId repository, IssueNumber number, SecretSet secrets, CancellationToken ct) =>
-        GitHubCalls.Guard<IssueSnapshot?>(
-            async () => ToSnapshot(
-                await clients.For(secrets).Issue.Get(repository.Owner, repository.Name, number.Value).WaitAsync(ct)),
-            GitHubCalls.Subject(repository, number.Value),
-            missing: null,
-            ct);
+        RepositoryId repository, IssueNumber number, SecretSet secrets, CancellationToken ct)
+    {
+        Func<Task<IssueSnapshot?>> read = async () =>
+        {
+            var issue = await clients.For(secrets).Issue.Get(repository.Owner, repository.Name, number.Value).WaitAsync(ct);
+            return ToSnapshot(issue);
+        };
+
+        return GitHubCalls.Guard(read, GitHubCalls.Subject(repository, number.Value), missing: null, ct);
+    }
 
     public async Task<IssueNumber?> FindIssueByMarkerAsync(
         RepositoryId repository, string marker, SecretSet secrets, CancellationToken ct)
@@ -41,12 +44,13 @@ internal sealed class GitHubIssues(GitHubClients clients, GitHubIdentities ident
         var request = IssuesOldestFirst(ItemStateFilter.All);
         request.Creator = own.Login;
         var issues = await IssuesAsync(repository, request, secrets, ct);
-        return issues.FirstOrDefault(issue =>
+
+        var found = issues.FirstOrDefault(issue =>
             issue.PullRequest is null
             && issue.User?.Id == own.Id
-            && issue.Body?.Contains(marker, StringComparison.Ordinal) == true) is { } found
-            ? new IssueNumber(found.Number)
-            : null;
+            && issue.Body?.Contains(marker, StringComparison.Ordinal) == true);
+
+        return found is null ? null : new IssueNumber(found.Number);
     }
 
     public async Task<IssueNumber> CreateIssueAsync(
@@ -58,14 +62,13 @@ internal sealed class GitHubIssues(GitHubClients clients, GitHubIdentities ident
             issue.Labels.Add(label);
         }
 
-        var created = await GitHubCalls.Guard(
-            () => clients.For(secrets).Issue.Create(repository.Owner, repository.Name, issue).WaitAsync(ct),
-            repository.ToString(),
-            ct);
+        var create = () => clients.For(secrets).Issue.Create(repository.Owner, repository.Name, issue).WaitAsync(ct);
+        var created = await GitHubCalls.Guard(create, repository.ToString(), ct);
+
         return new IssueNumber(created.Number);
     }
 
-    /// <summary>Repeats the milestone of the issue, because Octokit sends a null Milestone as null, which clears it.</summary>
+    // Repeats the milestone of the issue, because Octokit sends a null Milestone as null, which clears it.
     public async Task CloseIssueAsync(
         RepositoryId repository, IssueNumber number, SecretSet secrets, CancellationToken ct)
     {
@@ -84,12 +87,12 @@ internal sealed class GitHubIssues(GitHubClients clients, GitHubIdentities ident
     public async Task AddLabelsAsync(
         RepositoryId repository, IssueNumber number, IReadOnlyList<WritableLabel> labels, SecretSet secrets, CancellationToken ct)
     {
-        await GitHubCalls.Guard(
-            () => clients.For(secrets).Issue.Labels
-                .AddToIssue(repository.Owner, repository.Name, number.Value, labels.Select(label => label.Value).ToArray())
-                .WaitAsync(ct),
-            GitHubCalls.Subject(repository, number.Value),
-            ct);
+        var names = labels.Select(label => label.Value).ToArray();
+        var add = () => clients.For(secrets).Issue.Labels
+            .AddToIssue(repository.Owner, repository.Name, number.Value, names)
+            .WaitAsync(ct);
+
+        await GitHubCalls.Guard(add, GitHubCalls.Subject(repository, number.Value), ct);
     }
 
     /// <summary>
@@ -120,15 +123,22 @@ internal sealed class GitHubIssues(GitHubClients clients, GitHubIdentities ident
         }
     }
 
-    private static IssueSnapshot ToSnapshot(Issue issue) =>
-        new(
+    private static IssueSnapshot ToSnapshot(Issue issue)
+    {
+        var state = issue.State.Value == ItemState.Closed ? IssueState.Closed : IssueState.Open;
+        var author = new HostUser(issue.User.Id, issue.User.Login);
+        var labels = issue.Labels.Select(label => label.Name).ToList();
+        var isPullRequest = issue.PullRequest is not null;
+
+        return new IssueSnapshot(
             Number: issue.Number,
             Title: issue.Title,
             Body: issue.Body ?? "",
-            State: issue.State.Value == ItemState.Closed ? IssueState.Closed : IssueState.Open,
-            Author: new HostUser(issue.User.Id, issue.User.Login),
-            Labels: issue.Labels.Select(label => label.Name).ToList(),
-            IsPullRequest: issue.PullRequest is not null);
+            State: state,
+            Author: author,
+            Labels: labels,
+            IsPullRequest: isPullRequest);
+    }
 
     private static RepositoryIssueRequest IssuesOldestFirst(ItemStateFilter state) => new()
     {
@@ -138,11 +148,12 @@ internal sealed class GitHubIssues(GitHubClients clients, GitHubIdentities ident
     };
 
     private Task<IReadOnlyList<Issue>> IssuesAsync(
-        RepositoryId repository, RepositoryIssueRequest request, SecretSet secrets, CancellationToken ct) =>
-        GitHubCalls.Guard(
-            () => clients.For(secrets).Issue
-                .GetAllForRepository(repository.Owner, repository.Name, request, GitHubClients.Paging)
-                .WaitAsync(ct),
-            repository.ToString(),
-            ct);
+        RepositoryId repository, RepositoryIssueRequest request, SecretSet secrets, CancellationToken ct)
+    {
+        var readAll = () => clients.For(secrets).Issue
+            .GetAllForRepository(repository.Owner, repository.Name, request, GitHubClients.Paging)
+            .WaitAsync(ct);
+
+        return GitHubCalls.Guard(readAll, repository.ToString(), ct);
+    }
 }

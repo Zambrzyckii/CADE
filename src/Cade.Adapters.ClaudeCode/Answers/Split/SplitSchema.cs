@@ -2,7 +2,7 @@ namespace Cade.Adapters.ClaudeCode.Answers.Split;
 
 internal static class SplitSchema
 {
-    /// <summary>The DTOs of <see cref="SplitReader"/> mirror this schema, so a change here is made in them too.</summary>
+    // The DTOs of SplitReader mirror this schema, so a change here is made in them too.
     public const string Json =
         """{"type":"object","additionalProperties":false,"required":["children"],"properties":{"children":"""
         + """{"type":"array","items":{"type":"object","additionalProperties":false,"required":"""

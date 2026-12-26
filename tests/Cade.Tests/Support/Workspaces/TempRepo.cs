@@ -39,7 +39,7 @@ public sealed class TempRepo : IDisposable
         return repo.Commit(message, Author, Author).Sha;
     }
 
-    /// <summary>The parent is from, else the tip of the branch, else the tip of main. The work tree is not touched.</summary>
+    // The parent is from, else the tip of the branch, else the tip of main. The work tree is not touched.
     public string CommitToBranch(string branch, string file, string content, string message, string? from = null)
     {
         using var repo = new Repository(_dir.Path);

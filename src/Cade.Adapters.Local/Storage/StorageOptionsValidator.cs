@@ -2,9 +2,7 @@ using Microsoft.Extensions.Options;
 
 namespace Cade.Adapters.Local.Storage;
 
-/// <summary>
-/// Only a set path is checked, because <see cref="StorageLayout.Resolve"/> replaces an empty one with a default.
-/// </summary>
+// Only a set path is checked, because StorageLayout.Resolve replaces an empty one with a default.
 internal sealed class StorageOptionsValidator : IValidateOptions<StorageOptions>
 {
     public ValidateOptionsResult Validate(string? name, StorageOptions options)

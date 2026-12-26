@@ -4,9 +4,7 @@ using Cade.Domain.Tasks.Lifecycle;
 
 namespace Cade.Tests.Application.Tasks.ScriptedStages;
 
-/// <summary>
-/// Builds its result while it runs, so an exception of that build reaches the pipeline like one of a real stage.
-/// </summary>
+// Builds its result while it runs, so an exception of that build reaches the pipeline like one of a real stage.
 internal sealed class BuildingStep(TaskState handles, Func<StageResult> build) : ITaskStage
 {
     public TaskState State => handles;

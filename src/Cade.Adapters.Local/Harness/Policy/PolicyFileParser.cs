@@ -120,15 +120,26 @@ internal static class PolicyFileParser
     {
         null => SelfStartGate.Default,
         SelfStartDocument.Open => new SelfStartGate.Open(),
-        SelfStartDocument.Thresholds { MinimumPullRequests: < 1 } =>
-            throw Invalid(path, "selfStart minimumPullRequests must be at least 1"),
-        SelfStartDocument.Thresholds { MinimumMergedAsIsPercent: < 1 or > 100 } =>
-            throw Invalid(path, "selfStart minimumMergedAsIsPercent must be between 1 and 100"),
-        SelfStartDocument.Thresholds thresholds => new SelfStartGate.Thresholds(
-            MinimumPullRequests: thresholds.MinimumPullRequests,
-            MinimumMergedAsIsPercent: thresholds.MinimumMergedAsIsPercent),
+        SelfStartDocument.Thresholds thresholds => SelfStartThresholds(path, thresholds),
         _ => throw new ArgumentOutOfRangeException(nameof(document), document, "Unknown self-start document."),
     };
+
+    private static SelfStartGate.Thresholds SelfStartThresholds(string path, SelfStartDocument.Thresholds document)
+    {
+        if (document.MinimumPullRequests < 1)
+        {
+            throw Invalid(path, "selfStart minimumPullRequests must be at least 1");
+        }
+
+        if (document.MinimumMergedAsIsPercent is < 1 or > 100)
+        {
+            throw Invalid(path, "selfStart minimumMergedAsIsPercent must be between 1 and 100");
+        }
+
+        return new SelfStartGate.Thresholds(
+            MinimumPullRequests: document.MinimumPullRequests,
+            MinimumMergedAsIsPercent: document.MinimumMergedAsIsPercent);
+    }
 
     private static TaskKind RoutineKind(string path, string name, string kind) =>
         TaskKindNames.TryParse(kind, out var parsed) && parsed != TaskKind.Epic

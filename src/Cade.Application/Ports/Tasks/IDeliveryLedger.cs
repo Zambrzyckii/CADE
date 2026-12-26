@@ -29,7 +29,7 @@ public interface IDeliveryLedger
 
     Task<IReadOnlyList<BlockedTask>> ParkBlockedTasksAsync(CancellationToken ct);
 
-    /// <summary>Null when the task has no pull request.</summary>
+    // Null when the task has no pull request.
     Task<PullRequestState?> MergeStateOfAsync(TaskKey task, CancellationToken ct);
 
     Task<MergeDecisionCounts> RecentMergeDecisionsAsync(RepositoryId repository, int take, CancellationToken ct);

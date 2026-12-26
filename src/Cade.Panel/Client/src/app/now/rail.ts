@@ -53,7 +53,7 @@ export class Rail {
   );
 }
 
-/** CADE has no colour of its own and shares the one of the checks, as its avatar does. */
+// CADE has no colour of its own and shares the one of the checks, as its avatar does.
 function colourOf(task: ActiveTask): string {
   if (task.interrupted) {
     return 'var(--bad)';

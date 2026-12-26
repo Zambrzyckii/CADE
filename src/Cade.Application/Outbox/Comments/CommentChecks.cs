@@ -8,7 +8,7 @@ namespace Cade.Application.Outbox.Comments;
 
 public static class CommentChecks
 {
-    /// <summary>The reason of a refusal never holds the body.</summary>
+    // The reason of a refusal never holds the body.
     public static CommentRefusal? Check(string body, SecretSet secrets)
     {
         var held = SecretScanPolicy.NeedlesFor(secrets)

@@ -50,9 +50,7 @@ internal static class ProjectFiles
 
     private static bool IsList(Type type) => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>);
 
-    /// <summary>
-    /// The JsonException has no message, so the serializer writes its own, which names the list type and its JSON path.
-    /// </summary>
+    // The JsonException has no message, so the serializer writes its own, which names the list type and its JSON path.
     private static object? NonNullElements(object? list) =>
         list is IList elements && elements.Contains(null) ? throw new JsonException() : list;
 

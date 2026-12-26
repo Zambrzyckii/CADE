@@ -48,9 +48,7 @@ internal static class WorkspaceCloner
         return new Workspace(WorkspaceLocation.Parse(workspacePath), branch, baseCommit);
     }
 
-    /// <summary>
-    /// <see cref="CloneInto"/> runs outside the try, so that a folder it refuses, which this call did not make, is never deleted.
-    /// </summary>
+    // CloneInto runs outside the try, so that a folder it refuses, which this call did not make, is never deleted.
     private static CommitId CloneVerified(
         string sourcePath, string workspacePath, string sourceBranch, Func<Repository, CommitId> settle, CancellationToken ct)
     {

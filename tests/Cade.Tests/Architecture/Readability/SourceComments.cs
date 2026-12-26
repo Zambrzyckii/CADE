@@ -6,28 +6,60 @@ namespace Cade.Tests.Architecture.Readability;
 /// </summary>
 internal static class SourceComments
 {
+    private const int LineCommentSlashes = 2;
     private const int DocCommentSlashes = 3;
     private const int FewestRawQuotes = 3;
 
-    /// <summary>Line numbers start at 1. A line of exactly three slashes is a doc comment and is not among them.</summary>
-    public static IReadOnlyList<int> LinesIn(string code)
+    // Line numbers start at 1. A line of exactly three slashes is a doc comment and is not among them.
+    public static IReadOnlyList<int> LinesIn(string code) =>
+        [.. Comments(code).Select(comment => comment.Line).Distinct()];
+
+    /// <summary>
+    /// Line numbers start at 1. Allowed is a comment of two slashes that stands alone on its line.
+    /// The line above and the line below it hold no comment of the same kind.
+    /// </summary>
+    public static IReadOnlyList<int> ForbiddenIn(string code)
     {
-        var lines = new List<int>();
+        var comments = Comments(code).ToList();
+        var lines = comments.Select(comment => comment.Line).ToHashSet();
+
+        return
+        [
+            .. comments
+                .Where(comment =>
+                    !IsLineComment(code, comment.At)
+                    || !StandsAlone(code, comment.At)
+                    || lines.Contains(comment.Line - 1)
+                    || lines.Contains(comment.Line + 1))
+                .Select(comment => comment.Line)
+                .Distinct(),
+        ];
+    }
+
+    private static IEnumerable<(int Line, int At)> Comments(string code)
+    {
         var line = 1;
         var at = 0;
         while (at < code.Length)
         {
-            if (IsCommentStart(code, at) && lines.LastOrDefault() != line)
+            if (IsCommentStart(code, at))
             {
-                lines.Add(line);
+                yield return (line, at);
             }
 
             var end = EndOfToken(code, at);
             line += code.AsSpan(at, end - at).Count('\n');
             at = end;
         }
+    }
 
-        return lines;
+    private static bool IsLineComment(string code, int at) =>
+        IsAt(code, at, "//") && RunOf(code, at, '/') == LineCommentSlashes;
+
+    private static bool StandsAlone(string code, int at)
+    {
+        var lineStart = code.LastIndexOf('\n', Math.Max(at - 1, 0)) + 1;
+        return code.AsSpan(lineStart, at - lineStart).IsWhiteSpace();
     }
 
     private static bool IsCommentStart(string code, int at) =>

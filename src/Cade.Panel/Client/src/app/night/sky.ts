@@ -52,7 +52,7 @@ export interface Star { key: number; x: number; y: number; title: string; verdic
 })
 export class Sky {
   readonly stars = input.required<Star[]>();
-  /** The share of the window that has passed, from 0 to 100. */
+  // The share of the window that has passed, from 0 to 100.
   readonly used = input.required<number>();
   readonly words = input.required<string>();
   readonly from = input.required<string>();

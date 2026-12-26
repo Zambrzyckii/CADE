@@ -43,7 +43,7 @@ public sealed class SandboxSession(ISandboxRuntime runtime, TimeProvider clock, 
         return new SandboxExit(exitCode, timedOut ? Termination.TimedOut : Termination.Exited);
     }
 
-    /// <summary>The exception that is already leaving must reach the caller, so a removal failure here is only logged.</summary>
+    // The exception that is already leaving must reach the caller, so a removal failure here is only logged.
     private async Task RemoveQuietlyAsync(SandboxName name, SecretSet secrets)
     {
         try

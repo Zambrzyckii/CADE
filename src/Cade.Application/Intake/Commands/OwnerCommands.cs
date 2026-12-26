@@ -78,7 +78,7 @@ public sealed class OwnerCommands(
         }
     }
 
-    /// <summary>True when the comment was applied, which ends the comments of the task for this pass.</summary>
+    // True when the comment was applied, which ends the comments of the task for this pass.
     private async Task<bool> HandleCommentAsync(
         RepositoryId repository, IssueTask task, IssueNumber number, IssueCommentSnapshot comment, SecretSet loaded,
         CancellationToken ct)
@@ -257,7 +257,7 @@ public sealed class OwnerCommands(
             task.IssueKey, [IssueIngest.Comment(repository, number.Value, reply, CommandPurpose("ignored", comment.Id))], ct);
     }
 
-    /// <summary>A long log pasted as plain talk on a failed task or pull request gets no reply, like any plain comment.</summary>
+    // A long log pasted as plain talk on a failed task or pull request gets no reply, like any plain comment.
     private static bool AnswersOrCommands(IssueTask task, IssueCommentSnapshot comment) =>
         task.State == TaskState.AwaitingAnswer || comment.Body.TrimStart().StartsWith('/');
 }

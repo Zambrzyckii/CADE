@@ -9,7 +9,7 @@ public static class QuestionComment
 
     public static string For(string question) => CommentBudget.Fit(room => Build(CommentText.Cut(question, room)));
 
-    /// <summary>reason must never hold the question.</summary>
+    // reason must never hold the question.
     public static string Withheld(string reason) => $"{Opening}\n\nThe question could not be shown, {reason}.\n\n{Closing}";
 
     private static string Build(string question) => $"{Opening}\n\n{CommentText.Fenced(question)}\n\n{Closing}";

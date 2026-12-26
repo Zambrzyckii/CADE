@@ -108,7 +108,7 @@ internal sealed class PostgresFindingStore(NpgsqlDataSource db) : IFindingStore
             Reason: row.VerdictReason))];
     }
 
-    /// <summary>The findings are locked in the order of their keys, so two triages at the same time cannot deadlock.</summary>
+    // The findings are locked in the order of their keys, so two triages at the same time cannot deadlock.
     public async Task<int> ApplyTriageAsync(
         JobKey job, RunId triageRun, IReadOnlyList<TriagedFinding> findings, CancellationToken ct)
     {

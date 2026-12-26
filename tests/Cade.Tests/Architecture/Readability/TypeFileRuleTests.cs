@@ -57,14 +57,14 @@ public sealed partial class TypeFileRuleTests
         return withoutFile.Concat(shared).Concat(withoutType).Order(StringComparer.Ordinal);
     }
 
-    /// <summary>The assembly has the name of the project folder, which is also its root namespace.</summary>
+    // The assembly has the name of the project folder, which is also its root namespace.
     private static IEnumerable<Type> WrittenTypesOf(string project)
     {
         var root = Path.GetFileName(project);
         return Assembly.Load(new AssemblyName(root)).GetTypes().Where(type => IsProgram(type) || !IsGenerated(type, root));
     }
 
-    /// <summary>Asked before the skip list, because the compiler marks the Program of top-level statements generated.</summary>
+    // Asked before the skip list, because the compiler marks the Program of top-level statements generated.
     private static bool IsProgram(Type type) =>
         type is { Namespace: null, Name: "Program", IsNested: false };
 
@@ -87,7 +87,7 @@ public sealed partial class TypeFileRuleTests
         return outer.IsAbstract && !outer.IsSealed && outer.IsAssignableFrom(nested);
     }
 
-    /// <summary>A person can have written a file-local type, so the name alone does not skip it.</summary>
+    // A person can have written a file-local type, so the name alone does not skip it.
     [GeneratedRegex("^<[^>]*>F[0-9A-F]{64}__")]
     private static partial Regex FileLocalName();
 }

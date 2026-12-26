@@ -22,7 +22,7 @@ internal static class RunEventCodec
     private const string RunFinishedType = "run-finished";
     private const long LongestDurationMs = long.MaxValue / TimeSpan.TicksPerMillisecond;
 
-    /// <summary>The relaxed encoder keeps the plus of an offset and text outside ASCII. No page embeds these bytes.</summary>
+    // The relaxed encoder keeps the plus of an offset and text outside ASCII. No page embeds these bytes.
     private static readonly JsonSerializerOptions Options = new()
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
@@ -89,9 +89,17 @@ internal static class RunEventCodec
         try
         {
             var dto = JsonSerializer.Deserialize<RunEventDto>(value, Options);
-            if (dto is not { V: Version, Run: { } run, Seq: { } sequence, At: { } at }
-                || !DateTimeOffset.TryParse(at, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var time)
-                || ContentOf(dto) is not { } content)
+            if (dto is not { V: Version, Run: { } run, Seq: { } sequence, At: { } at })
+            {
+                return false;
+            }
+
+            if (!DateTimeOffset.TryParse(at, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var time))
+            {
+                return false;
+            }
+
+            if (ContentOf(dto) is not { } content)
             {
                 return false;
             }
@@ -105,22 +113,71 @@ internal static class RunEventCodec
         }
     }
 
-    private static RunEventContent? ContentOf(RunEventDto dto) => dto switch
+    private static RunEventContent? ContentOf(RunEventDto dto) => dto.Type switch
     {
-        { Type: RunStartedType, Kind: { } word, Model: { } model, Task: { } task, Attempt: { } attempt, Job: null }
-            when RunKindNames.TryParse(word, out var kind) && TaskId.TryParse(task, out var id, out _) =>
-            new RunEventContent.TaskRunStarted(kind, model, id, attempt),
-        { Type: RunStartedType, Kind: { } word, Model: { } model, Task: null, Job: { } job }
-            when RunKindNames.TryParse(word, out var kind) =>
-            new RunEventContent.JobRunStarted(kind, model, new JobKey(job)),
-        { Type: AgentSaidType, Text: { } text } => new RunEventContent.Said(text),
-        { Type: ToolCalledType, Call: { } call, Tool: { } tool, Detail: { } detail } =>
-            new RunEventContent.ToolCall(CallId: call, Tool: tool, Detail: detail),
-        { Type: ToolReturnedType, Call: { } call, Failed: { } failed } => new RunEventContent.ToolReturn(call, failed),
-        { Type: RunFinishedType, Outcome: { } word, DurationMs: >= -LongestDurationMs and <= LongestDurationMs }
-            when RunOutcomeNames.TryParse(word, out var outcome) =>
-            new RunEventContent.Finished(
-                outcome, TimeSpan.FromMilliseconds(dto.DurationMs.Value), dto.Turns, dto.CostUsd),
+        RunStartedType => StartedOf(dto),
+        AgentSaidType => SaidOf(dto),
+        ToolCalledType => ToolCallOf(dto),
+        ToolReturnedType => ToolReturnOf(dto),
+        RunFinishedType => FinishedOf(dto),
         _ => null,
     };
+
+    private static RunEventContent? StartedOf(RunEventDto dto)
+    {
+        if (dto.Kind is not { } word || dto.Model is not { } model || !RunKindNames.TryParse(word, out var kind))
+        {
+            return null;
+        }
+
+        if (dto.Job is { } job)
+        {
+            return dto.Task is null ? new RunEventContent.JobRunStarted(kind, model, new JobKey(job)) : null;
+        }
+
+        if (dto.Task is not { } task || dto.Attempt is not { } attempt || !TaskId.TryParse(task, out var id, out _))
+        {
+            return null;
+        }
+
+        return new RunEventContent.TaskRunStarted(kind, model, id, attempt);
+    }
+
+    private static RunEventContent.Said? SaidOf(RunEventDto dto) =>
+        dto.Text is { } text ? new RunEventContent.Said(text) : null;
+
+    private static RunEventContent.ToolCall? ToolCallOf(RunEventDto dto)
+    {
+        if (dto.Call is not { } call || dto.Tool is not { } tool || dto.Detail is not { } detail)
+        {
+            return null;
+        }
+
+        return new RunEventContent.ToolCall(CallId: call, Tool: tool, Detail: detail);
+    }
+
+    private static RunEventContent.ToolReturn? ToolReturnOf(RunEventDto dto)
+    {
+        if (dto.Call is not { } call || dto.Failed is not { } failed)
+        {
+            return null;
+        }
+
+        return new RunEventContent.ToolReturn(call, failed);
+    }
+
+    private static RunEventContent.Finished? FinishedOf(RunEventDto dto)
+    {
+        if (dto.Outcome is not { } word || !RunOutcomeNames.TryParse(word, out var outcome))
+        {
+            return null;
+        }
+
+        if (dto.DurationMs is not { } milliseconds || milliseconds < -LongestDurationMs || milliseconds > LongestDurationMs)
+        {
+            return null;
+        }
+
+        return new RunEventContent.Finished(outcome, TimeSpan.FromMilliseconds(milliseconds), dto.Turns, dto.CostUsd);
+    }
 }

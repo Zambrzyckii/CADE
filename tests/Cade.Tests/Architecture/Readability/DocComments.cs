@@ -1,8 +1,9 @@
 namespace Cade.Tests.Architecture.Readability;
 
-/// <summary>Reads lines and not tokens, so a line of a text that starts like a doc comment counts as one.</summary>
+// Reads lines and not tokens, so a line of a text that starts like a doc comment counts as one.
 internal static class DocComments
 {
+    private const int FewestLinesOfText = 2;
     private const int MostLinesOfText = 3;
     private const string CSharpStart = "///";
     private const string JsDocStart = "/**";
@@ -11,13 +12,15 @@ internal static class DocComments
 
     private static readonly string[] SummaryTags = ["<summary>", "</summary>"];
 
-    /// <summary>Line numbers start at 1.</summary>
-    public static IReadOnlyList<int> TooLongInCSharp(IReadOnlyList<string> lines) =>
-        [.. CSharpComments(lines).Where(comment => comment.Text > MostLinesOfText).Select(comment => comment.Line)];
+    // Line numbers start at 1.
+    public static IReadOnlyList<int> WrongSizeInCSharp(IReadOnlyList<string> lines) =>
+        [.. CSharpComments(lines).Where(comment => !HasAllowedSize(comment.Text)).Select(comment => comment.Line)];
 
-    /// <summary>Line numbers start at 1.</summary>
-    public static IReadOnlyList<int> TooLongInTypeScript(IReadOnlyList<string> lines) =>
-        [.. JsDocComments(lines).Where(comment => comment.Text > MostLinesOfText).Select(comment => comment.Line)];
+    // Line numbers start at 1.
+    public static IReadOnlyList<int> WrongSizeInTypeScript(IReadOnlyList<string> lines) =>
+        [.. JsDocComments(lines).Where(comment => !HasAllowedSize(comment.Text)).Select(comment => comment.Line)];
+
+    private static bool HasAllowedSize(int linesOfText) => linesOfText is >= FewestLinesOfText and <= MostLinesOfText;
 
     private static IEnumerable<(int Line, int Text)> CSharpComments(IReadOnlyList<string> lines)
     {

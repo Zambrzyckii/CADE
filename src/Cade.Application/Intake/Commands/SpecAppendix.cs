@@ -4,10 +4,10 @@ using Cade.Application.Intake.PostedComments;
 
 namespace Cade.Application.Intake.Commands;
 
-/// <summary>Every line of owner, agent or reviewer text is a Markdown quote, so none can open a section of the spec.</summary>
+// Every line of owner, agent or reviewer text is a Markdown quote, so none can open a section of the spec.
 public static class SpecAppendix
 {
-    /// <summary>The spec goes into every later prompt, so a long review may not push it over the limit of a prompt.</summary>
+    // The spec goes into every later prompt, so a long review may not push it over the limit of a prompt.
     private const int MaxExternalReviewBytes = 24 * 1024;
 
     public static string ForAnswer(string question, string answer, long commentId) =>

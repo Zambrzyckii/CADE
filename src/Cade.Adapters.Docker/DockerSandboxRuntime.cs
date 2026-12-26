@@ -44,7 +44,7 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
             use: () => StartContainerAsync(spec.Name, ct),
             cleanup: () => RemoveAsync(spec.Name, CancellationToken.None));
 
-    /// <summary>The caller learns of a sidecar only when this method returns, so the create is part of the guarded use.</summary>
+    // The caller learns of a sidecar only when this method returns, so the create is part of the guarded use.
     public async Task StartSidecarAsync(SidecarSpec spec, CancellationToken ct) =>
         await CleanUpOnFailureAsync(
             use: async () =>
@@ -211,12 +211,16 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
     private async Task CreateRunNetworkAsync(RunNetworkName network, CancellationToken ct) =>
         await DockerCalls.Guard(() => docker.Networks.CreateNetworkAsync(DockerRunNetworks.CreateParameters(network), ct));
 
-    private async Task ConnectProxyAsync(RunNetworkName network, CancellationToken ct) =>
-        await DockerCalls.Guard(
-            () => docker.Networks.ConnectNetworkAsync(
-                network.Value, new NetworkConnectParameters { Container = options.Value.ProxyContainer }, ct),
-            $"The egress proxy container '{options.Value.ProxyContainer}' could not join run network '{network.Value}'. "
-            + "Start it with docker compose -f deploy/compose.yaml up -d --wait.");
+    private async Task ConnectProxyAsync(RunNetworkName network, CancellationToken ct)
+    {
+        var proxy = options.Value.ProxyContainer;
+        var connection = new NetworkConnectParameters { Container = proxy };
+        var failure =
+            $"The egress proxy container '{proxy}' could not join run network '{network.Value}'. "
+            + "Start it with docker compose -f deploy/compose.yaml up -d --wait.";
+
+        await DockerCalls.Guard(() => docker.Networks.ConnectNetworkAsync(network.Value, connection, ct), failure);
+    }
 
     private async Task<bool> DeleteNetworkAsync(string network, CancellationToken ct)
     {

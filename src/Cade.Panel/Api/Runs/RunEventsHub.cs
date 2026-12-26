@@ -22,7 +22,7 @@ internal sealed class RunEventsHub(RunEventLog events, FailureText failureText, 
         }
     }
 
-    /// <summary>Never throws, because SignalR logs what a stream throws as it is and no hub filter sees it.</summary>
+    // Never throws, because SignalR logs what a stream throws as it is and no hub filter sees it.
     private async Task<RunEventMessageDto?> NextAsync(IAsyncEnumerator<RunEvent> followed, CancellationToken ct)
     {
         try

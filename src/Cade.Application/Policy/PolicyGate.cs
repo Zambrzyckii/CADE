@@ -12,7 +12,7 @@ public static class PolicyGate
     private const string WorkflowsFolder = GitHubFolder + "/workflows";
     private const string GitHubFolder = ".github";
 
-    /// <summary>The two folders are listed themselves, because a symlink at either can bring in workflows.</summary>
+    // The two folders are listed themselves, because a symlink at either can bring in workflows.
     private static readonly string[] WorkflowPaths = [GitHubFolder, WorkflowsFolder, WorkflowPrefix];
 
     /// <summary>
@@ -62,7 +62,7 @@ public static class PolicyGate
     private static bool TouchesWorkflow(FileChange change) =>
         IsWorkflowPath(change.Path) || (change.Rename is not null && IsWorkflowPath(change.Rename.OldPath));
 
-    /// <summary><see cref="PathGlob"/> is not used, because it compares letter case and this check ignores it.</summary>
+    // PathGlob is not used, because it compares letter case and this check ignores it.
     private static bool IsWorkflowPath(string path) =>
         WorkflowPaths.Any(workflowPath => workflowPath.EndsWith('/')
             ? path.StartsWith(workflowPath, StringComparison.OrdinalIgnoreCase)
@@ -89,7 +89,7 @@ public static class PolicyGate
         }
     }
 
-    /// <summary>fired keeps the order of <see cref="NeverAloneCategory.All"/>, so its first rule gives the category.</summary>
+    // fired keeps the order of NeverAloneCategory.All, so its first rule gives the category.
     private static string CategoryOf(
         FiredRule[] fired, TaskSpec task, IReadOnlyList<string> labels, IReadOnlyList<FileChange> files,
         ProjectPolicy policy, IReadOnlyList<PathGlob> sizeIgnored)

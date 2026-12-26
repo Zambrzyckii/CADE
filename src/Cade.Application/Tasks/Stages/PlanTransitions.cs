@@ -9,7 +9,7 @@ public static class PlanTransitions
 {
     public const string RejectedTwice = "split rejected twice, write the issues yourself or /retry with a hint";
 
-    /// <summary>previousProblems is true when this attempt already was the second chance of a refused split.</summary>
+    // previousProblems is true when this attempt already was the second chance of a refused split.
     public static StageResult For(RunReport report, bool previousProblems, Func<SplitProposal, StageResult.Propose> propose)
     {
         if (report is { Save: SaveResult.Saved, Outcome: RunOutcome.AgentFailed })

@@ -70,7 +70,7 @@ function subOf(runs: number, wrong: number): string {
   return `${countWord(runs, 'run')} in the last seven days, the newest on top. ${went} of them went wrong.`;
 }
 
-/** The key holds the role, because the line of the checks can carry the id of a run. */
+// The key holds the role, because the line of the checks can carry the id of a run.
 function rowOf(run: RunLine) {
   const checks = run.role === 'checks';
   const link = checks ? (run.task ? ['/tasks', run.task.key] : null) : ['/runs', run.id];

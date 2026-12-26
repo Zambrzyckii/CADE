@@ -4,9 +4,7 @@ using static Cade.Adapters.ClaudeCode.StreamJson.StreamJsonParser;
 
 namespace Cade.Adapters.ClaudeCode.StreamJson;
 
-/// <summary>
-/// On <see cref="Options"/> this converter would be called again for the type it hands back, so the DTO members name it.
-/// </summary>
+// On Options this converter would be called again for the type it hands back, so the DTO members name it.
 internal sealed class ObjectOrAbsentConverter<T> : JsonConverter<T>
     where T : class
 {

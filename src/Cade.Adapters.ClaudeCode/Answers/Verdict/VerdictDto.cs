@@ -5,7 +5,7 @@ namespace Cade.Adapters.ClaudeCode.Answers.Verdict;
 internal sealed record VerdictDto(
     ReviewApproval Decision, string[] Reasons, MergeRecommendation Recommendation, FindingDto[] Findings)
 {
-    /// <summary>Null for a null finding, because RespectNullableAnnotations does not reach the items of an array.</summary>
+    // Null for a null finding, because RespectNullableAnnotations does not reach the items of an array.
     public ReviewVerdict? ToVerdict()
     {
         if (Findings.Any(finding => finding is null))

@@ -17,9 +17,9 @@ public sealed record IssueTask(
     PullRequestLink? PullRequest,
     bool FailureReported)
 {
-    /// <summary>The newest issue that CADE filed to replace this one.</summary>
+    // The newest issue that CADE filed to replace this one.
     public IssueNumber? ProposedSplit { get; init; }
 
-    /// <summary>True until the outbox has finished every create_issue action of the task.</summary>
+    // True until the outbox has finished every create_issue action of the task.
     public bool ProposalPending { get; init; }
 }

@@ -55,7 +55,7 @@ public static class Spans
             ?.SetTag("cade.night", night.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
             .SetTag("cade.repository", repository.Value);
 
-    /// <summary>A trace parent that is absent or cannot be read starts a trace of its own.</summary>
+    // A trace parent that is absent or cannot be read starts a trace of its own.
     public static Activity? StartDelivery(OutboxAction action)
     {
         var name = OutboxActionTypeNames.Name(action.Type);
@@ -68,7 +68,7 @@ public static class Spans
             .SetTag("cade.task.attempt", action.Attempt);
     }
 
-    /// <summary>A null state is a lost lease.</summary>
+    // A null state is a lost lease.
     public static void EndAttempt(Activity? span, TaskState? state)
     {
         span?.SetTag("cade.task.state", state is { } left ? TaskStateNames.Name(left) : "lease_lost");
@@ -81,7 +81,7 @@ public static class Spans
     public static void EndStage(Activity? span, TaskState next) =>
         span?.SetTag("cade.task.next_state", TaskStateNames.Name(next));
 
-    /// <summary>The model is the configured one, because the model a session reports is text the sandbox printed.</summary>
+    // The model is the configured one, because the model a session reports is text the sandbox printed.
     public static void EndRun(Activity? span, RunReport report, AgentProfile profile)
     {
         var telemetry = report.Record.Telemetry;
@@ -122,13 +122,13 @@ public static class Spans
         Fail(span);
     }
 
-    /// <summary>A description would be the text of an exception, so the status has none.</summary>
+    // A description would be the text of an exception, so the status has none.
     public static void Fail(Activity? span) => span?.SetStatus(ActivityStatusCode.Error);
 
-    /// <summary>The current span is the agent step.</summary>
+    // The current span is the agent step.
     public static void MarkEnvironmentReady() => Activity.Current?.AddEvent(new ActivityEvent("environment-ready"));
 
-    /// <summary>The current span is the agent step.</summary>
+    // The current span is the agent step.
     public static void MarkFirstOutput() => Activity.Current?.AddEvent(new ActivityEvent("first-output"));
 
     /// <summary>

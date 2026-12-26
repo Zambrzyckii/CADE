@@ -26,6 +26,7 @@ internal sealed class GitHarness(HarnessLayout layout) : IHarness
 
         using var repo = new Repository(gitDirectory);
         var relative = Path.GetRelativePath(repo.Info.WorkingDirectory, fullPath).Replace(Path.DirectorySeparatorChar, '/');
+
         var tip = repo.Head.Tip
             ?? throw new InvalidInputException("The repository has no commits.");
         var harnessTree = tip[relative]?.Target.Sha
@@ -33,9 +34,11 @@ internal sealed class GitHarness(HarnessLayout layout) : IHarness
 
         var repositoryState = StateOf(repo.RetrieveStatus(new StatusOptions()).IsDirty);
         var harnessState = StateOf(repo.RetrieveStatus(new StatusOptions { PathSpec = [relative] }).IsDirty);
-        return new HarnessVersion(
-            new TreeVersion(CommitId.Parse(tip.Sha), repositoryState),
-            new TreeVersion(CommitId.Parse(harnessTree), harnessState));
+
+        var repository = new TreeVersion(CommitId.Parse(tip.Sha), repositoryState);
+        var harness = new TreeVersion(CommitId.Parse(harnessTree), harnessState);
+
+        return new HarnessVersion(repository, harness);
     }
 
     public PromptTemplate ReadPromptTemplate(PromptKind kind) => new(ReadFile(layout.PromptTemplateFile(kind)));

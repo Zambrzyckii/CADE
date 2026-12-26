@@ -10,7 +10,7 @@ export const pollError: Signal<string | null> = computed(
   () => [...failures().values()].find(words => words !== null) ?? null,
 );
 
-/** The inner report takes undefined for a poll that does not fail, and null for one that fails without words. */
+// The inner report takes undefined for a poll that does not fail, and null for one that fails without words.
 export function polled<T>(path: string): { value: Signal<T | undefined>; missing: Signal<boolean> } {
   const destroyRef = inject(DestroyRef);
   const poll = Symbol(path);

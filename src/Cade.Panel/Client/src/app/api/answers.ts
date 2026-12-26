@@ -11,7 +11,7 @@ export type Role = 'writer' | 'reviewer' | 'planner' | 'sweep' | 'triage' | 'che
 export type RunStatus = 'live' | 'interrupted' | 'ended';
 
 export interface NowResponse {
-  /** False also when no servers are named, which is no failure. */
+  // False also when no servers are named, which is no failure.
   liveEvents: boolean;
   brokerConfigured: boolean;
   onTheLine: ActiveTask[];
@@ -34,7 +34,7 @@ export interface NightLine {
   night: string;
   outcome: string | null;
   runsStarted: number;
-  /** Null while the night has no outcome, because a run that works has no row. */
+  // Null while the night has no outcome, because a run that works has no row.
   costUsd: number | null;
   findings: number;
   interrupted: boolean;
@@ -45,7 +45,7 @@ export interface DecisionsResponse { cards: Card[] }
 export interface Card {
   kind: 'question' | 'failure' | 'merge' | 'split' | 'held-change' | 'finding';
   since: string;
-  /** Null for a finding. */
+  // Null for a finding.
   task: TaskRef | null;
   repository: string;
   link: string | null;
@@ -64,7 +64,7 @@ export interface AgentsResponse { runs: RunLine[] }
 export interface RunLine {
   id: string;
   role: Role;
-  /** Null for a line of the checks. */
+  // Null for a line of the checks.
   kind: string | null;
   task: TaskRef | null;
   job: number | null;
@@ -114,7 +114,7 @@ export interface TaskLine {
   state: string;
   mergeState: string | null;
   reason: string | null;
-  /** 0 to 5 for Queue, Agent, Checks, Review, Gate and Delivery, and 6 once the task left the line. */
+  // 0 to 5 for Queue, Agent, Checks, Review, Gate and Delivery, and 6 once the task left the line.
   step: number;
   waitsFor: 'question' | 'failure' | 'merge' | 'split' | 'held-change' | null;
   attempt: number;
@@ -132,7 +132,7 @@ export interface Attempt { number: number; runs: RunLine[]; question: string | n
 
 export interface RunResponse {
   line: RunLine;
-  /** Null for a run of a job, and for a run whose task the panel cannot name. */
+  // Null for a run of a job, and for a run whose task the panel cannot name.
   task: TaskLine | null;
   repository: string | null;
   recordPath: string | null;

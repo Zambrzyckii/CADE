@@ -8,9 +8,7 @@ internal sealed record NightLineDto(
     long Job, string Repository, DateOnly Night, string? Outcome, int RunsStarted, decimal? CostUsd, int Findings,
     bool Interrupted, LiveRunDto? Run)
 {
-    /// <summary>
-    /// <see cref="CostUsd"/> is null while the night has no outcome, because the sum would leave out the run that still works.
-    /// </summary>
+    // CostUsd is null while the night has no outcome, because the sum would leave out the run that still works.
     public static NightLineDto For(NightRow night, LiveRunDto? run) => new(
         Job: night.Job.Value,
         Repository: night.Repository.Value,

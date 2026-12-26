@@ -42,7 +42,7 @@ internal static class Text
         return kept + marker;
     }
 
-    /// <summary>The marker line is added past maxBytes, so the result can be longer than the budget.</summary>
+    // The marker line is added past maxBytes, so the result can be longer than the budget.
     public static (string Text, bool Cut) WholeLines(IEnumerable<string> lines, int maxBytes, string marker)
     {
         var cut = false;

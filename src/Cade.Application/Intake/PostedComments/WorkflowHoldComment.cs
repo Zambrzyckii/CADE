@@ -15,7 +15,7 @@ public static class WorkflowHoldComment
         return CommentBudget.Fit(room => Build(CommentText.Cut(patch, room)));
     }
 
-    /// <summary>reason must never hold the patch.</summary>
+    // reason must never hold the patch.
     public static string Withheld(string reason) => $"{Opening}\n\nThe patch could not be shown, {reason}.\n\n{Closing}";
 
     private static string Build(string patch) =>

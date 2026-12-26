@@ -2,7 +2,7 @@ namespace Cade.Adapters.ClaudeCode.Answers.Triage;
 
 internal static class TriageSchema
 {
-    /// <summary>The DTOs of <see cref="TriageReader"/> mirror this schema, so a change here is made in them too.</summary>
+    // The DTOs of TriageReader mirror this schema, so a change here is made in them too.
     public const string Json =
         """{"type":"object","additionalProperties":false,"required":["verdicts"],"properties":{"verdicts":"""
         + """{"type":"array","items":{"type":"object","additionalProperties":false,"required":"""

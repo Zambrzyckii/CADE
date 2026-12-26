@@ -4,7 +4,7 @@ using Cade.Domain.Runs;
 
 namespace Cade.Application.Telemetry;
 
-/// <summary>Both instruments are of double, because the OpenTelemetry SDK never exports a decimal one.</summary>
+// Both instruments are of double, because the OpenTelemetry SDK never exports a decimal one.
 public static class RunMetrics
 {
     public const string MeterName = "Cade";

@@ -1,6 +1,6 @@
 namespace Cade.Application.Verification.Ladder;
 
-/// <summary>A pure policy. It never throws for evidence it does not use.</summary>
+// A pure policy. It never throws for evidence it does not use.
 public interface ILadderRung
 {
     string Name { get; }

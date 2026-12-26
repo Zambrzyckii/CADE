@@ -4,7 +4,7 @@ namespace Cade.Adapters.ClaudeCode.Answers.Triage;
 
 internal sealed record TriageDto(VerdictDto[] Verdicts)
 {
-    /// <summary>Null for a null verdict, because RespectNullableAnnotations does not reach the items of an array.</summary>
+    // Null for a null verdict, because RespectNullableAnnotations does not reach the items of an array.
     public UncheckedTriage? ToTriage() =>
         Verdicts.Any(verdict => verdict is null)
             ? null

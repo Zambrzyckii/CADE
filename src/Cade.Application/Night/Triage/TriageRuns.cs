@@ -19,7 +19,7 @@ public sealed class TriageRuns(
     public async Task<bool> HasWaitingAsync(RepositoryId repository, CancellationToken ct) =>
         await findings.UntriagedCountAsync(repository, ct) > 0;
 
-    /// <summary>At least one finding of the repository must wait.</summary>
+    // At least one finding of the repository must wait.
     public async Task<NightRunResult> RunAsync(NightJob job, CancellationToken ct)
     {
         var input = await InputOfAsync(job.Repository, ct);

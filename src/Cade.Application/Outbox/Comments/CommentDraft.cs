@@ -4,7 +4,7 @@ namespace Cade.Application.Outbox.Comments;
 
 internal static class CommentDraft
 {
-    /// <summary>The reason passed to withheld never holds the body.</summary>
+    // The reason passed to withheld never holds the body.
     public static string Prepare(string body, SecretSet secrets, Func<string, string> withheld)
     {
         var redacted = secrets.Redact(body);

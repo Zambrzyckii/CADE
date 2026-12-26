@@ -3,7 +3,7 @@ using Cade.Domain.Tasks;
 
 namespace Cade.Application.Delivery.ExternalReview;
 
-/// <summary>WindowClosedAt is the end of the window, not the time it was read. Request is empty when there is no text.</summary>
+// WindowClosedAt is the end of the window, not the time it was read. Request is empty when there is no text.
 public sealed record ReviewRound(
     TaskKey TaskKey, PullRequestNumber PullRequestNumber, DateTimeOffset WindowClosedAt, IReadOnlyList<ReviewText> Texts,
     string Request)

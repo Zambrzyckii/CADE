@@ -11,7 +11,7 @@ const backWords = new Map([
 
 let here = { from: '' };
 
-/** Gives the same object while the address stays, so that a template can call it. */
+// Gives the same object while the address stays, so that a template can call it.
 export function fromHere(): { from: string } {
   if (here.from !== location.pathname) {
     here = { from: location.pathname };

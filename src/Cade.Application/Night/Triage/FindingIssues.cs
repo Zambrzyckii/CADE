@@ -29,7 +29,7 @@ public static class FindingIssues
         OutOfScope = fromTriage.OutOfScope is { } outOfScope ? Field(outOfScope) : null,
     };
 
-    /// <summary>The label is agent:proposed, so nothing runs before the owner adds the label agent.</summary>
+    // The label is agent:proposed, so nothing runs before the owner adds the label agent.
     public static PurposedOutboxAction ActionFor(RepositoryId repository, FindingSummary finding, IssueBody body) => new(
         OutboxActionType.CreateIssue,
         new CreateIssuePayload(
@@ -49,9 +49,7 @@ public static class FindingIssues
                 + CommentText.Fenced(SpecAppendix.Quoted(OutboxMarker.WithoutMarkers(Report(finding))))
             : "";
 
-    /// <summary>
-    /// Empty when the mask leaves no word, so that <see cref="TriageAnswers"/> finds the section missing and refuses the answer.
-    /// </summary>
+    // Empty when the mask leaves no word, so that TriageAnswers finds the section missing and refuses the answer.
     private static string RequiredField(string text)
     {
         var masked = SecretPatterns.RedactAnthropicKeys(text);
@@ -60,7 +58,7 @@ public static class FindingIssues
 
     private static string Field(string text) => CommentText.Inert(SecretPatterns.RedactAnthropicKeys(text));
 
-    /// <summary>The id has no '#', which GitHub would turn into a link to an issue.</summary>
+    // The id has no '#', which GitHub would turn into a link to an issue.
     private static string Introduction(FindingSummary finding) => string.Create(
         CultureInfo.InvariantCulture,
         $"Finding {finding.Key} from the {FindingSourceNames.Name(finding.Source)} of {finding.CreatedAt:yyyy-MM-dd}:");

@@ -21,7 +21,7 @@ public sealed partial class DocPathTests
         "tests/a.test",
     ];
 
-    /// <summary>A path may be relative to the client of the panel, because the page of the panel names its files so.</summary>
+    // A path may be relative to the client of the panel, because the page of the panel names its files so.
     [Fact]
     public void Docs_name_only_paths_that_exist()
     {

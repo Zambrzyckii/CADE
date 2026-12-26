@@ -21,7 +21,7 @@ public static class FailureComment
     public static OutboxPurpose PurposeFor(DateTimeOffset stateSince) =>
         OutboxPurpose.For(Purpose, stateSince.ToUnixTimeSeconds());
 
-    /// <summary><see cref="CommentBudget.Fit"/> is not used, as it cuts one part and here one limit cuts every part.</summary>
+    // CommentBudget.Fit is not used, as it cuts one part and here one limit cuts every part.
     public static string For(string? reason, AttemptEvidence evidence, IssueNumber? proposedSplit)
     {
         for (var limit = MaxDetailBytes; limit >= SmallestLimit; limit /= 2)

@@ -26,10 +26,9 @@ internal static class FindingLines
     public static FindingsFile Parse(string text, bool cut)
     {
         var all = text.Split('\n');
-        var written = (cut ? all[..^1] : all)
-            .Select((line, index) => (Number: index + 1, Text: line))
-            .Where(line => !string.IsNullOrWhiteSpace(line.Text))
-            .ToList();
+        var complete = cut ? all[..^1] : all;
+        var numbered = complete.Select((line, index) => (Number: index + 1, Text: line));
+        var written = numbered.Where(line => !string.IsNullOrWhiteSpace(line.Text)).ToList();
 
         var findings = new List<FindingLine>();
         var problems = new List<string>();
@@ -67,11 +66,15 @@ internal static class FindingLines
             return false;
         }
 
+        var evidence = dto.Evidence?.Trim();
+        var hasEvidence = !string.IsNullOrEmpty(evidence);
+
         var read = new FindingLine(
             Text: dto.Text.Trim(),
             Path: dto.Path?.Trim(),
-            Evidence: dto.Evidence?.Trim() is { Length: > 0 } evidence ? evidence : null,
+            Evidence: hasEvidence ? evidence : null,
             Category: dto.Category?.Trim());
+
         problem = RuleBrokenBy(read);
         if (problem is not null)
         {
@@ -82,7 +85,7 @@ internal static class FindingLines
         return true;
     }
 
-    /// <summary>The catch covers an escaped lone surrogate too, whose failure the serializer rethrows as JsonException.</summary>
+    // The catch covers an escaped lone surrogate too, whose failure the serializer rethrows as JsonException.
     private static FindingLineDocument? Deserialize(string line)
     {
         try

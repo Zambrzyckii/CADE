@@ -7,9 +7,7 @@ namespace Cade.Domain.Findings.Triage;
 
 public abstract record TriageAnswer
 {
-    /// <summary>
-    /// A sample id of an issue task, because <see cref="TaskSpec"/> reads a reference by issue number only for such an id.
-    /// </summary>
+    // A sample id of an issue task, because TaskSpec reads a reference by issue number only for such an id.
     private static readonly TaskId SampleIssue = IssueTaskIds.For(project: "finding", number: 1);
 
     public sealed record Accepted : TriageAnswer

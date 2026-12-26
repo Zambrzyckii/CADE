@@ -56,7 +56,7 @@ public sealed class SpecificationGateRung : ILadderRung
         _ => throw new InvalidOperationException($"Unknown file at commit {file.GetType().Name}."),
     };
 
-    /// <summary>A file that is not regular or is binary at the head fails the gate before its text is read.</summary>
+    // A file that is not regular or is binary at the head fails the gate before its text is read.
     private static string? TextAtHead(FileAtCommit? file) => file switch
     {
         FileAtCommit.Text text => text.Content,

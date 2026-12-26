@@ -4,7 +4,7 @@ namespace Cade.Application.Composition;
 
 public static class DecorationExtensions
 {
-    /// <summary>The decorator is a singleton, whatever lifetime the replaced registration had.</summary>
+    // The decorator is a singleton, whatever lifetime the replaced registration had.
     public static IServiceCollection Decorate<TService>(
         this IServiceCollection services, Func<IServiceProvider, TService, TService> decorator) where TService : class
     {

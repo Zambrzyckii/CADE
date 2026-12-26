@@ -20,36 +20,32 @@ internal sealed class GitHubPullRequests(GitHubClients clients)
 
     public async Task<PullRequestRef> CreatePullRequestAsync(PullRequestDraft draft, SecretSet secrets, CancellationToken ct)
     {
-        var created = await GitHubCalls.Guard(
-            () => clients.For(secrets).PullRequest
-                .Create(
-                    draft.Repository.Owner,
-                    draft.Repository.Name,
-                    new NewPullRequest(draft.Title.Value, draft.Head.Value, draft.Base.Value) { Body = draft.Body })
-                .WaitAsync(ct),
-            draft.Repository.ToString(),
-            ct);
+        var request = new NewPullRequest(draft.Title.Value, draft.Head.Value, draft.Base.Value) { Body = draft.Body };
+        var create = () => clients.For(secrets).PullRequest
+            .Create(draft.Repository.Owner, draft.Repository.Name, request)
+            .WaitAsync(ct);
+        var created = await GitHubCalls.Guard(create, draft.Repository.ToString(), ct);
+
         return new PullRequestRef(created.Number, new Uri(created.HtmlUrl));
     }
 
     public async Task UpdatePullRequestBodyAsync(
         RepositoryId repository, PullRequestNumber number, string body, SecretSet secrets, CancellationToken ct)
     {
-        await GitHubCalls.Guard(
-            () => clients.For(secrets).PullRequest
-                .Update(repository.Owner, repository.Name, number.Value, new PullRequestUpdate { Body = body })
-                .WaitAsync(ct),
-            GitHubCalls.Subject(repository, number.Value),
-            ct);
+        var changes = new PullRequestUpdate { Body = body };
+        var update = () => clients.For(secrets).PullRequest
+            .Update(repository.Owner, repository.Name, number.Value, changes)
+            .WaitAsync(ct);
+
+        await GitHubCalls.Guard(update, GitHubCalls.Subject(repository, number.Value), ct);
     }
 
     public async Task<PullRequestSnapshot> PullRequestSnapshotAsync(
         RepositoryId repository, PullRequestNumber number, SecretSet secrets, CancellationToken ct)
     {
-        var pullRequest = await GitHubCalls.Guard(
-            () => clients.For(secrets).PullRequest.Get(repository.Owner, repository.Name, number.Value).WaitAsync(ct),
-            GitHubCalls.Subject(repository, number.Value),
-            ct);
+        var read = () => clients.For(secrets).PullRequest.Get(repository.Owner, repository.Name, number.Value).WaitAsync(ct);
+        var pullRequest = await GitHubCalls.Guard(read, GitHubCalls.Subject(repository, number.Value), ct);
+
         var head = CommitId.Parse(pullRequest.Head.Sha);
         var labels = (pullRequest.Labels ?? []).Select(label => label.Name).ToList();
         if (pullRequest.Merged)
@@ -65,12 +61,11 @@ internal sealed class GitHubPullRequests(GitHubClients clients)
     public async Task<IReadOnlyList<ReviewSnapshot>> ListReviewsAsync(
         RepositoryId repository, PullRequestNumber number, SecretSet secrets, CancellationToken ct)
     {
-        var reviews = await GitHubCalls.Guard(
-            () => clients.For(secrets).PullRequest.Review
-                .GetAll(repository.Owner, repository.Name, number.Value, GitHubClients.Paging)
-                .WaitAsync(ct),
-            GitHubCalls.Subject(repository, number.Value),
-            ct);
+        var readAll = () => clients.For(secrets).PullRequest.Review
+            .GetAll(repository.Owner, repository.Name, number.Value, GitHubClients.Paging)
+            .WaitAsync(ct);
+        var reviews = await GitHubCalls.Guard(readAll, GitHubCalls.Subject(repository, number.Value), ct);
+
         return reviews
             .Where(review => review.User is not null)
             .Select(review => new ReviewSnapshot(
@@ -86,12 +81,11 @@ internal sealed class GitHubPullRequests(GitHubClients clients)
     public async Task<IReadOnlyList<ReviewCommentSnapshot>> ListReviewCommentsAsync(
         RepositoryId repository, PullRequestNumber number, DateTimeOffset since, SecretSet secrets, CancellationToken ct)
     {
-        var comments = await GitHubCalls.Guard(
-            () => clients.For(secrets).PullRequest.ReviewComment
-                .GetAll(repository.Owner, repository.Name, number.Value, GitHubClients.Paging)
-                .WaitAsync(ct),
-            GitHubCalls.Subject(repository, number.Value),
-            ct);
+        var readAll = () => clients.For(secrets).PullRequest.ReviewComment
+            .GetAll(repository.Owner, repository.Name, number.Value, GitHubClients.Paging)
+            .WaitAsync(ct);
+        var comments = await GitHubCalls.Guard(readAll, GitHubCalls.Subject(repository, number.Value), ct);
+
         return comments
             .Where(comment => comment.User is not null && comment.CreatedAt >= since)
             .Select(comment => new ReviewCommentSnapshot(
@@ -123,11 +117,10 @@ internal sealed class GitHubPullRequests(GitHubClients clients)
             Head = $"{repository.Owner}:{head}",
             Base = baseBranch?.Value
         };
-        return await GitHubCalls.Guard(
-            () => clients.For(secrets).PullRequest
-                .GetAllForRepository(repository.Owner, repository.Name, request, GitHubClients.Paging)
-                .WaitAsync(ct),
-            repository.ToString(),
-            ct);
+        var readAll = () => clients.For(secrets).PullRequest
+            .GetAllForRepository(repository.Owner, repository.Name, request, GitHubClients.Paging)
+            .WaitAsync(ct);
+
+        return await GitHubCalls.Guard(readAll, repository.ToString(), ct);
     }
 }

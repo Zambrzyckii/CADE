@@ -6,9 +6,7 @@ namespace Cade.Application.Tasks;
 
 public abstract record StageResult
 {
-    /// <summary>
-    /// Refuses <see cref="TaskState.Queued"/> and <see cref="TaskState.Delivering"/>, which have cases of their own.
-    /// </summary>
+    // Refuses TaskState.Queued and TaskState.Delivering, which have cases of their own.
     public sealed record Transition(TaskState Next, string? Reason, IReadOnlyList<NewOutboxAction> Actions) : StageResult
     {
         public Transition(TaskState next, string? reason = null)

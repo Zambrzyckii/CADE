@@ -21,9 +21,7 @@ internal static class RunEvidenceCodec
 
     private const string RetiredChecksRungName = "Verification";
 
-    /// <summary>
-    /// Enforces no nullability, so a string member of a stored row may read as null, and each read gives it a default.
-    /// </summary>
+    // Enforces no nullability, so a string member of a stored row may read as null, and each read gives it a default.
     private static readonly JsonSerializerOptions Options = new(Json.Database)
     {
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower) },
@@ -61,7 +59,7 @@ internal static class RunEvidenceCodec
 
     public static string Serialize(IReadOnlyList<string> problems) => JsonSerializer.Serialize(problems, Options);
 
-    /// <summary>PostgreSQL text cannot hold a NUL byte, and a text parameter does not pass <see cref="Json.Database"/>.</summary>
+    // PostgreSQL text cannot hold a NUL byte, and a text parameter does not pass Json.Database.
     internal static string? Clean(string? text) => text?.Replace("\0", Replacement, StringComparison.Ordinal);
 
     public static RunId ReadRunId(string id) => Stored(run: id, what: "id", read: () => RunId.Parse(id));

@@ -7,7 +7,7 @@ using Cade.Domain.Workspaces;
 
 namespace Cade.Application.Ports.Repositories;
 
-/// <summary>Every commit that a member takes must be in the orchestrator's git directory of the workspace.</summary>
+// Every commit that a member takes must be in the orchestrator's git directory of the workspace.
 public interface IWorkspaceGit
 {
     CommitId? CommitChanges(Workspace workspace, TaskTitle message, CommitAuthor author, DateTimeOffset when);
@@ -22,7 +22,7 @@ public interface IWorkspaceGit
 
     CommitId MergeBase(Workspace workspace, BranchName baseBranch);
 
-    /// <summary>True also when ancestor is descendant.</summary>
+    // True also when ancestor is descendant.
     bool IsAncestor(Workspace workspace, CommitId ancestor, CommitId descendant);
 
     ChangeSet Compare(Workspace workspace, CommitId from, CommitId to);

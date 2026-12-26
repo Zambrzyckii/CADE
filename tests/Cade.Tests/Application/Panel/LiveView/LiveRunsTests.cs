@@ -24,7 +24,7 @@ public sealed class LiveRunsTests
     private static readonly JobKey OtherJob = new(18);
     private static readonly DateTimeOffset Start = new(2026, 12, 24, 10, 15, 0, TimeSpan.Zero);
 
-    /// <summary>The rows of other runs, tasks and nights in every case make each part of a match needed.</summary>
+    // The rows of other runs, tasks and nights in every case make each part of a match needed.
     [Theory]
     [InlineData("all holds", RunLiveness.Live)]
     [InlineData("the run has a row", RunLiveness.Ended)]

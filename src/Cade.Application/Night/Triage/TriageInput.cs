@@ -19,7 +19,7 @@ public sealed record TriageInput
     public const int MaxIssues = 300;
     public const int MaxIssuesBytes = 16_000;
 
-    /// <summary>The template names the same number.</summary>
+    // The template names the same number.
     public const int ContextDays = 30;
 
     private TriageInput(
@@ -37,7 +37,7 @@ public sealed record TriageInput
 
     public IReadOnlyList<OpenIssue> Issues { get; }
 
-    /// <summary>The number of untriaged findings of the repository that this triage does not judge.</summary>
+    // The number of untriaged findings of the repository that this triage does not judge.
     public int Waiting { get; }
 
     /// <summary>

@@ -10,7 +10,7 @@ public static class SplitIssues
 {
     private const string ChildPurpose = "child";
 
-    /// <summary>The actions are in creation order, so the outbox opens every child after the children it depends on.</summary>
+    // The actions are in creation order, so the outbox opens every child after the children it depends on.
     public static IReadOnlyList<PurposedOutboxAction> ActionsFor(
         RepositoryId repository, TaskKey epic, int attempt, IssueNumber epicIssue, SplitProposal split, long commentId) =>
     [

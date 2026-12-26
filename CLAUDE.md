@@ -192,8 +192,9 @@ you name a type. These rules come up most.
 - An identifier is a value record with a private constructor and `Parse`.
 - A stored enum has a `<Enum>Names` table beside it. SQL in C# takes those words as parameters and never quotes them.
 - Logging goes through the `Log` class of the feature folder or the adapter project.
-- No `//` comment. A `///` doc comment stays only where a caller would make a mistake without it, and has at most
-  three lines of text. Lines are at most 130 characters.
+- A comment stays only where a caller would make a mistake without it. One line of text is a `//` comment alone on
+  its line, also inside a method. Two or three lines are a `///` doc comment above a declaration. No `/* */` and no
+  comment at the end of a line of code. Lines are at most 130 characters.
 - An applied migration in `src/Cade.Adapters.Postgres/Migrations` is never edited. A change is a new file with the next
   number.
 

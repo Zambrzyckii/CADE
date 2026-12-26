@@ -8,7 +8,7 @@ import { daysAgo, findingWord, nightWord, timeWord } from '../shared/words';
 import { Count } from './count';
 import { Sky } from './sky';
 
-/** In percent. Up to eight keep clear of each other also on a narrow page, and all twelve on a wide one. */
+// In percent. Up to eight keep clear of each other also on a narrow page, and all twelve on a wide one.
 const places = [
   { x: 22, y: 40 },
   { x: 50, y: 20 },
@@ -95,7 +95,7 @@ export class NightView {
   readonly night = input.required<Night>();
   readonly older = input(false);
 
-  /** The time in it moves on only with the poll, which brings a new night each time. */
+  // The time in it moves on only with the poll, which brings a new night each time.
   protected readonly view = computed(() => viewOf(this.night(), this.older()));
 }
 
@@ -103,7 +103,7 @@ export function dayWord(night: string): string {
   return new Date(night).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
 }
 
-/** The first run tells when the night started, because the worker can take a night up after its window has opened. */
+// The first run tells when the night started, because the worker can take a night up after its window has opened.
 function viewOf(night: Night, older: boolean) {
   const { line } = night;
   const running = line.outcome === null && !line.interrupted;
@@ -137,7 +137,7 @@ function viewOf(night: Night, older: boolean) {
   };
 }
 
-/** The night gets the time T00:00, because a date alone is read as UTC and the time of day makes it a day of the browser. */
+// The night gets the time T00:00, because a date alone is read as UTC and the time of day makes it a day of the browser.
 function titleOf(night: Night, older: boolean): string {
   const count = night.findings.length;
   const days = daysAgo(`${night.line.night}T00:00`);
@@ -169,7 +169,7 @@ function subOf(night: Night, running: boolean, started: string): string {
     : `The night for ${repository} ${word}.`;
 }
 
-/** A night that was interrupted counts as one that used its whole window. */
+// A night that was interrupted counts as one that used its whole window.
 function usedOf(night: Night, running: boolean): number {
   const start = Date.parse(night.windowStart);
   const end = Date.parse(night.windowEnd);

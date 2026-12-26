@@ -13,7 +13,7 @@ public interface IRepositoryHost
 
     RemoteTarget PushTarget(RepositoryId repository, SecretSet secrets);
 
-    /// <summary>A null baseBranch matches a pull request into any base branch.</summary>
+    // A null baseBranch matches a pull request into any base branch.
     Task<ExistingPullRequest?> FindOpenPullRequestAsync(
         RepositoryId repository, AgentBranch head, BranchName? baseBranch, SecretSet secrets, CancellationToken ct);
 
@@ -27,14 +27,14 @@ public interface IRepositoryHost
 
     Task<HostUser> IdentityAsync(SecretSet secrets, CancellationToken ct);
 
-    /// <summary>Pull requests come back too, marked by <see cref="IssueSnapshot.IsPullRequest"/>.</summary>
+    // Pull requests come back too, marked by IssueSnapshot.IsPullRequest.
     Task<IReadOnlyList<IssueSnapshot>> ListOpenIssuesAsync(
         RepositoryId repository, string label, HostUser creator, SecretSet secrets, CancellationToken ct);
 
-    /// <summary>Pull requests come back too, marked by <see cref="IssueSnapshot.IsPullRequest"/>.</summary>
+    // Pull requests come back too, marked by IssueSnapshot.IsPullRequest.
     Task<IReadOnlyList<IssueSnapshot>> ListOpenIssuesAsync(RepositoryId repository, SecretSet secrets, CancellationToken ct);
 
-    /// <summary>Null also for an issue that was deleted.</summary>
+    // Null also for an issue that was deleted.
     Task<IssueSnapshot?> FindIssueAsync(RepositoryId repository, IssueNumber number, SecretSet secrets, CancellationToken ct);
 
     Task<IssueNumber?> FindIssueByMarkerAsync(
@@ -42,10 +42,10 @@ public interface IRepositoryHost
 
     Task<IssueNumber> CreateIssueAsync(RepositoryId repository, IssueDraft draft, SecretSet secrets, CancellationToken ct);
 
-    /// <summary>Closing a closed issue changes nothing.</summary>
+    // Closing a closed issue changes nothing.
     Task CloseIssueAsync(RepositoryId repository, IssueNumber number, SecretSet secrets, CancellationToken ct);
 
-    /// <summary>since compares the update time of a comment, so an old comment that was edited comes back.</summary>
+    // since compares the update time of a comment, so an old comment that was edited comes back.
     Task<IReadOnlyList<IssueCommentSnapshot>> ListCommentsAsync(
         RepositoryId repository, IssueNumber number, DateTimeOffset since, SecretSet secrets, CancellationToken ct);
 
@@ -69,7 +69,7 @@ public interface IRepositoryHost
         RepositoryId repository, IssueNumber number, IReadOnlyList<WritableLabel> labels, SecretSet secrets,
         CancellationToken ct);
 
-    /// <summary>A label that is not on the issue counts as removed.</summary>
+    // A label that is not on the issue counts as removed.
     Task RemoveLabelsAsync(
         RepositoryId repository, IssueNumber number, IReadOnlyList<WritableLabel> labels, SecretSet secrets,
         CancellationToken ct);

@@ -10,7 +10,7 @@ public static partial class CommentText
 
     private const int MinimumFence = 3;
 
-    /// <summary>An unclosed fence matches to the end of the text, because GitHub reads it that way.</summary>
+    // An unclosed fence matches to the end of the text, because GitHub reads it that way.
     private const string FencedBlock =
         @"^[ \t]*(?<fence>(?>`{3,}(?=[^`\n]*$)|~{3,}))(?s:.*?)(^[ \t]*\k<fence>[`~]*[ \t\r]*$|\z)";
     private const string CodeSpan = @"(?<!`)(?<run>(?>`+))[^\n]*?(?<!`)\k<run>(?!`)";
@@ -45,7 +45,7 @@ public static partial class CommentText
                 _ => match.Value,
             });
 
-    /// <summary>The check allows a budget of -1, because a marker that stands alone needs no byte for the line break.</summary>
+    // The check allows a budget of -1, because a marker that stands alone needs no byte for the line break.
     public static string Cut(string text, int maxBytes)
     {
         if (Encoding.UTF8.GetByteCount(text) <= maxBytes)
@@ -89,7 +89,7 @@ public static partial class CommentText
         return longest;
     }
 
-    /// <summary>The atomic groups keep a backtick run whole, so a long run is not tried again at every shorter length.</summary>
+    // The atomic groups keep a backtick run whole, so a long run is not tried again at every shorter length.
     [GeneratedRegex(
         $"{FencedBlock}|{CodeSpan}|{Mention}|[<\\[]",
         RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture | RegexOptions.Multiline)]

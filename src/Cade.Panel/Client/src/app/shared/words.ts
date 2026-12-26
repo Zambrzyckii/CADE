@@ -88,7 +88,7 @@ const runNames = new Map([
   ['triage', 'Sorts what was found'],
 ]);
 
-/** The merge state is asked before the state, because a merge closes the issue, which moves the task on to closed. */
+// The merge state is asked before the state, because a merge closes the issue, which moves the task on to closed.
 export function stateWord(line: {
   state: string;
   waitsFor: string | null;
@@ -160,7 +160,7 @@ export function runName(run: RunLine): string {
   return run.kind === null ? 'The checks run' : (runNames.get(run.kind) ?? run.kind);
 }
 
-/** Minutes and seconds, as "4:51". The minutes go past 59. */
+// Minutes and seconds, as "4:51". The minutes go past 59.
 export function clockWord(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 }
@@ -173,7 +173,7 @@ export function momentWord(at: string): string {
   return new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
-/** The days of the calendar of the browser from the day of a time to today. Today is 0. */
+// The days of the calendar of the browser from the day of a time to today. Today is 0.
 export function daysAgo(at: string): number {
   return Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / dayMs);
 }

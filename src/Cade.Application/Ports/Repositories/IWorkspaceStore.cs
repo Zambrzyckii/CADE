@@ -10,13 +10,13 @@ public interface IWorkspaceStore
 {
     Task<Workspace> CreateAsync(WorkspaceRequest request, CancellationToken ct);
 
-    /// <summary>The agent branch of source must be at commit.</summary>
+    // The agent branch of source must be at commit.
     Task<Workspace> CheckOutAsync(Workspace source, CommitId commit, RunId run, CancellationToken ct);
 
-    /// <summary>Never throws for a failed archive, the result reports it.</summary>
+    // Never throws for a failed archive, the result reports it.
     ArchiveResult Archive(Workspace workspace);
 
-    /// <summary>The orchestrator's git directory stays for delivery.</summary>
+    // The orchestrator's git directory stays for delivery.
     void DeleteWorkspace(Workspace workspace);
 
     void DeleteGitDirectory(Workspace workspace);

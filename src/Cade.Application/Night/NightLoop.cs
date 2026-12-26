@@ -92,9 +92,7 @@ public sealed class NightLoop(
         Spans.EndNight(span, outcome);
     }
 
-    /// <summary>
-    /// Every failure becomes an end, because a job without one counts as interrupted, and only a stop leaves the job open.
-    /// </summary>
+    // Every failure becomes an end, because a job without one counts as interrupted, and only a stop leaves the job open.
     private async Task<JobEnd> EndOfAsync(
         JobKey job, RepositoryId repository, BranchName baseBranch, NightWindow window, CancellationToken ct)
     {
