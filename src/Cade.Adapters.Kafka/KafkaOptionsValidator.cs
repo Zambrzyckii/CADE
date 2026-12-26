@@ -26,7 +26,7 @@ internal sealed class KafkaOptionsValidator : IValidateOptions<KafkaOptions>
 
     /// <summary>
     /// An entry passes when it is a host, a colon and a port in digits, with no slash and no white space.
-    /// The host has no colon of its own, or it is an IPv6 address in square brackets.
+    /// The host has no colon of its own, or it stands in square brackets and holds a colon.
     /// </summary>
     private static bool IsServer(string entry)
     {
