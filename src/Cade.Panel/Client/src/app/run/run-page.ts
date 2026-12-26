@@ -96,7 +96,7 @@ export class RunPage {
   });
 }
 
-/** ofNight reads the role, because a run whose start was lost names no job. */
+// ofNight reads the role, because a run whose start was lost names no job.
 function pageOf({ line, task, repository, recordPath }: RunResponse) {
   const ref = line.task ?? task?.task ?? null;
   const look = line.status === 'ended' ? endedLooks[runTone(line)] : null;

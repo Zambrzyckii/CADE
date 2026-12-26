@@ -59,12 +59,12 @@ export class TurnView {
 
   protected readonly roleWord = roleWord;
 
-  /** Null until the owner presses Show or Hide. Until then only the newest turn of a live run is open. */
+  // Null until the owner presses Show or Hide. Until then only the newest turn of a live run is open.
   protected readonly pinned = signal<boolean | null>(null);
   protected readonly working = computed(() => this.live() && this.newest());
   protected readonly open = computed(() => this.pinned() ?? this.working());
 
-  /** Once drawn the calls stay, so that the fold can close over them. */
+  // Once drawn the calls stay, so that the fold can close over them.
   protected readonly drawn = linkedSignal<boolean, boolean>({
     source: this.open,
     computation: (open, previous) => open || (previous?.value ?? false),

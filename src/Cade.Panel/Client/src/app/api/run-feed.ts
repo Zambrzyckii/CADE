@@ -18,14 +18,14 @@ const emptyFeed: Feed = { events: [], hasGaps: false, ended: false };
 
 @Injectable({ providedIn: 'root' })
 export class RunFeed {
-  /** Skips the negotiation, so the connection is one WebSocket and sends no other request. */
+  // Skips the negotiation, so the connection is one WebSocket and sends no other request.
   private readonly connection = new HubConnectionBuilder()
     .withUrl('/hub/runs', { transport: HttpTransportType.WebSockets, skipNegotiation: true })
     .build();
   private readonly followed = new Map<string, Followed>();
   private starting?: Promise<void>;
 
-  /** The entry is compared with the run, because until the effect has run it is the one of the run before. */
+  // The entry is compared with the run, because until the effect has run it is the one of the run before.
   followOf(run: Signal<string | null>): Signal<Feed> {
     const current = signal<Followed | undefined>(undefined);
     effect(onCleanup => {
@@ -85,7 +85,7 @@ export class RunFeed {
     return this.starting;
   }
 
-  /** The only way back after a stream or the connection ended, so that no run is followed twice. */
+  // The only way back after a stream or the connection ended, so that no run is followed twice.
   private followAgain(entry: Followed): void {
     entry.stream = undefined;
     if (entry.readers === 0 || entry.feed().ended) {

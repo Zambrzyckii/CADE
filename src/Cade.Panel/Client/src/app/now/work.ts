@@ -9,7 +9,7 @@ export interface Work {
   where: string;
   since: string;
   words: string;
-  /** Null for a run of a night. */
+  // Null for a run of a night.
   task: { key: number; step: number } | null;
   run: string | null;
   checking: boolean;
