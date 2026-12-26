@@ -8,7 +8,6 @@ using Cade.Application.Runs;
 using Cade.Application.Tasks.Stages;
 using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
-using Cade.Domain.Tasks.Lifecycle;
 using Cade.Worker.CommandLine;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Configuration.EnvironmentVariables;

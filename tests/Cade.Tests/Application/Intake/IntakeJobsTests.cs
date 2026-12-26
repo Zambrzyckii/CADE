@@ -3,7 +3,6 @@ using Cade.Application.Intake.Commands;
 using Cade.Application.Intake.Failures;
 using Cade.Application.Intake.Labels;
 using Cade.Application.Intake.PostedComments;
-using Cade.Application.Outbox;
 using Cade.Application.Outbox.Comments;
 using Cade.Application.Outbox.Issues;
 using Cade.Application.Outbox.Labels;

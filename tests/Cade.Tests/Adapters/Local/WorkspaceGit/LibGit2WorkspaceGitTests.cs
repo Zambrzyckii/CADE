@@ -2,7 +2,6 @@ using Cade.Adapters.Local.Storage;
 using Cade.Adapters.Local.WorkspaceGit;
 using Cade.Adapters.Local.Workspaces;
 using Cade.Application.Delivery;
-using Cade.Application.Outbox;
 using Cade.Application.Outbox.PullRequests;
 using Cade.Application.Verification.Changes;
 using Cade.Domain.Errors;

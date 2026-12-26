@@ -19,7 +19,6 @@ using Cade.Application.Tasks;
 using Cade.Application.Tasks.Stages;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
-using Cade.Domain.Runs;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 using Cade.Domain.Tasks.Lifecycle;
