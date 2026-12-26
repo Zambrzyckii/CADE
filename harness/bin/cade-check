@@ -42,7 +42,7 @@ function stop(reason) {
   process.exit(2);
 }
 
-// The worker's four rules for a check. ProjectFiles.Checks in src/Cade.Adapters.Local/Harness is the source of truth.
+// The worker's four rules for a check. VerificationFileParser.Checks in src/Cade.Adapters.Local/Harness/Verification is the source of truth.
 // They are applied before any check runs, because the name becomes the path of the check's log file.
 function validateChecks(checks) {
   const names = new Set();

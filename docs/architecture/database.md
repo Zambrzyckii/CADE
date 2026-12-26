@@ -144,15 +144,14 @@ with a lease by its end time, and `tasks_open_pull_requests` covers rows with an
 ##### State since
 
 `state_since` is set by the column default when a row is inserted. Every statement that assigns `status` also assigns
-`state_since = now()`. There are eleven of them. In `PostgresTaskQueue` they are the claim, whose statement is in `ClaimSql`,
-`TransitionAsync` (the statement that `DeliverAsync` runs too),
-`RequeueAsync`, `ReapAsync` and `RetryAsync`. In `PostgresDeliveryLedger` they are `ParkBlockedTasksAsync` and
-`RecordReviewRoundAsync`, whose statement is in `ReviewRoundSql`, and in
-`PostgresIssueLedger` they are `CloseAsync`, and `ApplyCommandAsync`, whose two statements are in `OwnerCommandSql`. In
+`state_since = now()`. There are twelve of them, in eleven methods. In `PostgresTaskQueue` they are the claim, whose statement is
+in `ClaimSql`, `TransitionAsync` (the statement that `DeliverAsync` runs too), `RequeueAsync`, `ReapAsync` and `RetryAsync`. In
+`PostgresDeliveryLedger` they are `ParkBlockedTasksAsync` and `RecordReviewRoundAsync`, whose statement is in `ReviewRoundSql`,
+and in `PostgresIssueLedger` they are `CloseAsync`, and `ApplyCommandAsync`, whose two statements are in `OwnerCommandSql`. In
 `PostgresOutboxClaim` it is `CompleteAsync`, which delivers the task, and in `OutboxFailureSql` it is `FailForGoodAsync`, which
-sends it to `needs_human`. `FailAsync` without a retry delay and the store
-that cannot read a payload both reach `FailForGoodAsync`, so one assignment covers both paths. `RenewAsync` and the update of the
-finished task in `RecordPullRequestStateAsync` change no status and keep the value.
+sends it to `needs_human`. `FailAsync` without a retry delay and the store that cannot read a payload both reach
+`FailForGoodAsync`, so one assignment covers both paths. `RenewAsync` and the update of the finished task in
+`RecordPullRequestStateAsync` change no status and keep the value.
 
 There is no trigger. A trigger would set the column whatever statement ran, but the rule of this adapter is that the SQL
 that changes a row stays in a raw string beside the method that runs it, so a reader sees the whole effect there.
