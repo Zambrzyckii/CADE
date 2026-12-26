@@ -13,7 +13,8 @@ store writes `runs`, see [Run records](run-records.md#runs-table), and the run e
 The issue ledger sets the decision of an `approve_split` row when the owner answers a split, see
 [Task queue](task-queue.md#owner-commands).
 The queries of the panel read `tasks`, `issues`, `runs`, `decisions`, `findings` and `jobs` and never write, see
-[Panel](panel.md). The span store writes `spans` and the span queries read it, see [`spans`](#spans).
+[Panel](panel.md). The span store writes `spans` and the span queries read it, see [`spans`](#spans). The statistics
+queries read six tables and never write, see [What the Statistics page reads](#what-the-statistics-page-reads).
 
 ## How it works
 
@@ -332,7 +333,7 @@ The owner's decisions, kept so that CADE's proposal can be compared with what th
 | `action` | `merge`, `approve_split` or `file_finding`, the values of the check `decisions_action_check`. The adapter names all three in `DecisionNames`. A `merge` and an `approve_split` belong to a task and a `file_finding` to a finding |
 | `category` | The class of change the decision is about |
 | `proposal`, `proposal_run_id`, `proposed_at` | CADE's proposal and the run that made it and when. The check `decisions_proposal_check` allows `merge_as_is`, `needs_owner` or null for `merge`, `split` for `approve_split` and `file` for `file_finding`. For `merge` the proposal is `merge_as_is` or `needs_owner`, the review run that made it and when. `DeliverAsync` inserts all three with the row, in the transaction that moves the task from `gated` to `delivering`, and `proposed_at` is `result->>'recordedAt'` of the review run, not the time of the delivery. A task has one open `merge` row. A later delivery rewrites it when its attempt makes a proposal, and leaves it when the attempt continues a pull request on the owner's request. For `approve_split` the proposal is `split` and the run is the plan run. `ProposeSplitAsync` inserts all three with the row, in the transaction that moves the task from `running` to `awaiting_decision`, with `proposed_at` from `result->>'recordedAt'` of the plan run, and replaces an open `approve_split` row of the task. For `file_finding` the proposal is `file` and the run is the triage run. `ApplyTriageAsync` inserts all three with the row, in the transaction that stores the verdict of the finding, with `proposed_at` from `result->>'recordedAt'` of the triage run. `proposal` and `proposed_at` are set together |
-| `decision`, `decided_at` | The owner's result and when. The check `decisions_decision_check` allows null, `merged_as_is`, `merged_after_changes` or `closed` for `merge`, `approved` or `rejected` for `approve_split`, and `accepted` or `rejected` for `file_finding`. The adapter names them all in `DecisionNames`. Set together. A decision never comes before its proposal. The merge observer sets both on every `merge` decision of the task whose `decision` is null, when the pull request of the task is merged or closed. A merge is `merged_as_is` when the merged head equals `reviewed_sha` and the task has no `fix` row in `owner_commands`, and `merged_after_changes` otherwise, see [Task queue](task-queue.md#dependencies-and-merges). `ApplyCommandAsync` of the issue ledger sets both on the open `approve_split` decision of the task, `approved` for `/approve` and `rejected` for `/reject`, see [Task queue](task-queue.md#owner-commands). `AcceptFindingAsync` and `RejectFindingAsync` of the issue ledger set both on the open `file_finding` decision of a finding, `accepted` when the owner adds `agent` to its issue and `rejected` when the issue is closed or gone, see [Intake](intake.md#filed-issues-and-the-owners-verdict) |
+| `decision`, `decided_at` | The owner's result and when. The check `decisions_decision_check` allows null, `merged_as_is`, `merged_after_changes` or `closed` for `merge`, `approved` or `rejected` for `approve_split`, and `accepted` or `rejected` for `file_finding`. `MergeDecisionNames` in `src/Cade.Domain/Repositories/PullRequests/` names those of a `merge`, and `DecisionNames` in the adapter names the others. Set together. A decision never comes before its proposal. The merge observer sets both on every `merge` decision of the task whose `decision` is null, when the pull request of the task is merged or closed. A merge is `merged_as_is` when the merged head equals `reviewed_sha` and the task has no `fix` row in `owner_commands`, and `merged_after_changes` otherwise, see [Task queue](task-queue.md#dependencies-and-merges). `ApplyCommandAsync` of the issue ledger sets both on the open `approve_split` decision of the task, `approved` for `/approve` and `rejected` for `/reject`, see [Task queue](task-queue.md#owner-commands). `AcceptFindingAsync` and `RejectFindingAsync` of the issue ledger set both on the open `file_finding` decision of a finding, `accepted` when the owner adds `agent` to its issue and `rejected` when the issue is closed or gone, see [Intake](intake.md#filed-issues-and-the-owners-verdict) |
 | `created_at` | Row time, set by the database |
 | `payload` | A JSON document of the proposal, or null. The check `decisions_payload_check` allows it only for `approve_split` and `file_finding`. `ProposeSplitAsync` writes the split there with `RunEvidenceCodec.Serialize`, the same document as `result.split` of the plan run, see [Result document](#result-document). `ApplyTriageAsync` writes the issue of the triage there, the same object as `issue` of that finding in `result.triage` |
 | `reviewed_sha` | The commit the review run of the proposal reviewed, or null. The check `decisions_reviewed_sha_check` allows it only for `merge`. `0005_names_and_outcomes.sql` fills it for each open decision from `result->>'commit'` of its proposal run and leaves it null for a decided row. `DeliverAsync` writes it with the proposal from `result->>'commit'` of the review run, and the merge observer compares it with the merged head |
@@ -496,6 +497,50 @@ stay when the days are set back to 0.
 that is neither a string nor a number, and a document that is JSON `null` or has another shape, throw
 `StoredDataException` with the table `spans` and both ids.
 
+### What the Statistics page reads
+
+`IStatisticsQueries` in `src/Cade.Application/Ports/Panel/IStatisticsQueries.cs` has the one method `ReadAsync`, and
+`PostgresStatisticsQueries` in `src/Cade.Adapters.Postgres/Panel/Statistics/` implements it. It runs the six statements
+of `StatisticsSql` in one `REPEATABLE READ` transaction and writes nothing. No code calls the port at this commit.
+
+| Facts of `StatisticsFacts` | Read from | The time that must be at or after `since` |
+|---|---|---|
+| `Runs` | `runs` | `started_at` of the run |
+| `Opened` | `outbox_actions` and `tasks` | the opening of the pull request |
+| `Answers` | `owner_commands` and `runs` | `commented_at` of the answer |
+| `Decisions` | `decisions` | `decided_at` |
+| `Decided` | `decisions` and `outbox_actions` | none, they are the last twenty of all time |
+| `Stages` | `spans` | `started_at` of the span |
+
+Every time of a fact is in UTC. `result.verifiedAt` and `result.askedAt` of a run are written with the offset of a
+database session, and `StoredValues.StoredTime` turns them into UTC. A run with an unknown kind or outcome and a merge
+with an unknown decision throw `StoredDataException`.
+
+A check is part of the fact of its run, so `since` bounds the start of the run and not `verifiedAt`. It comes from
+`result.verification.passed` and `result.verifiedAt`. A run without a report has no check. A report without
+`verifiedAt` throws `StoredDataException` with the table `runs` and the run id.
+
+An opened pull request is one fact for each pair of task and number that a `done` `open_pull_request` action holds
+in `result.pullRequest`. That type of action also updates a pull request, and an action meant to open one can reuse an
+open one, so the opening is the earliest `updated_at` of the pair. That time is when the delivery of the action began,
+because `updated_at` is `now()` of the transaction that the claim opened before GitHub was called.
+
+An answer is a row of `owner_commands` with the command `answer`. Its question is that of the newest run of the same
+task and attempt that has `result.question`. The wait runs from `result.askedAt` of that run, a time of the database, to
+`commented_at`, a time of GitHub. An answer is left out when no run holds its question, when the question has no
+`askedAt` and when `askedAt` is later than the comment.
+
+A decision is a wait when its action is `merge` or `approve_split`, it has a `proposed_at` and it was decided. The
+wait runs from `proposed_at` to `decided_at`. The filing of a finding is no wait.
+
+A decided pull request is a decided `merge` row, the newest first. Its number is that of the newest `done`
+`open_pull_request` action of the task at or before `decided_at`, because `tasks.pull_request_number` holds only the
+newest pull request of a task. A row without such an action is left out.
+
+A stage is a span with the attribute `cade.task.state` whose name `SpanKinds` reads as a stage with the word of a
+task state. Every other such span is skipped without an error, such as the `attempt` span or a stage of a newer worker
+with a word that this code does not know. Only stored spans count, see [`spans`](#spans).
+
 ### Migrations
 
 A migration is a `.sql` file in `src/Cade.Adapters.Postgres/Migrations/` that the project embeds as a resource. The
@@ -567,8 +612,8 @@ the value.
 | no password | `Cade:Postgres:ConnectionString must not hold a password, it comes from postgres.env.` |
 
 `AddPostgres` also registers `ISchemaMigrator`, `ITaskQueue`, `IDeliveryLedger`, `IIssueLedger`, `IOutboxStore`,
-`IRepositoryLock`, `IRunEvidenceStore`, `IFindingStore`, `IJobLedger`, `IPanelQueries`, `ISpanStore`, `ISpanQueries` and the
-data source.
+`IRepositoryLock`, `IRunEvidenceStore`, `IFindingStore`, `IJobLedger`, `IPanelQueries`, `ISpanStore`, `ISpanQueries`,
+`IStatisticsQueries` and the data source.
 `Program.cs` of the Worker calls it after the other modules, and `AddPanel` of the [panel](panel.md#the-host) calls it too.
 
 The compose service reads its password file from `$XDG_CONFIG_HOME/cade/postgres.env` or
@@ -619,7 +664,7 @@ JSON `null` throws `its <what> is empty`.
 | Class | What it covers |
 |---|---|
 | `PostgresModuleTests` | the validation of the connection string, the keyed database store and its separation from the run store, the decoration of `IRunRecordStore` and the error without `AddFileStorage`. It needs no database |
-| `EnumNamesTests` | the round trip of every name table, the snake_case spelling of the task state, task source, continuation source, owner command, pull request state, merge recommendation, run kind, run outcome, finding source, finding verdict, job outcome and job progress names, and the error and the `false` of `TryParse` for an unknown name. It lives in `tests/Cade.Tests/Domain` and needs no database |
+| `EnumNamesTests` | the round trip of every name table but `MergeDecisionNames`, the snake_case spelling of the task state, task source, continuation source, owner command, pull request state, merge recommendation, run kind, run outcome, finding source, finding verdict, job outcome and job progress names, and the error and the `false` of `TryParse` for an unknown name. It lives in `tests/Cade.Tests/Domain` and needs no database |
 | `OutboxPayloadCodecTests` | the round trip of the payloads, a tampered branch, a missing field, a `null` document, an unknown payload type, a push payload without `fastForwardOnly`, a stored `fastForwardOnly` read as its `PushMode`, an update pull request payload, both pull request payloads with their stored JSON, a pull request payload without `updateOnly`, the refusal of a label CADE does not write and a NUL character in a payload written as U+FFFD. It needs no database |
 | `RunEvidenceCodecTests` | the snake_case spellings of the rung status, the decision and the recommendation, the `null` of a report without a verifier run and of a finding without a path, the replacement of a NUL character in every string of both documents as written and as read back, the round trip of both documents, the refusal of a verdict that requests changes without a reason and of a malformed document. It needs no database |
 | `PostgresConnectionsTests` | a transient `NpgsqlException` and a `PostgresException` for too many connections become a `TransientException` with the message and the Npgsql exception inside, and a wrong password passes unchanged. It fakes each exception and needs no database |
@@ -627,10 +672,12 @@ JSON `null` throws `its <what> is empty`.
 | `StateSinceTests` | each of the eight statements sets `state_since`, with the requeue driven once with a spent and once with an unspent attempt, and the renewal of a lease keeps it |
 | `PostgresSpanStoreTests` | a batch becomes one row for each span that `SpanJson.Read` reads back, a number is a JSON number, a span that comes twice stays one row, and old rows go with the first batch of a day and not with the next one of that day |
 | `PostgresSpanQueriesTests` | a search by a task, by a run and by a night reads each picked trace whole and ordered by start, and an empty search reads nothing |
+| `PostgresStatisticsQueriesTests` | a pull request with several done actions is one fact at the earliest and a pending action is none, an answer is paired with the question of its own attempt and left out when that question has no `askedAt` or one later than the comment, a decided merge and a decided split are waits and an open merge and a filing are not, a decided pull request keeps the number of its own delivery, and a stage span is a fact while an `attempt` span and an unknown stage word are not |
 | `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a decision before its proposal. On a database at `0004_retried_at.sql`, `0005_names_and_outcomes.sql`, `0006_stage_2_day.sql`, `0007_stage_2_night.sql`, `0008_outbox_traceparent.sql` and `0009_spans.sql` apply in this order, and the first fills `agent_cli`, `agent_version` and the `reviewed_sha` of the open decision only, keeps the decided one and makes a second open `merge` decision violate `decisions_open`, and its guard refuses an `approve_split` decision and leaves the database at `0004_retried_at.sql` |
 | `PostgresConnectionTests` | the data source connects with the password file, and the error for a wrong password does not contain it |
 
-`IntakeSchemaTests`, `StateSinceTests`, `PostgresSpanStoreTests`, `PostgresSpanQueriesTests` and the last two classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The
+`IntakeSchemaTests`, `StateSinceTests`, `PostgresSpanStoreTests`, `PostgresSpanQueriesTests`,
+`PostgresStatisticsQueriesTests` and the last two classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The
 queue and the lock have their own classes, see [Task queue](task-queue.md#tests), and the outbox store is covered by `OutboxDispatcherTests`, see [Outbox](outbox.md#tests). `PostgresRunRecordStoreTests` also
 needs `cade-postgres`, and [Run records](run-records.md#tests) lists its tests. So does `PostgresRunEvidenceStoreTests`, which
 stores a report and a verdict on a `runs` row, checks the database time of `recordedAt`, checks that a verdict keeps an

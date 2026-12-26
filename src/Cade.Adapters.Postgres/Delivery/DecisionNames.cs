@@ -10,7 +10,4 @@ internal static class DecisionNames
     public const string Approved = "approved";
     public const string Accepted = "accepted";
     public const string Rejected = "rejected";
-    public const string MergedAsIs = "merged_as_is";
-    public const string MergedAfterChanges = "merged_after_changes";
-    public const string Closed = "closed";
 }

@@ -5,9 +5,9 @@
 The panel is where the owner sees what CADE does. It only reads. `Cade.Panel` in `src/Cade.Panel` is its application, a
 second process beside the worker that listens on the loopback address only. It guards itself against foreign pages in
 the browser of the owner, reads the run events into memory and serves a read API and a SignalR hub. Behind them is the
-read side of CADE, which is the port `IPanelQueries` in `src/Cade.Application/Ports/Panel/IPanelQueries.cs` and the port
-`ISpanQueries` beside it, what the two return, the queries in Postgres behind them and the rule that says which run is
-live. Its client is an Angular application in `src/Cade.Panel/Client`. Its pages [Now](#the-page-now),
+read side of CADE, which is the port `IPanelQueries` in `src/Cade.Application/Ports/Panel/IPanelQueries.cs` and the ports
+`ISpanQueries` and `IStatisticsQueries` beside it, what the three return, the queries in Postgres behind them and the rule
+that says which run is live. Its client is an Angular application in `src/Cade.Panel/Client`. Its pages [Now](#the-page-now),
 [Decisions](#the-page-decisions), [Agents](#the-page-agents), [Night](#the-page-night) and [Tasks](#the-page-tasks) show
 what happens, what waits and how it went. From them the owner opens [a task](#the-page-of-a-task) and
 [a run](#the-page-of-a-run).
@@ -381,11 +381,13 @@ A text of an agent, a reason and a title reach the page through the text binding
 `PostgresPanelQueries` in `src/Cade.Adapters.Postgres/Panel/` implements `IPanelQueries`, and `AddPostgres` registers
 it. It writes nothing and takes no lock on a row. It is apart from the task queue and the ledgers, so a change of a page
 cannot change a rule of the queue. The rows are records in `src/Cade.Application/Panel/` and hold domain types. The
-stored spans come through the second port, `ISpanQueries`, see [Reading spans](telemetry.md#reading-spans).
+stored spans come through the second port, `ISpanQueries`, see [Reading spans](telemetry.md#reading-spans). The third
+port, `IStatisticsQueries`, gives the facts of the Statistics page, see
+[What the Statistics page reads](database.md#what-the-statistics-page-reads). No code calls it at this commit.
 
 A read that needs more than one statement and compares their results runs them in one `REPEATABLE READ` transaction, so
-all of them see the database as it was at one moment. That is so for the nights, for what waits and for one task. The
-evidence of a failed task is read after that transaction has ended.
+all of them see the database as it was at one moment. That is so for the nights, for what waits, for one task and for the
+facts of the Statistics page. The evidence of a failed task is read after that transaction has ended.
 
 ### The lists
 
