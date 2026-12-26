@@ -51,11 +51,13 @@ internal static class OwnerCommandSql
     {
         OwnerCommandKind.Answer => state == TaskState.AwaitingAnswer,
         OwnerCommandKind.Retry => state == TaskState.NeedsHuman,
-        OwnerCommandKind.Fix =>
-            state == TaskState.Delivered && task.MergeState == PullRequestStateNames.Name(PullRequestState.Open),
+        OwnerCommandKind.Fix => FitsFix(state, task),
         OwnerCommandKind.Approve or OwnerCommandKind.Reject => state == TaskState.AwaitingDecision && task.OpenSplit,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
+
+    private static bool FitsFix(TaskState state, CommandTargetRow task) =>
+        state == TaskState.Delivered && task.MergeState == PullRequestStateNames.Name(PullRequestState.Open);
 
     internal static async Task DecideSplitAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, OwnerCommand command, CancellationToken ct)

@@ -36,8 +36,8 @@ internal static class TaskSql
     public static PullRequestLink? StoredLink(string key, int? number, string? mergeState) => (number, mergeState) switch
     {
         (null, null) => null,
-        ({ } known, { } state) =>
-            new PullRequestLink(new PullRequestNumber(known), StoredMergeState(key: key, mergeState: state)),
+        ({ } known, { } state) => new PullRequestLink(
+            new PullRequestNumber(known), StoredMergeState(key: key, mergeState: state)),
         ({ } known, null) => throw new StoredDataException(
             table: TasksTable, key: key, reason: $"its pull_request_number {known} has no merge_state"),
         (null, { } state) => throw new StoredDataException(

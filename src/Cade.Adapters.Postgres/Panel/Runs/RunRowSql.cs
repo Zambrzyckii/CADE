@@ -91,8 +91,8 @@ internal static class RunRowSql
 
     private static RepositoryId? RepositoryOf(RunSelectRow row) => row switch
     {
-        { Slug: { } slug, Repo: { } repository } =>
-            TaskSql.Stored(key: slug, column: "repo", parse: () => RepositoryId.Parse(repository)),
+        { Slug: { } slug, Repo: { } repository } => TaskSql.Stored(
+            key: slug, column: "repo", parse: () => RepositoryId.Parse(repository)),
         { JobId: { } job, Repo: { } repository } => JobRepository(new JobKey(job), repository),
         _ => null,
     };

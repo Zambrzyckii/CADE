@@ -81,14 +81,22 @@ internal static class TaskRowSql
                 ? Word<RunKind>(
                     RunKindNames.TryParse, table: RunsTable, key: row.NewestRunId!, column: "kind", value: kind)
                 : null,
-            NewestRunFailedChecks: row.NewestRunPassed is { } passed
-                && !Word<bool>(
-                    bool.TryParse, table: RunsTable, key: row.NewestRunId!, column: "result.verification.passed",
-                    value: passed),
+            NewestRunFailedChecks: FailedChecks(row),
             NewestRunApproval: row.NewestRunDecision is { } decision
                 ? Word<ReviewApproval>(
                     ReviewApprovalNames.TryParse, table: RunsTable, key: row.NewestRunId!,
                     column: "result.verdict.decision", value: decision)
                 : null);
+    }
+
+    private static bool FailedChecks(TaskSelectRow row)
+    {
+        if (row.NewestRunPassed is not { } passed)
+        {
+            return false;
+        }
+
+        return !Word<bool>(
+            bool.TryParse, table: RunsTable, key: row.NewestRunId!, column: "result.verification.passed", value: passed);
     }
 }

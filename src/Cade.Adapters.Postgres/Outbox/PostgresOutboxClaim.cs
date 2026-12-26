@@ -28,8 +28,8 @@ internal sealed class PostgresOutboxClaim(
         PullRequestRef? pullRequest = (action.Payload, result) switch
         {
             (OpenPullRequestPayload or UpdatePullRequestPayload, OutboxResult.PullRequestOpened opened) => opened.PullRequest,
-            (OpenPullRequestPayload or UpdatePullRequestPayload, _) =>
-                throw new InvalidOperationException("An open_pull_request action must return the pull request."),
+            (OpenPullRequestPayload or UpdatePullRequestPayload, _) => throw new InvalidOperationException(
+                "An open_pull_request action must return the pull request."),
             _ => null,
         };
         long? commentId = result is OutboxResult.CommentPosted posted ? posted.CommentId : null;
