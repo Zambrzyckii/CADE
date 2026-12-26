@@ -143,11 +143,10 @@ internal sealed class KafkaRunEventSource(IOptions<KafkaOptions> options, ILogge
     /// <summary>The bytes are tested for null, as any program can write to the topic, also a header without a value.</summary>
     private static RunEvent? EventOf(Message<Ignore, byte[]> message)
     {
-        var traceParent = message.Headers is { } headers
-            && headers.TryGetLastBytes(KafkaRunEvents.TraceParentHeader, out var bytes)
-            && bytes is not null
-                ? Encoding.UTF8.GetString(bytes)
-                : null;
+        byte[]? bytes = null;
+        var hasHeader = message.Headers is { } headers && headers.TryGetLastBytes(KafkaRunEvents.TraceParentHeader, out bytes);
+        var traceParent = hasHeader && bytes is not null ? Encoding.UTF8.GetString(bytes) : null;
+
         return RunEventCodec.TryRead(message.Value, traceParent, out var runEvent) ? runEvent : null;
     }
 
