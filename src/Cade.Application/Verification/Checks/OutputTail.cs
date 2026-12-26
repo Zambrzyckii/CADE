@@ -4,9 +4,7 @@ namespace Cade.Application.Verification.Checks;
 
 internal sealed class OutputTail(int maxBytes)
 {
-    /// <summary>
-    /// A UTF-8 continuation byte has the bit pattern 10xxxxxx, so a cut that starts on one would split a character.
-    /// </summary>
+    // A UTF-8 continuation byte has the bit pattern 10xxxxxx, so a cut that starts on one would split a character.
     private const int ContinuationMask = 0xC0;
     private const int ContinuationMarker = 0x80;
 

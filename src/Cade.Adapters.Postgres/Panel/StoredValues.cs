@@ -28,9 +28,7 @@ internal static class StoredValues
         }
     }
 
-    /// <summary>
-    /// Converts to UTC, because the evidence store writes the times of runs.result with the offset of its database session.
-    /// </summary>
+    // Converts to UTC, because the evidence store writes the times of runs.result with the offset of its database session.
     internal static DateTimeOffset? StoredTime(string run, string member, string? text) =>
         text is null ? null
         : DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var time)

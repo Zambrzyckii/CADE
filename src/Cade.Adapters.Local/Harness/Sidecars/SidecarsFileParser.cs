@@ -26,9 +26,7 @@ internal static class SidecarsFileParser
         return sidecars;
     }
 
-    /// <summary>
-    /// <see cref="RejectNulls"/> checks the environment values, because RespectNullableAnnotations checks no dictionary value.
-    /// </summary>
+    // RejectNulls checks the environment values, because RespectNullableAnnotations checks no dictionary value.
     private static SidecarDefinition Sidecar(
         string path, SidecarDocument document, HashSet<string> names, HashSet<string> variables)
     {

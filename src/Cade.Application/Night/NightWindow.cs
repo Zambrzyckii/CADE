@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace Cade.Application.Night;
 
-/// <summary>Start belongs to the window and End does not. Night is the local date of the start, also after midnight.</summary>
+// Start belongs to the window and End does not. Night is the local date of the start, also after midnight.
 public sealed record NightWindow(DateOnly Night, DateTimeOffset Start, DateTimeOffset End)
 {
     internal const string TimeFormat = "HH:mm";

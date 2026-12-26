@@ -7,15 +7,15 @@ namespace Cade.Application.Runs;
 
 public abstract record RunRequest(TaskSpec Spec, RepositoryId Repository, BranchName BaseBranch)
 {
-    /// <summary>The number of the run among the runs of its kind in the attempt, which is part of the run id.</summary>
+    // The number of the run among the runs of its kind in the attempt, which is part of the run id.
     public virtual int Sequence => 1;
 
-    /// <summary>Null for the run of a job.</summary>
+    // Null for the run of a job.
     public virtual int? Attempt => null;
 
-    /// <summary>Null for the run of a task.</summary>
+    // Null for the run of a task.
     public virtual JobKey? Job => null;
 
-    /// <summary>Null for a request whose kind has no workspace.</summary>
+    // Null for a request whose kind has no workspace.
     public abstract WorkspaceOrigin? Origin { get; }
 }

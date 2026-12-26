@@ -140,7 +140,7 @@ internal sealed class KafkaRunEventSource(IOptions<KafkaOptions> options, ILogge
         }
     }
 
-    /// <summary>The bytes are tested for null, as any program can write to the topic, also a header without a value.</summary>
+    // The bytes are tested for null, as any program can write to the topic, also a header without a value.
     private static RunEvent? EventOf(Message<Ignore, byte[]> message)
     {
         byte[]? bytes = null;
@@ -164,7 +164,7 @@ internal sealed class KafkaRunEventSource(IOptions<KafkaOptions> options, ILogge
         }
     }
 
-    /// <summary>A failed close is only logged, so that it cannot take the place of the failure that ended the reading.</summary>
+    // A failed close is only logged, so that it cannot take the place of the failure that ended the reading.
     private void Close(IConsumer<Ignore, byte[]> consumer)
     {
         try

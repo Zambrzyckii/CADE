@@ -38,9 +38,7 @@ public sealed class SweepRuns(
             : new NightRunResult.Failed(string.Join(", ", [NightRunFailures.ReasonOf(report), .. problems]), waiting);
     }
 
-    /// <summary>
-    /// The number is only for the job, so a failure to read it is logged and does not change how the sweep ended.
-    /// </summary>
+    // The number is only for the job, so a failure to read it is logged and does not change how the sweep ended.
     private async Task<int?> CountWaitingAsync(NightJob job)
     {
         try
@@ -55,7 +53,7 @@ public sealed class SweepRuns(
         }
     }
 
-    /// <summary>The write uses CancellationToken.None, so a stop does not lose findings.</summary>
+    // The write uses CancellationToken.None, so a stop does not lose findings.
     private async Task<IReadOnlyList<string>> RecordFindingsAsync(NightJob job, RunId run)
     {
         if (handoffs.ReadFindings(run) is not { } file)

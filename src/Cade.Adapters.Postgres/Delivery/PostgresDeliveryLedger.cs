@@ -172,9 +172,7 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
         return new MergeDecisionCounts(Total: row.Total, MergedAsIs: row.MergedAsIs);
     }
 
-    /// <summary>
-    /// The refusal is an <see cref="InvalidInputException"/>, because <see cref="TaskSql.Stored{T}"/> wraps no other type.
-    /// </summary>
+    // The refusal is an InvalidInputException, because TaskSql.Stored wraps no other type.
     private static CommitId RequiredCommit(string? sha) =>
         sha is null ? throw new InvalidInputException("Commit id is missing.") : CommitId.Parse(sha);
 

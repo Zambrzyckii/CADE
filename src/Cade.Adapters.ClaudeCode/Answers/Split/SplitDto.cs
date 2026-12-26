@@ -6,7 +6,7 @@ namespace Cade.Adapters.ClaudeCode.Answers.Split;
 
 internal sealed record SplitDto(ChildDto[] Children)
 {
-    /// <summary>Null for a null child, because RespectNullableAnnotations does not reach the items of an array.</summary>
+    // Null for a null child, because RespectNullableAnnotations does not reach the items of an array.
     public SplitAnswer? ToAnswer()
     {
         if (Children.Any(child => child is null))

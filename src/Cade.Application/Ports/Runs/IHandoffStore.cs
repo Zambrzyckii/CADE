@@ -4,9 +4,7 @@ using Cade.Domain.Runs;
 
 namespace Cade.Application.Ports.Runs;
 
-/// <summary>
-/// Call a read only after the sandbox of the run is removed, because no process may write to the folder while it is read.
-/// </summary>
+// Call a read only after the sandbox of the run is removed, because no process may write to the folder while it is read.
 public interface IHandoffStore
 {
     HandoffLocation Create(RunId run);

@@ -15,7 +15,7 @@ public sealed class LabelRepairs(FailureReports failureReports, ILogger<IssuePol
     internal static readonly OutboxPurpose ClearNeedsSpecPurpose = OutboxPurpose.For("clear-needs-spec");
     internal static readonly OutboxPurpose ClearProposedPurpose = OutboxPurpose.For("clear-proposed");
 
-    /// <summary>listed must be read before tasks, so a repair follows the newer state, which the outbox checks again.</summary>
+    // listed must be read before tasks, so a repair follows the newer state, which the outbox checks again.
     public async Task WriteAsync(
         RepositoryId repository, IReadOnlyList<IssueTask> tasks, IReadOnlyList<IssueSnapshot> listed, SecretSet loaded,
         CancellationToken ct)

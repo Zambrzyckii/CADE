@@ -64,7 +64,7 @@ internal sealed class NpmPackageLockReader : IPackageLockReader
         return new PackageLockSummary.Compared(changes);
     }
 
-    /// <summary>Returns null after it filled entries, and the problem otherwise.</summary>
+    // Returns null after it filled entries, and the problem otherwise.
     private static string? Read(string? text, Dictionary<string, PackageLockEntry> entries)
     {
         if (text is null)
@@ -190,7 +190,7 @@ internal sealed class NpmPackageLockReader : IPackageLockReader
         return key.Contains(NestedPrefix, StringComparison.Ordinal) ? key : null;
     }
 
-    /// <summary>Returns null when there is no problem. text is then null for a member that is missing or null.</summary>
+    // Returns null when there is no problem. text is then null for a member that is missing or null.
     private static string? TextOf(JsonElement package, string member, out string? text)
     {
         text = null;

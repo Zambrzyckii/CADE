@@ -7,7 +7,7 @@ using Cade.Domain.Secrets;
 
 namespace Cade.Application.Runs.Kinds.Triage;
 
-/// <summary>Its answer is unchecked, so its caller checks and redacts it before it is used.</summary>
+// Its answer is unchecked, so its caller checks and redacts it before it is used.
 public sealed class TriageKind(CreateWorkspaceStep workspace, AgentRunner agents)
     : RunKindDefinition(
         RunKind.Triage,

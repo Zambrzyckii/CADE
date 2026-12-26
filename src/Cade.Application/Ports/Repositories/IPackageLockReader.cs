@@ -4,6 +4,6 @@ namespace Cade.Application.Ports.Repositories;
 
 public interface IPackageLockReader
 {
-    /// <summary>Never throws for a text, because the agent wrote it. A null side stands for no file.</summary>
+    // Never throws for a text, because the agent wrote it. A null side stands for no file.
     PackageLockSummary Compare(string? before, string? after);
 }

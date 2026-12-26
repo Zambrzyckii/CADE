@@ -4,7 +4,7 @@ public sealed class ClientCommentRuleTests
 {
     private const string ClientSource = "src/Cade.Panel/Client/src";
 
-    /// <summary>Reads lines and not tokens, so two slashes inside a text of the client are an offender too.</summary>
+    // Reads lines and not tokens, so two slashes inside a text of the client are an offender too.
     [Fact]
     public void A_plain_comment_is_one_line_that_stands_alone()
     {

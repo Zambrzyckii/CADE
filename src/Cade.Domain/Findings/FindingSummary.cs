@@ -1,6 +1,6 @@
 namespace Cade.Domain.Findings;
 
-/// <summary>Evidence and Category are null for a finding of the reviewer.</summary>
+// Evidence and Category are null for a finding of the reviewer.
 public sealed record FindingSummary(
     FindingKey Key,
     FindingSource Source,

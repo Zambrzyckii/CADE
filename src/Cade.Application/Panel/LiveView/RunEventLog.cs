@@ -5,7 +5,7 @@ using Cade.Domain.Runs;
 
 namespace Cade.Application.Panel.LiveView;
 
-/// <summary>Every member is safe to call from several threads.</summary>
+// Every member is safe to call from several threads.
 public sealed class RunEventLog
 {
     public const int MaxRuns = 100;
@@ -14,9 +14,7 @@ public sealed class RunEventLog
     private readonly Lock _lock = new();
     private readonly Dictionary<RunId, SortedList<int, RunEvent>> _runs = [];
 
-    /// <summary>
-    /// Apart from the runs, so that a follower of a run the log does not hold still gets the events that come later.
-    /// </summary>
+    // Apart from the runs, so that a follower of a run the log does not hold still gets the events that come later.
     private readonly Dictionary<RunId, List<Channel<RunEvent>>> _followers = [];
 
     /// <summary>
@@ -108,7 +106,7 @@ public sealed class RunEventLog
         }
     }
 
-    /// <summary>A follower with a full buffer is ended here, so that <see cref="Append"/> never waits.</summary>
+    // A follower with a full buffer is ended here, so that Append never waits.
     private void Offer(RunEvent runEvent)
     {
         if (!_followers.TryGetValue(runEvent.Run, out var followers))

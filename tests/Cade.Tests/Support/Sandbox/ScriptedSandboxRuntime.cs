@@ -25,7 +25,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
     private const string DefaultReviewScenario = "review-approve";
     private const string ReviewPrefix = "review-";
 
-    /// <summary>Joined from two parts, so no file holds it as one text that a secret scan matches.</summary>
+    // Joined from two parts, so no file holds it as one text that a secret scan matches.
     public static readonly string MadeUpToken = string.Concat("ghp_", "0123456789abcdefghijklmnopqrstuvwxyz");
 
     private readonly object _gate = new();
@@ -425,7 +425,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             });
     }
 
-    /// <summary>The 190 characters and the space put <see cref="LeakedSecret"/> across character 200 of the reason.</summary>
+    // The 190 characters and the space put LeakedSecret across character 200 of the reason.
     private IEnumerable<OutputLine> LeakingReview() =>
         Lines("review-changes.jsonl").Select(
             line => line with

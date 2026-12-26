@@ -35,7 +35,7 @@ public sealed class CreateIssueHandler(IRepositoryHost host, IOutboxStore outbox
         return new OutboxResult.IssueCreated(number);
     }
 
-    /// <summary>Rendered without the marker, because the check of a comment refuses a text that holds one.</summary>
+    // Rendered without the marker, because the check of a comment refuses a text that holds one.
     internal static CommentRefusal? Check(
         IssueBody body, IssueNumber? parent, IReadOnlyList<IssueNumber> dependsOn, SecretSet secrets) =>
         CommentChecks.Check($"{body.Title.Value}\n\n{body.Render(null, parent, dependsOn)}", secrets);

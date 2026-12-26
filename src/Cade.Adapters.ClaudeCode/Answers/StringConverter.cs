@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace Cade.Adapters.ClaudeCode.Answers;
 
-/// <summary>A present null refuses the answer, also for an optional member and for an item of an array.</summary>
+// A present null refuses the answer, also for an optional member and for an item of an array.
 internal sealed class StringConverter : JsonConverter<string>
 {
     public override bool HandleNull => true;

@@ -9,7 +9,7 @@ namespace Cade.Panel.Security;
 /// </summary>
 internal sealed class FailureText([FromKeyedServices(SecretStores.Postgres)] ISecretStore secretStore)
 {
-    /// <summary>For a log only, because the text holds the stack.</summary>
+    // For a log only, because the text holds the stack.
     public string Of(Exception exception) => Redacted(exception, static failure => failure.ToString());
 
     public string MessageOf(Exception exception) => Redacted(exception, static failure => failure.Message);

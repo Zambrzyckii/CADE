@@ -8,18 +8,18 @@ namespace Cade.Application.Ports.Night;
 
 public interface IFindingStore
 {
-    /// <summary>The run of every finding must be recorded before.</summary>
+    // The run of every finding must be recorded before.
     Task<IReadOnlyList<FindingKey>> RecordAsync(IReadOnlyList<NewFinding> findings, CancellationToken ct);
 
     Task<IReadOnlyList<FindingSummary>> UntriagedAsync(RepositoryId repository, int take, CancellationToken ct);
 
     Task<int> UntriagedCountAsync(RepositoryId repository, CancellationToken ct);
 
-    /// <summary>since is inclusive.</summary>
+    // since is inclusive.
     Task<IReadOnlyList<JudgedFinding>> TriagedSinceAsync(
         RepositoryId repository, DateTimeOffset since, int take, CancellationToken ct);
 
-    /// <summary>The verdicts must be recorded on the triage run of the job before.</summary>
+    // The verdicts must be recorded on the triage run of the job before.
     Task<int> ApplyTriageAsync(
         JobKey job, RunId triageRun, IReadOnlyList<TriagedFinding> findings, CancellationToken ct);
 }

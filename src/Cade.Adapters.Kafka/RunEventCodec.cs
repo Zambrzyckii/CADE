@@ -22,7 +22,7 @@ internal static class RunEventCodec
     private const string RunFinishedType = "run-finished";
     private const long LongestDurationMs = long.MaxValue / TimeSpan.TicksPerMillisecond;
 
-    /// <summary>The relaxed encoder keeps the plus of an offset and text outside ASCII. No page embeds these bytes.</summary>
+    // The relaxed encoder keeps the plus of an offset and text outside ASCII. No page embeds these bytes.
     private static readonly JsonSerializerOptions Options = new()
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,

@@ -43,7 +43,7 @@ public sealed record SplitProposal
         return proposal is not null;
     }
 
-    /// <summary>The positions are 1-based.</summary>
+    // The positions are 1-based.
     public IReadOnlyList<int> CreationOrder() =>
         TryOrder(Children, out var order)
             ? order

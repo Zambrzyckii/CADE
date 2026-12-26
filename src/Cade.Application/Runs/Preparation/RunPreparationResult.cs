@@ -4,6 +4,6 @@ public abstract record RunPreparationResult
 {
     public sealed record Prepared(PreparedRun Run) : RunPreparationResult;
 
-    /// <summary>No run exists.</summary>
+    // No run exists.
     public sealed record OversizedPrompt(string Problem) : RunPreparationResult;
 }

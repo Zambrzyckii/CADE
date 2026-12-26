@@ -89,7 +89,7 @@ internal sealed class KafkaRunEvents : IRunEvents, IDisposable
         }
     }
 
-    /// <summary>Logs only the run and a code, because an exception of the client holds the text of the agent.</summary>
+    // Logs only the run and a code, because an exception of the client holds the text of the agent.
     private void Dropped(string run, string failure)
     {
         if (IsFirstDropOf(run))
@@ -117,7 +117,7 @@ internal sealed class KafkaRunEvents : IRunEvents, IDisposable
         }
     }
 
-    /// <summary>Swallows every exception, so that a failing logger reaches neither the run nor a thread of the client.</summary>
+    // Swallows every exception, so that a failing logger reaches neither the run nor a thread of the client.
     private static void Quietly(Action log)
     {
         try

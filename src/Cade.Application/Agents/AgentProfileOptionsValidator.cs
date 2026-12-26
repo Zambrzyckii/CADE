@@ -4,7 +4,7 @@ namespace Cade.Application.Agents;
 
 internal sealed class AgentProfileOptionsValidator : IValidateOptions<AgentProfileOptions>
 {
-    /// <summary>Claude Code ignores a level it does not know, so a typing error would stay unseen without this list.</summary>
+    // Claude Code ignores a level it does not know, so a typing error would stay unseen without this list.
     private static readonly string[] EffortLevels = ["low", "medium", "high", "xhigh", "max"];
 
     public ValidateOptionsResult Validate(string? name, AgentProfileOptions options)

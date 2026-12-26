@@ -18,18 +18,16 @@ public interface ISandboxRuntime
 
     Task RemoveAsync(SandboxName name, CancellationToken ct);
 
-    /// <summary>It assumes that no other worker shares the runtime.</summary>
+    // It assumes that no other worker shares the runtime.
     Task<int> RemoveAllAsync(CancellationToken ct);
 
-    /// <summary>
-    /// When it throws or is cancelled, it removes the container named spec.Name, also one that existed before the call.
-    /// </summary>
+    // When it throws or is cancelled, it removes the container named spec.Name, also one that existed before the call.
     Task StartSidecarAsync(SidecarSpec spec, CancellationToken ct);
 
     Task CreateNetworkAsync(RunNetworkName network, CancellationToken ct);
 
     Task RemoveNetworkAsync(RunNetworkName network, CancellationToken ct);
 
-    /// <summary>Call it after <see cref="RemoveAllAsync"/>, because a network with a container attached is not removed.</summary>
+    // Call it after RemoveAllAsync, because a network with a container attached is not removed.
     Task<int> RemoveAllNetworksAsync(CancellationToken ct);
 }

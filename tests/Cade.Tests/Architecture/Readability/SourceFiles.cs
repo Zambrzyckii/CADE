@@ -7,7 +7,7 @@ internal static class SourceFiles
     public static IReadOnlyList<string> Projects { get; } =
         [.. ProjectRules.All.Select(rule => $"src/{rule.Project}").Append("tests/Cade.Tests")];
 
-    /// <summary>Every path is relative to the root and has forward slashes.</summary>
+    // Every path is relative to the root and has forward slashes.
     public static IReadOnlyList<string> FoldersOf(string folder)
     {
         var below = Directory.GetDirectories(FullPathOf(folder))
@@ -21,7 +21,7 @@ internal static class SourceFiles
     public static IReadOnlyList<string> FilesOf(string folder, string extension) =>
         [.. FoldersOf(folder).SelectMany(each => FilesIn(each, extension))];
 
-    /// <summary>Only the files that the folder holds directly.</summary>
+    // Only the files that the folder holds directly.
     public static IReadOnlyList<string> FilesIn(string folder, string extension) =>
         [
             .. Directory.GetFiles(FullPathOf(folder), "*" + extension)

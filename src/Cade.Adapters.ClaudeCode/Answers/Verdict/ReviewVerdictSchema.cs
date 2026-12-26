@@ -2,7 +2,7 @@ namespace Cade.Adapters.ClaudeCode.Answers.Verdict;
 
 internal static class ReviewVerdictSchema
 {
-    /// <summary>The DTOs of <see cref="VerdictReader"/> mirror this schema, so a change here is made in them too.</summary>
+    // The DTOs of VerdictReader mirror this schema, so a change here is made in them too.
     public const string Json =
         """{"type":"object","additionalProperties":false,"required":"""
         + """["decision","reasons","recommendation","findings"],"properties":"""

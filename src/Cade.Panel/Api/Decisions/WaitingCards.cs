@@ -70,7 +70,7 @@ internal static class WaitingCards
         Children: [],
         PullRequest: task.PullRequest?.Value);
 
-    /// <summary>The cases must stay the same as the rules by which the port lists what waits for the owner.</summary>
+    // The cases must stay the same as the rules by which the port lists what waits for the owner.
     public static string? WaitsForOf(TaskRow task) => task.State switch
     {
         TaskState.AwaitingAnswer => QuestionKind,

@@ -10,7 +10,7 @@ internal static class SourceComments
     private const int DocCommentSlashes = 3;
     private const int FewestRawQuotes = 3;
 
-    /// <summary>Line numbers start at 1. A line of exactly three slashes is a doc comment and is not among them.</summary>
+    // Line numbers start at 1. A line of exactly three slashes is a doc comment and is not among them.
     public static IReadOnlyList<int> LinesIn(string code) =>
         [.. Comments(code).Select(comment => comment.Line).Distinct()];
 

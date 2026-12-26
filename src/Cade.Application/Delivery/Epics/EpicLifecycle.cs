@@ -17,7 +17,7 @@ public sealed class EpicLifecycle(IDeliveryLedger ledger, IOutboxStore outbox, I
 
     internal static OutboxPurpose ChildClosedPurpose(TaskId child) => OutboxPurpose.For("child-closed", child.Value);
 
-    /// <summary>The unopened comment goes last, because an action that fails for good skips the pending ones after it.</summary>
+    // The unopened comment goes last, because an action that fails for good skips the pending ones after it.
     public async Task ObserveAsync(CancellationToken ct)
     {
         foreach (var epic in await ledger.EpicsAsync(ct))
@@ -51,7 +51,7 @@ public sealed class EpicLifecycle(IDeliveryLedger ledger, IOutboxStore outbox, I
         epic.Children.Count == epic.ExpectedChildren
         && epic.Children.All(child => child.MergeState == PullRequestState.Merged);
 
-    /// <summary>A closed child whose pull request reads open is undecided, because the observer records a merge later.</summary>
+    // A closed child whose pull request reads open is undecided, because the observer records a merge later.
     private static bool ClosedWithoutMerge(ChildStatus child) =>
         child is { State: TaskState.Closed, MergeState: null or PullRequestState.Closed };
 
@@ -86,7 +86,7 @@ public sealed class EpicLifecycle(IDeliveryLedger ledger, IOutboxStore outbox, I
             $"Issue #{child.Issue} of this epic was closed without a merge. The epic stays open for you to decide."),
         ChildClosedPurpose(child.Id));
 
-    /// <summary>Needs at least two children, which every split has.</summary>
+    // Needs at least two children, which every split has.
     private static string Listed(IReadOnlyList<ChildStatus> children)
     {
         var numbers = children.Select(child => $"#{child.Issue}").ToList();

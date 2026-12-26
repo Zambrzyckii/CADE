@@ -7,7 +7,7 @@ namespace Cade.Application.Panel;
 
 public abstract record WaitingItem(DateTimeOffset Since)
 {
-    /// <summary>Asked is null when no run of the current attempt holds a question.</summary>
+    // Asked is null when no run of the current attempt holds a question.
     public sealed record Question(DateTimeOffset Since, TaskRow Task, AskedQuestion? Asked) : WaitingItem(Since);
 
     public sealed record Failure(
@@ -20,7 +20,7 @@ public abstract record WaitingItem(DateTimeOffset Since)
 
     public sealed record HeldChange(DateTimeOffset Since, TaskRow Task) : WaitingItem(Since);
 
-    /// <summary>Issue is null until the outbox has created it.</summary>
+    // Issue is null until the outbox has created it.
     public sealed record Finding(
         DateTimeOffset Since, FindingKey Key, RepositoryId Repository, string Text, string? Path, string? Evidence,
         string? Category, string? TriageReason, IssueNumber? Issue) : WaitingItem(Since);

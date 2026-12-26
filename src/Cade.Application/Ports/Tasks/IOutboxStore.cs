@@ -10,7 +10,7 @@ public interface IOutboxStore
 {
     Task<IOutboxClaim?> ClaimNextAsync(CancellationToken ct);
 
-    /// <summary>A key with no done action is absent.</summary>
+    // A key with no done action is absent.
     Task<IReadOnlyDictionary<string, OutboxResult>> ResultsOfAsync(IReadOnlyList<string> keys, CancellationToken ct);
 
     Task<IReadOnlyList<WorkspaceLocation>> WorkspacesInUseAsync(CancellationToken ct);

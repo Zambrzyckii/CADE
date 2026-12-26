@@ -98,9 +98,7 @@ internal static class RunLines
         ProposedSplit = false,
     };
 
-    /// <summary>
-    /// A task id that ends in a word of a kind does not count, because the stamp of an implement run is too long for an int.
-    /// </summary>
+    // A task id that ends in a word of a kind does not count, because the stamp of an implement run is too long for an int.
     private static RunKind KindOf(RunId run) =>
         run.Value.Split('-') is [.., var word, var number]
         && int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out _)

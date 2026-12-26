@@ -68,7 +68,7 @@ internal sealed class GitHubIssues(GitHubClients clients, GitHubIdentities ident
         return new IssueNumber(created.Number);
     }
 
-    /// <summary>Repeats the milestone of the issue, because Octokit sends a null Milestone as null, which clears it.</summary>
+    // Repeats the milestone of the issue, because Octokit sends a null Milestone as null, which clears it.
     public async Task CloseIssueAsync(
         RepositoryId repository, IssueNumber number, SecretSet secrets, CancellationToken ct)
     {

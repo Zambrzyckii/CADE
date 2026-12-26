@@ -109,7 +109,7 @@ public sealed class RunningStage(
                 SpendsAttempt: true)
             : throw new InvalidOperationException($"Unknown run service result {ran.GetType().Name}.");
 
-    /// <summary>A redaction that breaks a rule of the split refuses it.</summary>
+    // A redaction that breaks a rule of the split refuses it.
     private static SplitAnswer Redact(SplitAnswer answer, SecretSet loaded)
     {
         if (answer is not SplitAnswer.Accepted { Proposal: var proposal })
@@ -180,7 +180,7 @@ public sealed class RunningStage(
         };
     }
 
-    /// <summary>An external review round recorded its request as a finished brief, with every text in a fence.</summary>
+    // An external review round recorded its request as a finished brief, with every text in a fence.
     private static string BriefFor(AttemptStart.ContinuePullRequest continued) => continued.Source switch
     {
         ContinuationSource.Owner => FixBriefs.ForOwnerRequest(continued.Request),
@@ -190,7 +190,7 @@ public sealed class RunningStage(
         _ => throw new InvalidOperationException($"Unknown continuation source {continued.Source}."),
     };
 
-    /// <summary>Only a run that finished cleanly with a saved record can ask, so a failed run keeps its failure.</summary>
+    // Only a run that finished cleanly with a saved record can ask, so a failed run keeps its failure.
     private async Task<StageResult> AskedAsync(Attempt attempt, RunReport report, CancellationToken ct)
     {
         if (report.Save is not SaveResult.Saved

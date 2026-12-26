@@ -12,11 +12,11 @@ public static class PendingScenarios
     private const char Separator = ' ';
     private const char CommentMarker = '#';
 
-    /// <summary>Null text is a missing file and has no lines.</summary>
+    // Null text is a missing file and has no lines.
     public static IReadOnlyList<PendingScenario> Parse(string? text, string source) =>
         TryParse(text, source, out var scenarios, out var problem) ? scenarios : throw new InvalidInputException(problem);
 
-    /// <summary>For a file the agent wrote, so a broken rule is the problem and not an exception.</summary>
+    // For a file the agent wrote, so a broken rule is the problem and not an exception.
     public static bool TryParse(
         string? text,
         string source,

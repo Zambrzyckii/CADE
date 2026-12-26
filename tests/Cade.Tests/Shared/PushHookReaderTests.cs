@@ -416,7 +416,7 @@ public sealed class PushHookReaderTests
         return command;
     }
 
-    /// <summary>Quotes as printf %q of bash does, but only the special characters that <see cref="Nested"/> meets.</summary>
+    // Quotes as printf %q of bash does, but only the special characters that Nested meets.
     private static string ShellQuote(string text) =>
         string.Concat(text.Select(character => character is ' ' or '"' or '\\' ? "\\" + character : character.ToString()));
 

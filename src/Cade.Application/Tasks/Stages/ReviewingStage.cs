@@ -140,7 +140,7 @@ public sealed class ReviewingStage(
         _ => throw new InvalidOperationException($"Unknown file at commit {file.GetType().Name}."),
     };
 
-    /// <summary>A failure to record is logged and not thrown, because a lost finding costs less than a lost review.</summary>
+    // A failure to record is logged and not thrown, because a lost finding costs less than a lost review.
     private async Task RecordFindingsAsync(QueuedTask task, RunId run, ReviewVerdict verdict, CancellationToken ct)
     {
         try
@@ -161,7 +161,7 @@ public sealed class ReviewingStage(
         }
     }
 
-    /// <summary>The text of the reviewer is agent influenced, so the verdict is redacted whole before any use.</summary>
+    // The text of the reviewer is agent influenced, so the verdict is redacted whole before any use.
     private ReviewVerdict Redact(ReviewVerdict verdict)
     {
         var redact = SecretRedaction.For(secrets, SecretRedaction.WithheldReason);

@@ -8,9 +8,7 @@ using Cade.Domain.Tasks.Lifecycle;
 
 namespace Cade.Application.Ports.Tasks;
 
-/// <summary>
-/// Every member that takes a lease throws <see cref="LeaseLostException"/> and writes nothing when the lease is no longer held.
-/// </summary>
+// Every member that takes a lease throws LeaseLostException and writes nothing when the lease is no longer held.
 public interface ITaskQueue
 {
     /// <summary>
@@ -19,9 +17,7 @@ public interface ITaskQueue
     /// </summary>
     Task<EnqueueResult> EnqueueAsync(NewTask task, CancellationToken ct);
 
-    /// <summary>
-    /// <see cref="QueuedTask.Labels"/> are the labels stored when the task was added, not the live ones of the issue.
-    /// </summary>
+    // QueuedTask.Labels are the labels stored when the task was added, not the live ones of the issue.
     Task<Claim?> ClaimAsync(string holder, TimeSpan duration, CancellationToken ct);
 
     Task RenewAsync(Lease lease, TimeSpan duration, CancellationToken ct);
@@ -36,10 +32,10 @@ public interface ITaskQueue
 
     Task<TransitionResult> RetryAsync(TaskId task, CancellationToken ct);
 
-    /// <summary>Throws InvalidOperationException and writes nothing when the review run has no recorded verdict.</summary>
+    // Throws InvalidOperationException and writes nothing when the review run has no recorded verdict.
     Task DeliverAsync(Lease lease, MergeProposal? proposal, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct);
 
-    /// <summary>Throws InvalidOperationException and writes nothing when the plan run has no recorded split.</summary>
+    // Throws InvalidOperationException and writes nothing when the plan run has no recorded split.
     Task ProposeSplitAsync(
         Lease lease, SplitDecision split, string reason, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct);
 }

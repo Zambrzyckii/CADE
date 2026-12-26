@@ -1,6 +1,6 @@
 namespace Cade.Tests.Architecture.Readability;
 
-/// <summary>Reads lines and not tokens, so a line of a text that starts like a doc comment counts as one.</summary>
+// Reads lines and not tokens, so a line of a text that starts like a doc comment counts as one.
 internal static class DocComments
 {
     private const int MostLinesOfText = 3;
@@ -11,11 +11,11 @@ internal static class DocComments
 
     private static readonly string[] SummaryTags = ["<summary>", "</summary>"];
 
-    /// <summary>Line numbers start at 1.</summary>
+    // Line numbers start at 1.
     public static IReadOnlyList<int> TooLongInCSharp(IReadOnlyList<string> lines) =>
         [.. CSharpComments(lines).Where(comment => comment.Text > MostLinesOfText).Select(comment => comment.Line)];
 
-    /// <summary>Line numbers start at 1.</summary>
+    // Line numbers start at 1.
     public static IReadOnlyList<int> TooLongInTypeScript(IReadOnlyList<string> lines) =>
         [.. JsDocComments(lines).Where(comment => comment.Text > MostLinesOfText).Select(comment => comment.Line)];
 

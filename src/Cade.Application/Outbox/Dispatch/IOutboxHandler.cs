@@ -6,6 +6,6 @@ public interface IOutboxHandler
 {
     OutboxActionType Type { get; }
 
-    /// <summary>Must be safe to repeat, because an action runs again after a crash at any point.</summary>
+    // Must be safe to repeat, because an action runs again after a crash at any point.
     Task<OutboxResult> ExecuteAsync(OutboxAction action, SecretSet secrets, CancellationToken ct);
 }

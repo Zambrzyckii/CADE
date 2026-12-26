@@ -2,7 +2,7 @@ using Cade.Domain.Jobs;
 
 namespace Cade.Application.Night.JobRuns;
 
-/// <summary>FindingsWaiting is null when the run did not change the number or the number could not be read.</summary>
+// FindingsWaiting is null when the run did not change the number or the number could not be read.
 public abstract record NightRunResult
 {
     public sealed record Ended(JobProgress Progress, int? FindingsWaiting) : NightRunResult;

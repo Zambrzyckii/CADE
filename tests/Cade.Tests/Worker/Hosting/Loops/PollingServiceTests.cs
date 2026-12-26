@@ -57,7 +57,7 @@ public sealed class PollingServiceTests
         Assert.Equal(4, store.Claims);
     }
 
-    /// <summary>The quiet time after the signal lets a loop that does not wait tick again before the stop.</summary>
+    // The quiet time after the signal lets a loop that does not wait tick again before the stop.
     private static async Task RunUntilQuietAsync(BackgroundService service, Task signal)
     {
         await service.StartAsync(Ct);

@@ -42,9 +42,7 @@ public abstract class RunKindDefinition(RunKind kind, string optionsName, RunKin
     protected static TaskPrompt TaskPromptFor(RunRequest request, ProjectInstructions instructions, VerificationRules rules) =>
         new(request.Repository, AgentBranch.For(request.Spec.Id), instructions, rules, request.Spec);
 
-    /// <summary>
-    /// The agent writes the handoff in a sandbox that holds the Claude token, and the prompt becomes an argv element.
-    /// </summary>
+    // The agent writes the handoff in a sandbox that holds the Claude token, and the prompt becomes an argv element.
     protected static string? Redacted(SecretSet secrets, string? handoff) => handoff is null ? null : secrets.Redact(handoff);
 
     protected InvalidOperationException Unserved(RunRequest request) =>

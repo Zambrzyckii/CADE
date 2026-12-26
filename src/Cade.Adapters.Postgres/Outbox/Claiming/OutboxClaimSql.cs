@@ -32,7 +32,7 @@ internal static class OutboxClaimSql
             ct);
     }
 
-    /// <summary>The type is read outside the catch, because outbox_actions_type_check keeps every stored type known.</summary>
+    // The type is read outside the catch, because outbox_actions_type_check keeps every stored type known.
     internal static async Task<OutboxAction?> ReadPayloadOrFailAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, ActionRow row, CancellationToken ct)
     {

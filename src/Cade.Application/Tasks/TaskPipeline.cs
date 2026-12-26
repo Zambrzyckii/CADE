@@ -18,7 +18,7 @@ public sealed class TaskPipeline(
 {
     private readonly Dictionary<TaskState, ITaskStage> _stages = stages.ToDictionary(step => step.State);
 
-    /// <summary>Null when the lease was lost.</summary>
+    // Null when the lease was lost.
     public async Task<TaskState?> RunAsync(Claim claim, CancellationToken ct)
     {
         var attempt = new Attempt(claim);
@@ -59,7 +59,7 @@ public sealed class TaskPipeline(
         }
     }
 
-    /// <summary>Every write uses CancellationToken.None, because a settled outcome must never be lost to a stop.</summary>
+    // Every write uses CancellationToken.None, because a settled outcome must never be lost to a stop.
     private async Task<TaskState> WriteAsync(
         Attempt attempt, TaskState state, StageResult result, Func<string, string> redact, CancellationToken ct)
     {

@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Cade.Application.Runs.Events;
 
-/// <summary>The only code that builds a run event. One instance serves one run.</summary>
+// The only code that builds a run event. One instance serves one run.
 public sealed class RunEventPublisher(
     IRunEvents events, RunId run, Func<string, string> redact, TimeProvider clock, ILogger logger)
 {
@@ -70,7 +70,7 @@ public sealed class RunEventPublisher(
         }
     }
 
-    /// <summary>Redacted before the cut, because a cut through a token leaves a start of it that no pattern finds.</summary>
+    // Redacted before the cut, because a cut through a token leaves a start of it that no pattern finds.
     private string Clean(string text, int maxBytes)
     {
         string redacted;

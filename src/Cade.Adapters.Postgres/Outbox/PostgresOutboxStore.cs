@@ -160,7 +160,7 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
         return new OutboxWriteResult.Written(inserted);
     }
 
-    /// <summary>A <see cref="PostgresOutboxClaim"/> owns the connection and the transaction from its construction.</summary>
+    // A PostgresOutboxClaim owns the connection and the transaction from its construction.
     private async Task<ClaimAttempt> TryClaimAsync(CancellationToken ct)
     {
         var connection = await db.OpenAsync(ct);

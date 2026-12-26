@@ -6,9 +6,7 @@ public abstract record FileAtCommit
 
     public sealed record Missing : FileAtCommit;
 
-    /// <summary>
-    /// A link, a submodule or a folder sits at the path, or something that is no folder sits where the path needs a folder.
-    /// </summary>
+    // A link, a submodule or a folder sits at the path, or something that is no folder sits where the path needs a folder.
     public sealed record NotRegular : FileAtCommit;
 
     public sealed record Binary : FileAtCommit;

@@ -9,6 +9,6 @@ public static class AgentLabels
     public const string AwaitingOwner = "agent:awaiting-owner";
     public const string Proposed = "agent:proposed";
 
-    /// <summary><see cref="Start"/> is left out. CADE puts it only on an issue it creates from an approved split.</summary>
+    // Start is left out. CADE puts it only on an issue it creates from an approved split.
     public static IReadOnlyList<string> Writable { get; } = [NeedsSpec, Routine, NeedsDecision, AwaitingOwner, Proposed];
 }

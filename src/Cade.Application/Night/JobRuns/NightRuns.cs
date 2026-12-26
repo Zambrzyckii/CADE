@@ -11,7 +11,7 @@ using Microsoft.Extensions.Options;
 
 namespace Cade.Application.Night.JobRuns;
 
-/// <summary>Every run of a night starts here, so that the caps count what was started and not what was recorded.</summary>
+// Every run of a night starts here, so that the caps count what was started and not what was recorded.
 public sealed class NightRuns(
     RunService runs, IEnumerable<RunKindDefinition> kinds, IOptionsMonitor<AgentProfileOptions> profiles, IJobLedger jobs,
     ISecretStore secrets, ILogger<NightRuns> logger)
@@ -34,7 +34,7 @@ public sealed class NightRuns(
         return ran;
     }
 
-    /// <summary>A failure is only logged, because the caller still has to store what the run has paid for.</summary>
+    // A failure is only logged, because the caller still has to store what the run has paid for.
     private async Task TryRecordCostAsync(JobKey job, RunKind kind, decimal budgetUsd, decimal costUsd)
     {
         try

@@ -1661,7 +1661,7 @@ public sealed class TaskPipelineTests
 
     private const string NoSuchCommit = "0123456789abcdef0123456789abcdef01234567";
 
-    /// <summary>The mirror is fetched when the workspace is created, so a test may change the remote after this call.</summary>
+    // The mirror is fetched when the workspace is created, so a test may change the remote after this call.
     private static async Task<(Claim Claim, string Pushed)> ClaimContinuationAsync(
         PipelineFixture fixture, string slug, string mergeState = "open", string? command = "fix",
         string request = "Use a shorter name.",

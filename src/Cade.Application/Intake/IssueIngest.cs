@@ -141,7 +141,7 @@ public sealed class IssueIngest(
         }
     }
 
-    /// <summary>One action for both labels, because <see cref="ReadyPurpose"/> gives only one key for a removal.</summary>
+    // One action for both labels, because ReadyPurpose gives only one key for a removal.
     private Task ClearNeedsSpecAndProposedAsync(
         IssueKey issueKey, RepositoryId repository, IssueSnapshot issue, CancellationToken ct)
     {

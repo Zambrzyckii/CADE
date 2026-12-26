@@ -11,9 +11,7 @@ namespace Cade.Adapters.OpenTelemetry;
 
 public static class OpenTelemetryServiceCollectionExtensions
 {
-    /// <summary>
-    /// Below the 10 seconds of the SDK, as a stop of the worker waits this long for an endpoint that accepts and never answers.
-    /// </summary>
+    // Below the 10 seconds of the SDK, as a stop of the worker waits this long for an endpoint that accepts and never answers.
     private const int ExportTimeoutMilliseconds = 3000;
 
     public static IServiceCollection AddOpenTelemetryExport(this IServiceCollection services, IConfiguration configuration)
