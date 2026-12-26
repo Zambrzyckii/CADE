@@ -48,20 +48,39 @@ internal static class GitHubCalls
     private static EnvironmentException Failure(ApiException exception, string subject)
     {
         var status = (int)exception.StatusCode;
-        return exception switch
+
+        if (IsRateLimited(exception))
         {
-            RateLimitExceededException or SecondaryRateLimitExceededException or AbuseException
-                or { StatusCode: HttpStatusCode.TooManyRequests } =>
-                new TransientException($"GitHub limited the rate of calls for {subject}.", exception),
-            _ when status >= 500 => new TransientException($"GitHub answered {status} for {subject}.", exception),
-            { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden } => new UnavailableException(
-                $"GitHub refused the token with {status} for {subject}. Check the token and its permissions.", exception),
-            _ when IsMissing(exception) => new StateChangedException(
-                $"GitHub answered {status} for {subject}, which does not exist or is gone.", exception),
-            _ => new StateChangedException(
-                $"GitHub refused the call for {subject} with {status}: {exception.Message}", exception),
-        };
+            return new TransientException($"GitHub limited the rate of calls for {subject}.", exception);
+        }
+
+        if (status >= 500)
+        {
+            return new TransientException($"GitHub answered {status} for {subject}.", exception);
+        }
+
+        if (IsRefusedToken(exception))
+        {
+            return new UnavailableException(
+                $"GitHub refused the token with {status} for {subject}. Check the token and its permissions.", exception);
+        }
+
+        if (IsMissing(exception))
+        {
+            return new StateChangedException(
+                $"GitHub answered {status} for {subject}, which does not exist or is gone.", exception);
+        }
+
+        return new StateChangedException(
+            $"GitHub refused the call for {subject} with {status}: {exception.Message}", exception);
     }
+
+    private static bool IsRateLimited(ApiException exception) =>
+        exception is RateLimitExceededException or SecondaryRateLimitExceededException or AbuseException
+        || exception.StatusCode is HttpStatusCode.TooManyRequests;
+
+    private static bool IsRefusedToken(ApiException exception) =>
+        exception.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden;
 
     private static bool IsMissing(ApiException exception) =>
         exception.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone;
