@@ -87,9 +87,9 @@ adapters only through their extension methods.
 `AddPanel` calls the module extensions of the core and of the Local, Postgres and Kafka adapters. The folder `Hosting`
 holds the host, its options and `RunEventReaderService`, the folder `Security` holds the checks of a request, the
 headers of an answer, the index page and what an exception may become, and the folder `Api` holds the route table of the
-read API, `GitHubLinks`, which belongs to no page, and one folder for each page with its handlers and the records of its
-answers. The hub is in `Api/Runs`. It is an ASP.NET Core application and declares no package, because the framework
-comes with the runtime.
+read API, `GitHubLinks`, which belongs to no page, `Timelines`, which shapes the [timeline](panel.md#the-timeline) of an
+attempt and of a night, and one folder for each page with its handlers and the records of its answers. The hub is in
+`Api/Runs`. It is an ASP.NET Core application and declares no package, because the framework comes with the runtime.
 
 ### Module extensions
 

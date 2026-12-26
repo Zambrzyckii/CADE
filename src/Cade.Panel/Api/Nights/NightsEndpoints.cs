@@ -1,4 +1,5 @@
 using Cade.Application.Panel.LiveView;
+using Cade.Application.Panel.Timelines;
 using Cade.Application.Ports.Panel;
 using Cade.Panel.Api.Runs;
 using Cade.Panel.Hosting;
@@ -15,7 +16,8 @@ internal static class NightsEndpoints
     /// <see cref="HeldRuns.LinesWithoutRow"/> is given no task, because a night lists runs of its job, which name no task.
     /// </summary>
     public static async Task<NightsResponseDto> NightsAsync(
-        IPanelQueries queries, RunEventLog log, IOptions<PanelOptions> options, CancellationToken ct)
+        IPanelQueries queries, ISpanQueries spanQueries, RunEventLog log, IOptions<PanelOptions> options, TimeProvider time,
+        CancellationToken ct)
     {
         var held = await HeldRuns.ReadAsync(queries, log, HeldRuns.RunLimitOf(options), NightsListed, ct);
 
@@ -24,10 +26,17 @@ internal static class NightsEndpoints
 
         RunLineDto[] unfinished = [.. held.LinesWithoutRow(_ => null).Where(line => !withRow.Contains(line.Id))];
 
+        var search = new SpanSearch(
+            Runs: [.. nights.SelectMany(night => night.Runs).Select(row => row.Id)],
+            Task: null,
+            Nights: [.. nights.Select(night => night.Night).Distinct()]);
+        var spans = await spanQueries.ListTracesAsync(search, ct);
+        var now = time.GetUtcNow();
+
         return new NightsResponseDto(
         [
             .. nights.Select(night => NightDto.For(
-                night, held.LiveRunOf(night.Job) is { } run && !withRow.Contains(run.Id) ? run : null, unfinished)),
+                night, held.LiveRunOf(night.Job) is { } run && !withRow.Contains(run.Id) ? run : null, unfinished, spans, now)),
         ]);
     }
 }

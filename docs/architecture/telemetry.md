@@ -192,7 +192,7 @@ These spans are lost without a log line.
 
 The port is `ISpanQueries` in `src/Cade.Application/Ports/Panel/ISpanQueries.cs`. `PostgresSpanQueries` in
 `src/Cade.Adapters.Postgres/Panel/Timelines/PostgresSpanQueries.cs` implements it, and `AddPostgres` registers it. It
-writes nothing. No code calls the port at this commit.
+writes nothing. The panel calls it for the [timeline](panel.md#the-timeline) of an attempt and of a night.
 
 `ListTracesAsync` takes a `SpanSearch`, which names ids of runs, at most one task and dates of nights. A span that
 matches one of them picks its trace.

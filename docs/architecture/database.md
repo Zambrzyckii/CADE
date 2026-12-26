@@ -471,7 +471,7 @@ One row per finished span that the worker stored, see [Telemetry](telemetry.md#w
 `src/Cade.Application/Ports/ISpanStore.cs` has the one method `StoreAsync`, and `PostgresSpanStore` in
 `src/Cade.Adapters.Postgres/Telemetry/` implements it. It inserts a batch with one statement. `PostgresSpanQueries` in
 `src/Cade.Adapters.Postgres/Panel/Timelines/` reads whole traces behind the port `ISpanQueries`, see
-[Reading spans](telemetry.md#reading-spans). No code calls that port at this commit.
+[Reading spans](telemetry.md#reading-spans). The panel calls it for [the timeline](panel.md#the-timeline).
 
 | Column | Meaning |
 |---|---|
