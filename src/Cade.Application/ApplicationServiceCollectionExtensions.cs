@@ -111,8 +111,8 @@ public static class ApplicationServiceCollectionExtensions
     }
 
     public static IServiceCollection AddMirrorLock(this IServiceCollection services) =>
-        services.Decorate<IWorkspaceStore>(
-            (provider, inner) => new MirrorLockedWorkspaceStore(inner, provider.GetRequiredService<IRepositoryLock>()));
+        services.Decorate<IWorkspaceStore>((provider, inner) =>
+            new MirrorLockedWorkspaceStore(inner, provider.GetRequiredService<IRepositoryLock>()));
 
     public static IServiceCollection AddRequiredSecret(this IServiceCollection services, SecretKey key) =>
         services.AddSingleton(new RequiredSecret(key));
