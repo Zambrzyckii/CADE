@@ -34,28 +34,43 @@ internal static class VerificationFileParser
         RejectEmptyMarkers(path, "skipMarkers", integrity.SkipMarkers);
         RejectEmptyMarkers(path, "assertionMarkers", integrity.AssertionMarkers);
 
+        var testFiles = Globs(path, document.TestFiles);
+        var sizeLimit = Size(path, size);
+        var integrityRules = Integrity(path, integrity);
+        var specification = document.Specification is null ? null : Specification(path, document.Specification);
+        var review = Review(path, document.Review);
+
         return new VerificationRules(
             Project: project,
             Checks: verifiers,
             Architecture: architecture,
-            TestFiles: Globs(path, document.TestFiles),
-            SizeLimit: new SizeLimit(
-                ProductionFiles: size.ProductionFiles,
-                ProductionLines: size.ProductionLines,
-                TestFiles: size.TestFiles,
-                TestLines: size.TestLines,
-                Ignored: Globs(path, size.Ignored)),
-            Integrity: new IntegrityRules(
-                TestCaseMarkers: integrity.TestCaseMarkers,
-                SkipMarkers: integrity.SkipMarkers,
-                AssertionMarkers: integrity.AssertionMarkers,
-                ConfigFiles: Globs(path, integrity.ConfigFiles)),
-            Specification: document.Specification is null ? null : Specification(path, document.Specification),
-            Review: new ReviewDiffRules(
-                ShownInFull: Globs(path, document.Review.ShownInFull),
-                NotShown: Globs(path, document.Review.NotShown),
-                PackageLocks: Globs(path, document.Review.PackageLocks)));
+            TestFiles: testFiles,
+            SizeLimit: sizeLimit,
+            Integrity: integrityRules,
+            Specification: specification,
+            Review: review);
     }
+
+    private static SizeLimit Size(string path, SizeLimitDocument size) =>
+        new(
+            ProductionFiles: size.ProductionFiles,
+            ProductionLines: size.ProductionLines,
+            TestFiles: size.TestFiles,
+            TestLines: size.TestLines,
+            Ignored: Globs(path, size.Ignored));
+
+    private static IntegrityRules Integrity(string path, IntegrityDocument integrity) =>
+        new(
+            TestCaseMarkers: integrity.TestCaseMarkers,
+            SkipMarkers: integrity.SkipMarkers,
+            AssertionMarkers: integrity.AssertionMarkers,
+            ConfigFiles: Globs(path, integrity.ConfigFiles));
+
+    private static ReviewDiffRules Review(string path, ReviewDocument review) =>
+        new(
+            ShownInFull: Globs(path, review.ShownInFull),
+            NotShown: Globs(path, review.NotShown),
+            PackageLocks: Globs(path, review.PackageLocks));
 
     private static List<CheckCommand> Checks(string path, List<CheckDocument> documents, HashSet<string> names)
     {
