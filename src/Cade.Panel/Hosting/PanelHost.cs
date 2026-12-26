@@ -108,8 +108,9 @@ public static class PanelHost
         }
 
         var files = new PhysicalFileProvider(root);
-        app.UseWhen(
-            context => !IndexPage.IsIndexFile(files, context.Request.Path),
-            branch => branch.UseStaticFiles(new StaticFileOptions { FileProvider = files }));
+        Func<HttpContext, bool> isNotIndexFile = context => !IndexPage.IsIndexFile(files, context.Request.Path);
+        Action<IApplicationBuilder> serveFiles = branch => branch.UseStaticFiles(new StaticFileOptions { FileProvider = files });
+
+        app.UseWhen(isNotIndexFile, serveFiles);
     }
 }

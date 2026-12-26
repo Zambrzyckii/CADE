@@ -17,7 +17,15 @@ internal sealed class SameOriginCheck(RequestDelegate next)
         return context.Response.WriteAsync("The request needs the origin of the panel.", context.RequestAborted);
     }
 
-    private static bool NeedsOwnOrigin(HttpRequest request) =>
-        request.Path.StartsWithSegments(HubPath)
-        || !(HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method) || HttpMethods.IsOptions(request.Method));
+    private static bool NeedsOwnOrigin(HttpRequest request)
+    {
+        if (request.Path.StartsWithSegments(HubPath))
+        {
+            return true;
+        }
+
+        var isGetOrHead = HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method);
+
+        return !isGetOrHead && !HttpMethods.IsOptions(request.Method);
+    }
 }

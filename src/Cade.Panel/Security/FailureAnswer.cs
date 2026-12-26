@@ -20,8 +20,7 @@ internal sealed class FailureAnswer(RequestDelegate next, FailureText failureTex
         {
             await next(context);
         }
-        catch (Exception exception) when (exception is OperationCanceledException or IOException
-            && context.RequestAborted.IsCancellationRequested)
+        catch (Exception exception) when (IsAbortedRequest(exception, context))
         {
         }
         catch (Exception exception)
@@ -42,6 +41,9 @@ internal sealed class FailureAnswer(RequestDelegate next, FailureText failureTex
             await WriteAnswerAsync(context, exception is StoredDataException ? failureText.MessageOf(exception) : NoCause);
         }
     }
+
+    private static bool IsAbortedRequest(Exception exception, HttpContext context) =>
+        exception is OperationCanceledException or IOException && context.RequestAborted.IsCancellationRequested;
 
     private static Task WriteAnswerAsync(HttpContext context, string error)
     {

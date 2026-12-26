@@ -19,9 +19,16 @@ catch (AggregateException aggregate) when (aggregate.InnerExceptions.All(inner =
 
     return PanelHost.StartFailed;
 }
-catch (Exception exception) when (exception is CadeException or OptionsValidationException
-    || exception is IOException { InnerException: AddressInUseException })
+catch (Exception exception) when (IsStartFailure(exception))
 {
     Console.Error.WriteLine(exception.Message);
     return PanelHost.StartFailed;
+}
+
+static bool IsStartFailure(Exception exception)
+{
+    var isKnownFailure = exception is CadeException or OptionsValidationException;
+    var isTakenAddress = exception is IOException { InnerException: AddressInUseException };
+
+    return isKnownFailure || isTakenAddress;
 }
