@@ -3,7 +3,7 @@ namespace Cade.Tests.Architecture.Readability;
 public sealed class CommentRuleTests
 {
     [Fact]
-    public void No_file_of_a_finished_project_holds_a_comment()
+    public void No_file_of_a_project_holds_a_comment()
     {
         var offenders = SourceFiles.Projects
             .SelectMany(project => SourceFiles.FilesOf(project, ".cs"))
