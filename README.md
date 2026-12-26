@@ -52,8 +52,7 @@ The model of each role is one line of [configuration](docs/operations/configurat
 
 <h2 align="center">Read the code, run it yourself</h2>
 
-CADE stands for Controlled Agent Development Engine. It is a .NET 10 worker in front of a Postgres queue that runs Claude
-Code in Docker sandboxes behind an egress proxy. The technical side lives in the docs.
+CADE stands for Controlled Agent Development Engine. The technical side lives in the docs.
 
 | Page | What it answers |
 |---|---|
