@@ -22,12 +22,14 @@ internal static class DockerCalls
         }
     }
 
-    public static Task Guard(Func<Task> call, string? message = null) =>
-        Guard(
-            async () =>
-            {
-                await call();
-                return true;
-            },
-            message);
+    public static Task Guard(Func<Task> call, string? message = null)
+    {
+        var returning = async () =>
+        {
+            await call();
+            return true;
+        };
+
+        return Guard(returning, message);
+    }
 }

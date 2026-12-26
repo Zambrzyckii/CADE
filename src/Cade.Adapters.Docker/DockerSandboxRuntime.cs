@@ -157,9 +157,12 @@ internal sealed class DockerSandboxRuntime(IDockerClient docker, IOptions<Docker
         }
     }
 
-    private async Task CreateContainerAsync(SandboxSpec spec, CancellationToken ct) =>
-        await DockerCalls.Guard(
-            () => docker.Containers.CreateContainerAsync(DockerContainerFactory.Create(spec, options.Value), ct));
+    private async Task CreateContainerAsync(SandboxSpec spec, CancellationToken ct)
+    {
+        var create = () => docker.Containers.CreateContainerAsync(DockerContainerFactory.Create(spec, options.Value), ct);
+
+        await DockerCalls.Guard(create);
+    }
 
     private async Task StartContainerAsync(SandboxName name, CancellationToken ct) =>
         await DockerCalls.Guard(() => docker.Containers.StartContainerAsync(name.Value, new ContainerStartParameters(), ct));
