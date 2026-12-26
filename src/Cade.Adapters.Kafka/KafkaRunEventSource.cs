@@ -37,11 +37,8 @@ internal sealed class KafkaRunEventSource(IOptions<KafkaOptions> options, ILogge
         var channel = Channel.CreateBounded<RunEvent>(ReadAheadLimit);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
 
-        var reading = Task.Factory.StartNew(
-            () => ReadInto(channel.Writer, stop.Token),
-            CancellationToken.None,
-            TaskCreationOptions.LongRunning,
-            TaskScheduler.Default);
+        var read = () => ReadInto(channel.Writer, stop.Token);
+        var reading = Task.Factory.StartNew(read, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         try
         {
             await foreach (var runEvent in channel.Reader.ReadAllAsync(ct))
