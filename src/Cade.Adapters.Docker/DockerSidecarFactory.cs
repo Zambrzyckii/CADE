@@ -16,12 +16,14 @@ internal static class DockerSidecarFactory
             Image = spec.Image.Value,
             Env = [.. spec.Environment.Select(e => $"{e.Key}={e.Value}")],
 
+            // RemoveAllAsync finds the container by its role label. The run label says which run it belongs to.
             Labels = new Dictionary<string, string>
             {
                 [DockerContainerFactory.RunLabel] = spec.Run.Value,
                 [DockerContainerFactory.RoleLabel] = DockerContainerFactory.SidecarRoleValue
             },
 
+            // Docker runs the ready command of the sidecar, and the runtime waits until Docker calls the container healthy.
             Healthcheck = new HealthcheckConfig
             {
                 Test = ["CMD", .. spec.Ready],
@@ -30,9 +32,11 @@ internal static class DockerSidecarFactory
                 Retries = HealthRetries
             },
 
+            // The tmpfs paths live in memory. WithLimits adds the run network, the memory and CPU limits and an init process.
             HostConfig = DockerContainerFactory.WithLimits(
                 new HostConfig { Tmpfs = spec.Tmpfs.ToDictionary(path => path, _ => "") }, spec.Network, spec.Limits),
 
+            // The alias is the name under which the other containers of the run network reach the sidecar.
             NetworkingConfig = new NetworkingConfig
             {
                 EndpointsConfig = new Dictionary<string, EndpointSettings>
