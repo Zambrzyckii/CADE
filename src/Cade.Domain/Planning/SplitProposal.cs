@@ -67,9 +67,7 @@ public sealed record SplitProposal
             }
         }
 
-        if (child.Body.Kind == TaskKind.Feature
-            && !child.DependsOn.Any(dependency => IsPosition(children, dependency)
-                && children[dependency - 1].Body.Kind == TaskKind.Spec))
+        if (child.Body.Kind == TaskKind.Feature && !child.DependsOn.Any(dependency => IsSpecChild(children, dependency)))
         {
             problems.Add("a feature needs a spec child among its dependencies");
         }
@@ -90,6 +88,9 @@ public sealed record SplitProposal
     private static bool HasOnlyOtherChildrenAsDependencies(IReadOnlyList<SplitChild> children) =>
         children.Select((child, index) => child.DependsOn.All(dependency =>
             dependency != index + 1 && IsPosition(children, dependency))).All(valid => valid);
+
+    private static bool IsSpecChild(IReadOnlyList<SplitChild> children, int position) =>
+        IsPosition(children, position) && children[position - 1].Body.Kind == TaskKind.Spec;
 
     private static bool IsPosition(IReadOnlyList<SplitChild> children, int position) =>
         position >= 1 && position <= children.Count;

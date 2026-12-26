@@ -34,8 +34,8 @@ public sealed record RunId
         return role switch
         {
             RunRole.Implement when sequence == 1 => implement,
-            RunRole.Implement =>
-                throw new ArgumentOutOfRangeException(nameof(sequence), sequence, "An implement run has sequence 1."),
+            RunRole.Implement => throw new ArgumentOutOfRangeException(
+                nameof(sequence), sequence, "An implement run has sequence 1."),
             RunRole.Review => new($"{implement.Value}-review-{number}"),
             RunRole.Fix => new($"{implement.Value}-fix-{number}"),
             RunRole.Verifier => new($"{implement.Value}-verify-{number}"),
@@ -66,11 +66,20 @@ public sealed record RunId
             head.EndsWith($"-{kind}", StringComparison.Ordinal) && IsImplementRun(head[..^(kind.Length + 1)]));
     }
 
-    private static bool IsImplementRun(string value) =>
-        value.Length > StampLength + 1
-        && value[^(StampLength + 1)] == '-'
-        && value[^StampLength..].All(char.IsAsciiDigit)
-        && TaskId.TryParse(value[..^(StampLength + 1)], out _, out _);
+    private static bool IsImplementRun(string value)
+    {
+        if (value.Length <= StampLength + 1)
+        {
+            return false;
+        }
+
+        if (value[^(StampLength + 1)] != '-' || !value[^StampLength..].All(char.IsAsciiDigit))
+        {
+            return false;
+        }
+
+        return TaskId.TryParse(value[..^(StampLength + 1)], out _, out _);
+    }
 
     private static bool IsSequence(string text) =>
         text is [not '0', ..] && int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out _);
