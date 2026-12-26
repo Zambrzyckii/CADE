@@ -14,9 +14,9 @@ public sealed record NightWindow(DateOnly Night, DateTimeOffset Start, DateTimeO
     public static NightWindow? For(NightOptions options, DateTimeOffset localNow, TimeZoneInfo zone)
     {
         var today = DateOnly.FromDateTime(localNow.DateTime);
-        return Array.Find(
-            [Of(options, today, zone), Of(options, today.AddDays(-1), zone)],
-            window => window.Start <= localNow && localNow < window.End);
+        NightWindow[] candidates = [Of(options, today, zone), Of(options, today.AddDays(-1), zone)];
+
+        return Array.Find(candidates, window => window.Start <= localNow && localNow < window.End);
     }
 
     internal static bool TryParseTime(string value, out TimeOnly time) =>
