@@ -1,74 +1,73 @@
-# CADE
+<p align="center">
+<a href="https://cade.team"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/logo-dark.svg"><img src="docs/assets/readme/logo.svg" alt="CADE" height="60"></picture></a>
+</p>
 
-CADE (Controlled Agent Development Engine) is a self-hosted harness that runs Claude Code in Docker sandboxes and
-turns tasks into pull requests. It gives the agent a fresh copy of the target repository behind an egress proxy,
-then pushes the result as an `agent/<task>` branch with a pull request that a person reviews and merges.
+<p align="center">
+<a href="https://cade.team"><picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-phone-dark.svg"><source media="(max-width: 600px)" srcset="docs/assets/readme/hero-phone.svg"><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.svg"><img src="docs/assets/readme/hero.svg" alt="CADE, a software factory for your open issues, the night shift, the small fixes and your backlog" width="100%"></picture></a>
+</p>
 
-## Status
+<p align="center">
+<a href="https://cade.team"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/button-site-dark.svg"><img src="docs/assets/readme/button-site.svg" alt="Visit cade.team" height="52"></picture></a>
+<a href="#from-an-issue-to-a-pull-request"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/button-how-dark.svg"><img src="docs/assets/readme/button-how.svg" alt="How it works" height="52"></picture></a>
+<a href="docs/operations/setup.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/button-setup-dark.svg"><img src="docs/assets/readme/button-setup.svg" alt="Setup guide" height="52"></picture></a>
+<a href="docs/README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/button-docs-dark.svg"><img src="docs/assets/readme/button-docs.svg" alt="Documentation" height="52"></picture></a>
+</p>
 
-Stage 0, the walking skeleton, is done. A one-shot command ran the five stage 0 tasks against Claushh, eight runs in
-all, and opened two pull requests. The command is gone. CADE is now a worker that takes tasks from a Postgres queue.
+<p align="center">
+<picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/readme/headline-phone-dark.svg"><source media="(max-width: 600px)" srcset="docs/assets/readme/headline-phone.svg"><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/headline-dark.svg"><img src="docs/assets/readme/headline.svg" alt="CADE is a software factory that runs in your own cloud." width="100%"></picture>
+</p>
 
-## Quick start
+<br>
 
-Everything runs on Linux from the repository root. [Setup](docs/operations/setup.md) has the details and the
-expected output of the checks, the proxy and the commands, and [Sandbox image](docs/architecture/sandbox-image.md) has
-those of the image build.
+<h2 align="center">From an issue to a pull request</h2>
 
-1. Install Docker with the compose plugin, the .NET 10 SDK, a global git identity and a logged-in GitHub CLI.
-2. Create `~/.config/cade/secrets.env` with mode 600, holding `CLAUDE_CODE_OAUTH_TOKEN` and `CADE_GITHUB_TOKEN`, as
-   [Setup](docs/operations/setup.md#secrets) describes.
-3. Create the database password file `~/.config/cade/postgres.env` with mode 600, as the section
-   [Database](docs/operations/setup.md#database) of Setup describes. Compose fails without it.
-4. Check the PC.
+<p align="center">
+<picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/readme/how-it-works-phone-dark.svg"><source media="(max-width: 600px)" srcset="docs/assets/readme/how-it-works-phone.svg"><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/how-it-works-dark.svg"><img src="docs/assets/readme/how-it-works.svg" alt="An issue gets the label agent, a writer changes the code in a sandbox, checks and a reviewer read the commit, and the pull request is merged" width="100%"></picture>
+</p>
 
-   ```bash
-   scripts/preflight.sh
-   ```
+<br>
 
-5. Build and verify the sandbox image.
+<h2 align="center">An agent for every job</h2>
 
-   ```bash
-   scripts/build-sandbox-image.sh
-   scripts/verify-sandbox-image.sh
-   ```
+<p align="center">
+<picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/readme/agents-phone-dark.svg"><source media="(max-width: 600px)" srcset="docs/assets/readme/agents-phone.svg"><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/agents-dark.svg"><img src="docs/assets/readme/agents.svg" alt="Planner, writer, reviewer, night sweep and triage pass work to each other between your issues and your pull requests" width="100%"></picture>
+</p>
 
-6. Start the proxy and the database and check the egress rules.
+No agent does everything. Each one gets a narrow job and its own limits, and hands its result to the next.
 
-   ```bash
-   docker compose -f deploy/compose.yaml up -d --wait
-   scripts/check-egress.sh
-   ```
+The model of each role is one line of [configuration](docs/operations/configuration.md).
 
-7. Start the worker. It applies the database migrations, cleans up after a worker that died and then waits for tasks. It
-   needs a line in `harness/projects.json` that maps the target repository to `<name>`, and the files
-   `harness/projects/<name>/CLAUDE.md` with the rules for the repository, `harness/projects/<name>/verifiers.json` with
-   its checks, `harness/projects/<name>/review-skill.md` with the review rules, `harness/projects/<name>/plan-skill.md`
-   with the rules for splitting an epic and `harness/projects/<name>/policy.json` with its policy, as [Harness](docs/architecture/harness.md#router) describes.
-   `harness/projects/claushh/` is the one for Claushh. Leave it running and use a second terminal for the next step.
+<br>
 
-   ```bash
-   dotnet run --project src/Cade.Worker -- worker
-   ```
+<h2 align="center">An agent you can leave alone</h2>
 
-8. Enqueue a task. The worker takes it, runs it in a sandbox and delivers a pull request. Stop the worker with Ctrl+C.
+<p align="center">
+<picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/readme/safety-sandbox-phone-dark.svg"><source media="(max-width: 600px)" srcset="docs/assets/readme/safety-sandbox-phone.svg"><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/safety-sandbox-dark.svg"><img src="docs/assets/readme/safety-sandbox.svg" alt="A sandbox per run. Every run gets a Docker container of its own with 4 GiB and 2 CPUs. It is thrown away after the run." width="376"></picture>
+<picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/readme/safety-door-phone-dark.svg"><source media="(max-width: 600px)" srcset="docs/assets/readme/safety-door-phone.svg"><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/safety-door-dark.svg"><img src="docs/assets/readme/safety-door.svg" alt="One door out. The network of a run has no route to the outside. A proxy with an allowlist is the only way out." width="376"></picture>
+<picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/readme/safety-secrets-phone-dark.svg"><source media="(max-width: 600px)" srcset="docs/assets/readme/safety-secrets-phone.svg"><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/safety-secrets-dark.svg"><img src="docs/assets/readme/safety-secrets.svg" alt="Secrets are caught. Every change goes through a secret scan. A run that leaked one is stopped and nothing of it is pushed." width="376"></picture>
+<picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/readme/safety-merge-phone-dark.svg"><source media="(max-width: 600px)" srcset="docs/assets/readme/safety-merge-phone.svg"><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/safety-merge-dark.svg"><img src="docs/assets/readme/safety-merge.svg" alt="It waits for you. A project starts with every pull request waiting for you. A change to your CI workflows is always held." width="376"></picture>
+</p>
 
-   ```bash
-   dotnet run --project src/Cade.Worker -- enqueue --repo <owner>/<name> --task <task file> --base main
-   ```
+<br>
 
-   It prints `task <id> (<row id>): queued`. [Setup](docs/operations/setup.md#read-a-tasks-state) shows how to read the
-   state of the task, and [Setup](docs/operations/setup.md#retry-a-task) how to retry one that waits for you.
+<h2 align="center">Read the code, run it yourself</h2>
 
-Issues are the second way in. When `Cade__Intake__Repositories__0__Repository` names a repository, the worker reads the
-open issues that you opened and labelled `agent` there, queues the ready ones as tasks and comments on the others.
-[Setup](docs/operations/setup.md#enable-intake-for-a-repository) has the steps and [Intake](docs/architecture/intake.md)
-the rules.
+CADE stands for Controlled Agent Development Engine. The technical side lives in the docs.
 
-## Documentation
+| Page | What it answers |
+|---|---|
+| **[Setup guide](docs/operations/setup.md)** | How to get from a Linux machine to the first pull request |
+| **[Architecture](docs/architecture/overview.md)** | How a task moves through the worker, the sandbox and GitHub |
+| **[Configuration](docs/operations/configuration.md)** | Where models, limits and the night window are set |
+| **[Troubleshooting](docs/operations/troubleshooting.md)** | What a failure looks like and how to fix it |
+| **[All documentation](docs/README.md)** | Every other page, with the glossary |
 
-[docs/README.md](docs/README.md) is the index of the architecture pages and the operations guides.
+<br>
 
-## License
+<p align="center">
+<a href="https://cade.team"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/footer-dark.svg"><img src="docs/assets/readme/footer.svg" alt="CADE, a software factory for your backlog, in your own cloud" width="100%"></picture></a>
+</p>
 
-The project's code is under the [MIT License](LICENSE).
+<p align="center">
+<a href="https://cade.team">cade.team</a> &nbsp;·&nbsp; <a href="LICENSE">MIT License</a>
+</p>
