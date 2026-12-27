@@ -813,8 +813,8 @@ An environment variable enables a repository, for example `Cade__Intake__Reposit
 ## Tests
 
 `IssuePollerTests` needs `cade-postgres` and carries the Postgres trait. `IntakeJobsTests`, `ReadinessCommentTests`,
-`QuestionCommentTests`, `FailureCommentTests`, `OwnerCommentTests`, `SpecAppendixTests` and `IntakeOptionsTests` need
-nothing. `IntakeJobsTests` builds each job except `FindingVerdicts` alone over fakes of its ports. `IssuePollerTests`
+`QuestionCommentTests`, `FailureCommentTests`, `OwnerCommentTests`, `SpecAppendixTests`, `CommandTextTests` and
+`IntakeOptionsTests` need nothing. `IntakeJobsTests` builds each job except `FindingVerdicts` alone over fakes of its ports. `IssuePollerTests`
 runs the poller on the services of `PipelineFixture`, with a `FakeRepositoryHost`. The fake returns every comment of an issue whatever the `since`
 of the request, as a host that filters on update time returns an old comment that was edited, so the poller's own check
 of the creation time is what the tests exercise. [Testing](testing.md) says how to run them.
@@ -888,6 +888,8 @@ of the creation time is what the tests exercise. [Testing](testing.md) says how 
 | `LabelRepairs_restores_awaiting_owner` | `LabelRepairs` writes one `add_labels` of `agent:awaiting-owner` under `restore-<epoch>` for a task in `awaiting_answer` whose issue lacks it |
 | `IssueClosures_closes_the_task_of_a_closed_issue` | `IssueClosures` closes the task of a closed issue, returns its key and logs the closure |
 | `Retry_takes_the_rest_as_its_hint`, `Fix_needs_a_request`, `Unknown_slash_word_is_unknown`, `Plain_text_is_plain`, `Similar_word_is_not_a_command`, `Text_over_8_KiB_is_invalid` | the grammar of `OwnerComment.Parse`, including the byte limit at its edge |
+| `A_composed_command_parses_to_its_kind` | `CommandText.Compose` gives for each of the five kinds a comment that `OwnerComment.Parse` reads as that kind with the trimmed text, and an approval takes no text |
+| `A_text_the_poller_would_misread_is_refused` | an empty answer, fix or rejection, an answer that starts with a slash, a text with a CADE marker and a text over 8 KiB are refused, each with its own sentence |
 | `Answer_quotes_question_and_answer`, `Empty_retry_hint_adds_nothing`, `Headings_name_the_comment` | the text of each `SpecAppendix` part |
 | `Quoted_heading_cannot_open_a_section`, `Retry_and_fix_text_cannot_open_a_section_either`, `Text_without_a_trailing_newline_still_starts_a_new_line` | text with `## Kind` or `### Depends on` lines leaves the parsed kind and dependencies of the spec unchanged, and each part starts on its own line |
 | `Comment_lists_every_problem_inside_a_fence` | the text of `ReadinessComment.For` |
