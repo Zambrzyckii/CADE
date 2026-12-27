@@ -171,8 +171,8 @@ panel does not have.
 `polled` returns `value`, `missing` and `refresh`. `missing` is true from a 404 until the next good answer. The last good
 answer stays also then, so a page reads `missing` before it shows the value. The poll goes on.
 
-`refresh` asks at once. While an answer is on its way, it asks once more right behind that answer, which can be older than
-a write that was just taken.
+`refresh` asks at once. While an answer is on its way, it asks once more right behind that answer. That answer can be
+older than a write that was just taken, so `value` does not take it.
 
 `polled` is called where Angular can inject, such as in a field of a component, and the poll ends with that component.
 

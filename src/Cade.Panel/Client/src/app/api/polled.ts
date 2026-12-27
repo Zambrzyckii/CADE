@@ -46,7 +46,11 @@ export function polled<T>(path: string): { value: Signal<T | undefined>; missing
 
     asking = true;
     try {
-      value.set(await readAnswer<T>(path, stop.signal));
+      const answer = await readAnswer<T>(path, stop.signal);
+      if (!askAgain) {
+        value.set(answer);
+      }
+
       missing.set(false);
       report(undefined);
     } catch (error) {
