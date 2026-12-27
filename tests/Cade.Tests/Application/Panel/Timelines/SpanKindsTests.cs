@@ -38,9 +38,11 @@ public sealed class SpanKindsTests : IDisposable
         var step = Spans.StartStep(new FinishCommittedStep())!;
         Spans.MarkEnvironmentReady();
         Spans.MarkFirstOutput();
+        Spans.EndStep(step, StepResult.Finish(RunOutcome.SecretDetected));
         step.Dispose();
         Spans.EndRun(run, SampleRun.Report(RunOutcome.Committed, SampleRun.Agent()), SampleRun.Profile());
         run.Dispose();
+        Spans.EndStage(stage, TaskState.Reviewing);
         stage.Dispose();
         attempt.Dispose();
         var night = Spans.StartNight(new DateOnly(2026, 12, 9), repository)!;
@@ -51,6 +53,8 @@ public sealed class SpanKindsTests : IDisposable
         Assert.Contains(SpanAttributes.Task, Read(attempt, SpanKind.Attempt).Texts);
         Assert.Contains(SpanAttributes.Attempt, Read(attempt, SpanKind.Attempt).Numbers);
         Assert.Contains(SpanAttributes.State, Read(stage, SpanKind.Stage).Texts);
+        Assert.Contains(SpanAttributes.NextState, Read(stage, SpanKind.Stage).Texts);
+        Assert.Contains(SpanAttributes.Outcome, Read(step, SpanKind.Step).Texts);
         Assert.Contains(SpanAttributes.Run, Read(run, SpanKind.Run).Texts);
         Assert.Equal(
             [SpanAttributes.EnvironmentReady, SpanAttributes.FirstOutput],

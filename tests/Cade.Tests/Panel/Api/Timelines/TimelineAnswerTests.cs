@@ -39,11 +39,17 @@ public sealed class TimelineAnswerTests : IAsyncLifetime
         ];
         await StoreAsync(
             Attempt(trace: "t", id: "a", startMs: -1000, task: "one", number: 1),
-            Span(trace: "t", id: "delivery", name: "delivery open_pull_request", startMs: 70000, durationMs: 800),
-            Span(trace: "t", id: "verifying", name: "stage verifying", startMs: 61000, durationMs: 4000),
             Span(
-                trace: "t", id: "scan", name: "step ScanCommitStep", startMs: 43000, durationMs: 500, parent: "run",
+                trace: "t", id: "delivery", name: "delivery open_pull_request", startMs: 70000, durationMs: 800,
                 failed: true),
+            Span(trace: "t", id: "verifying", name: "stage verifying", startMs: 61000, durationMs: 4000) with
+            {
+                Texts = new Dictionary<string, string> { ["cade.task.next_state"] = "fixing" },
+            },
+            Span(trace: "t", id: "scan", name: "step ScanCommitStep", startMs: 43000, durationMs: 500, parent: "run") with
+            {
+                Texts = new Dictionary<string, string> { ["cade.run.outcome"] = "secret_detected" },
+            },
             Span(trace: "t", id: "agent", name: "step RunAgentStep", startMs: 2000, durationMs: 40000, parent: "run") with
             {
                 Marks = marks,
@@ -67,7 +73,7 @@ public sealed class TimelineAnswerTests : IAsyncLifetime
         Assert.Equal(Noon, timeline.GetProperty("startedAt").GetDateTimeOffset());
         Assert.Equal(70800, timeline.GetProperty("durationMs").GetInt64());
         Assert.Equal([null, run, null, null, null, null], bars.Select(bar => bar.GetProperty("run").GetString()));
-        Assert.Equal([false, false, false, true, false, false], bars.Select(bar => bar.GetProperty("failed").GetBoolean()));
+        Assert.Equal([false, false, false, true, true, true], bars.Select(bar => bar.GetProperty("failed").GetBoolean()));
         Assert.Equal([null, null, 3000L, null, null, null], bars.Select(bar => NumberOf(bar, "readyMs")));
         Assert.Equal([null, null, 5500L, null, null, null], bars.Select(bar => NumberOf(bar, "firstOutputMs")));
         Assert.DoesNotContain(bars, bar => bar.GetProperty("open").GetBoolean());
@@ -86,7 +92,10 @@ public sealed class TimelineAnswerTests : IAsyncLifetime
             Run(
                 trace: "t", id: "run", kind: "implement", run: run, startMs: 1000, durationMs: 90000, parent: "running",
                 since: start),
-            Span(trace: "t", id: "verifying", name: "stage verifying", startMs: 100000, durationMs: 5000, since: start));
+            Span(trace: "t", id: "verifying", name: "stage verifying", startMs: 100000, durationMs: 5000, since: start) with
+            {
+                Texts = new Dictionary<string, string> { ["cade.task.next_state"] = "reviewing" },
+            });
 
         var first = BarsOf(Assert.Single(await TimelinesAsync(task)));
         await Task.Delay(TimeSpan.FromMilliseconds(50), Ct);
@@ -96,6 +105,7 @@ public sealed class TimelineAnswerTests : IAsyncLifetime
             ["stage running 0 100000 -", "run implement 1000 90000 writer", "stage verifying 100000 5000 checks"],
             first.Take(3).Select(Described));
         Assert.Equal([false, false, false, true], first.Select(bar => bar.GetProperty("open").GetBoolean()));
+        Assert.DoesNotContain(first, bar => bar.GetProperty("failed").GetBoolean());
         var open = first[3];
         Assert.Equal("reviewing", open.GetProperty("word").GetString());
         Assert.Equal("stage", open.GetProperty("lane").GetString());

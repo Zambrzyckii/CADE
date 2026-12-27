@@ -103,11 +103,38 @@ internal static class TimelineBars
             Role: role,
             StartMs: Milliseconds(span.StartedAt - origin),
             DurationMs: Milliseconds(span.Duration),
-            Failed: span.Failed,
+            Failed: span.Failed || HasFailedResult(span: span, kind: kind, word: name),
             Open: false,
             Run: kind == SpanKind.Run ? RunOf(span) : null,
             ReadyMs: MarkOf(span, SpanAttributes.EnvironmentReady),
             FirstOutputMs: MarkOf(span, SpanAttributes.FirstOutput));
+    }
+
+    private static bool HasFailedResult(SpanRecord span, SpanKind kind, string word) => kind switch
+    {
+        SpanKind.Stage => word == TaskStateNames.Name(TaskState.Verifying) && IsSentBack(span),
+        SpanKind.Step => HasWrongOutcome(span),
+        _ => false,
+    };
+
+    private static bool IsSentBack(SpanRecord span)
+    {
+        if (!span.Texts.TryGetValue(SpanAttributes.NextState, out var word))
+        {
+            return false;
+        }
+
+        return TaskStateNames.TryParse(word, out var next) && next is TaskState.Fixing or TaskState.NeedsHuman;
+    }
+
+    private static bool HasWrongOutcome(SpanRecord span)
+    {
+        if (!span.Texts.TryGetValue(SpanAttributes.Outcome, out var word))
+        {
+            return false;
+        }
+
+        return RunOutcomeNames.TryParse(word, out var outcome) && outcome.WentWrong;
     }
 
     private static string? StageRole(string word) =>

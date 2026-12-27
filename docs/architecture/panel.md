@@ -602,7 +602,7 @@ A timeline has `startedAt`, which is the start of its earliest bar, `durationMs`
 | `word` | The stored name of the state, the kind, the step or the action, and `night` for a night |
 | `role` | The role that the bar belongs to, or null |
 | `startMs`, `durationMs` | Where the bar starts after `startedAt` and how long it is, both in milliseconds and never negative |
-| `failed` | True for a span that failed |
+| `failed` | True for a piece that failed, by the rule below |
 | `open` | True for the piece that still runs |
 | `run` | The id of the run, on a bar of the lane `run` |
 | `readyMs`, `firstOutputMs` | The events `environment-ready` and `first-output` of the agent step, counted from the start of its bar |
@@ -611,6 +611,9 @@ A timeline has `startedAt`, which is the start of its earliest bar, `durationMs`
 - A run has the role of its kind. A step has the role of the `run` span that is its parent, and none when that span is
   not stored, which is so while its run works. The stage `verifying` has `checks`. Every other stage, a delivery and a
   night have none, and neither has a word that the panel does not know.
+- A bar is failed when its span is failed. A `verifying` stage is failed too when its `cade.task.next_state` is `fixing`
+  or `needs_human`, and a step when its `cade.run.outcome` is an outcome that went wrong, which `RunOutcomes.WentWrong`
+  says. A state or an outcome that its name table does not know fails nothing.
 - A trace belongs to an attempt when it holds the `attempt` span with its number or a `run` span of one of its runs. So
   the trace of a worker that died, which has no `attempt` span, is found once one of its runs has a row.
 - A trace belongs to a night when it holds a `night` span with its date and its repository or a `run` span of one of its
@@ -752,8 +755,8 @@ row of the decision, because the payload is the split that the run recorded.
 | `PanelHostTests.Every_answer_carries_the_policy` | the health answer, the page, a script, two refused requests and a failed one carry the headers, and the policy holds no `unsafe`. The page holds the nonce of its own header and never the placeholder, also under `/index.html`, a foreign host gets no script, and the failed request gets 500 with its one line |
 | `PanelCompositionTests.The_panel_starts_without_the_secrets_file` | the panel starts and answers with `Cade:Storage:SecretsFile` on a path that does not exist |
 | `PostgresPanelQueriesTests.Everything_that_waits_is_listed_once` | one task or finding of each case is listed once and in the order of its wait, and tasks in the other states, a merged task, a closed task with an open split and a decided filing are not. A held change with an open `merge` decision is not a split, and a question comes from the current attempt |
-| `TimelineAnswerTests.An_attempt_shows_its_stages_runs_steps_and_deliveries` | the bars come by start with their offsets and lengths in milliseconds, the timeline starts with the first stage and not with the `attempt` span, a run and its steps have its role, and a failed step, the id of the run and the two events of the agent step are on their bars |
-| `TimelineAnswerTests.A_running_attempt_shows_its_finished_stages_and_the_open_one` | the stored bars of a task in `reviewing` are followed by one open bar of that stage, which is longer on a second read |
+| `TimelineAnswerTests.An_attempt_shows_its_stages_runs_steps_and_deliveries` | the bars come by start with their offsets and lengths in milliseconds, the timeline starts with the first stage and not with the `attempt` span, a run and its steps have its role, a failed delivery, a `verifying` stage that led to `fixing` and a step that found a secret are failed, and the id of the run and the two events of the agent step are on their bars |
+| `TimelineAnswerTests.A_running_attempt_shows_its_finished_stages_and_the_open_one` | the stored bars of a task in `reviewing` are followed by one open bar of that stage, which is longer on a second read, and a `verifying` stage that led to `reviewing` is not failed |
 | `TimelineAnswerTests.An_attempt_without_spans_has_no_timeline` | a task and an earlier attempt without spans have null, and the attempt that has spans does not give its bars to another |
 | `TimelineAnswerTests.A_trace_without_its_attempt_span_is_found_through_its_run` | the trace is drawn, a trace without a run of the task is not, a step without a stored run and an unknown run kind have no role, and a span of an unknown name is no bar |
 | `TimelineAnswerTests.A_night_is_found_whatever_the_case_of_its_repository` | the night span with another spelling of the repository is drawn, and those of another repository and of another date are not |
