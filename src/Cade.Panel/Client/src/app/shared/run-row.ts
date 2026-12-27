@@ -1,9 +1,10 @@
 import { Component, computed, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
-import type { RunLine } from '../api/answers';
+import type { RunLine, TaskLine } from '../api/answers';
 import { Avatar } from './avatar';
 import { fromHere } from './back-link';
+import { stoppedByOwner } from './owner-stop';
 import { Since } from './since';
 import { runTone } from './tones';
 import { clockWord, moneyWord, resultReason, resultWord, runName } from './words';
@@ -39,6 +40,7 @@ import { clockWord, moneyWord, resultReason, resultWord, runName } from './words
 })
 export class RunRow {
   readonly run = input.required<RunLine>();
+  readonly task = input<TaskLine | null>(null);
 
   protected readonly fromHere = fromHere;
   protected readonly resultWord = resultWord;
@@ -49,7 +51,10 @@ export class RunRow {
     return tone === 'bad' || tone === 'wait' ? tone : 'soft';
   });
 
-  protected readonly why = computed(() => (this.run().wentWrong ? resultReason(this.run()) : null));
+  protected readonly why = computed(() => {
+    const run = this.run();
+    return run.wentWrong ? resultReason(run, stoppedByOwner(run, this.task())) : null;
+  });
 
   protected readonly time = computed(() => {
     const duration = this.run().durationMs;

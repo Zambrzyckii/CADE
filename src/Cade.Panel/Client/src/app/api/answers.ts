@@ -147,6 +147,7 @@ export interface TaskLine {
   stateSince: string;
   interrupted: boolean;
   canStop: boolean;
+  stoppedByOwner: boolean;
 }
 
 export interface TaskResponse {

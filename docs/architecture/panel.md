@@ -115,7 +115,7 @@ installed ones, so the client loads nothing from another host.
 | Folder under `src/app/` | What it holds |
 |---|---|
 | `api/` | the types of the answers, the read and write requests, the poll and the feed |
-| `shared/` | the words, the colours of the pills, the roles, the turns, the link back, the small components, the [command box](#the-command-box) and the [stop bar](#the-stop-bar) |
+| `shared/` | the words, the colours of the pills, the roles, the turns, the link back, the rule of a stopped run, the small components, the [command box](#the-command-box) and the [stop bar](#the-stop-bar) |
 | `now/`, `decisions/`, `agents/`, `night/`, `tasks/`, `task/`, `run/`, `statistics/` | the page and its parts |
 
 #### Routes
@@ -391,6 +391,7 @@ review, its attempt, or for a run of the night its repository. An ended run is t
   in a row have `hasGaps` and no turn has `lostBefore`, that line stands at the end. One answer is not enough, because a
   run can have its row a moment before the panel has its last event.
 - The last line is "The agent is working", "The run has ended." or "The worker stopped here.", by the status of the run.
+  An interrupted run that [the owner stopped](#shared-by-the-pages) ends with "You stopped it here.".
 - The calls of a turn are put into the page when it is first opened. A turn that a new event does not change stays the
   same object, so its component is not drawn again. Both keep a long run usable.
 
@@ -437,6 +438,13 @@ stays over the polls.
 role, what the run does, its result, its time and its cost, with `reason` under the result when the run went wrong. In
 place of the cost a live run has "Watch the agent" and an interrupted one "See what it did", which both lead to the run.
 The checks have neither.
+
+The page of a task also gives the row the line of the task. `stoppedByOwner` in `src/app/shared/owner-stop.ts` takes a run
+and that line, and says whether the owner stopped the run. It is true for an interrupted run whose attempt is the one of
+the line while the line has `stoppedByOwner`. The row of such a run says "You stopped it while it ran" in place of "The
+worker stopped while it ran", and the page of the run ends its feed by the same rule. A stopped run counts as interrupted
+until its row is saved, so these are the words of that time. A run of the same attempt whose worker died before the stop
+reads the same, because the line cannot tell the two apart. The pages Agents and Night give the row no task.
 
 `cade-timeline` in `src/app/shared/timeline.ts` draws the [timeline](#the-timeline) of an attempt or of a night. Stages,
 deliveries and the night lie on the first of its three lanes, runs on the second and steps on the third. A bar is placed
@@ -955,7 +963,8 @@ of `ListNotesAsync`. Each note has `who`, which is `cade` or `you`, `at`, `comma
 kind for a line of the owner and null for a note of CADE.
 
 The line of a task, `TaskLineDto`, has `canStop`, which is `OwnerStop.Takes` of its state, so true for `queued` and the
-leased states. `/api/tasks`, `/api/tasks/{key}` and `/api/runs/{id}` carry the line.
+leased states. It has `stoppedByOwner`, which is `OwnerStop.IsStopped` of its state and `reason`, so true for a task in
+`needs_human` with the reason `OwnerStop.Reason`. `/api/tasks`, `/api/tasks/{key}` and `/api/runs/{id}` carry the line.
 
 ## Configuration
 

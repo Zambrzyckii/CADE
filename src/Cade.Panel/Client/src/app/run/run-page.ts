@@ -8,6 +8,7 @@ import { Avatar } from '../shared/avatar';
 import { BackLink, fromHere } from '../shared/back-link';
 import { Bar } from '../shared/bar';
 import { Notice } from '../shared/notice';
+import { stoppedByOwner } from '../shared/owner-stop';
 import { Since } from '../shared/since';
 import { StopBar } from '../shared/stop-bar';
 import { Tone, runTone, stateTone } from '../shared/tones';
@@ -113,6 +114,7 @@ function pageOf({ line, task, repository, recordPath }: RunResponse) {
     timeLabel: timeLabels[line.status],
     state: task ? stateOf(task) : null,
     stop: line.status === 'live' && task?.canStop ? stopOf(task) : null,
+    stopped: stoppedByOwner(line, task),
     result: look ? { words: resultWord(line), look: look.result } : null,
     cost: costOf(line),
   };

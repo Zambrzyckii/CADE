@@ -45,7 +45,7 @@
           @if (attempt.runs.length) {
             <div class="runs">
               @for (run of attempt.runs; track run.role + run.id) {
-                <cade-run-row [run]="run" />
+                <cade-run-row [run]="run" [task]="task.line" />
               }
             </div>
           } @else {

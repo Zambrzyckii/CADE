@@ -12,4 +12,6 @@ public static class OwnerStop
     public static IReadOnlyList<TaskState> States { get; } = [TaskState.Queued, .. TaskStates.Leased];
 
     public static bool Takes(TaskState state) => States.Contains(state);
+
+    public static bool IsStopped(TaskState state, string? reason) => state == TaskState.NeedsHuman && reason == Reason;
 }

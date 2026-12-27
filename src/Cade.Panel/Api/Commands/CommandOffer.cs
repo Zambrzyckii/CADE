@@ -66,7 +66,7 @@ internal static class CommandOffer
 
     private static DateTimeOffset? RetryFromOf(TaskRow task, DateTimeOffset now)
     {
-        var isStopped = Takes(task, OwnerCommandKind.Retry) && task.StateReason == OwnerStop.Reason;
+        var isStopped = OwnerStop.IsStopped(task.State, task.StateReason);
         var from = task.StateSince + OwnerStop.RetryWait;
 
         return isStopped && now < from ? from : null;

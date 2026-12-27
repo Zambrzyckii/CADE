@@ -10,7 +10,7 @@ namespace Cade.Panel.Api.Tasks;
 internal sealed record TaskLineDto(
     TaskRefDto Task, string Kind, string State, string? MergeState, string? Reason, int Step, string? WaitsFor, int Attempt,
     int? PullRequest, string? PullRequestUrl, int Runs, decimal CostUsd, DateTimeOffset CreatedAt, DateTimeOffset StateSince,
-    bool Interrupted, bool CanStop)
+    bool Interrupted, bool CanStop, bool StoppedByOwner)
 {
     public static TaskLineDto For(TaskRow task) => new(
         Task: TaskRefDto.For(task),
@@ -28,5 +28,6 @@ internal sealed record TaskLineDto(
         CreatedAt: task.CreatedAt,
         StateSince: task.StateSince,
         Interrupted: task.State.IsLeased && !task.HasLiveLease,
-        CanStop: OwnerStop.Takes(task.State));
+        CanStop: OwnerStop.Takes(task.State),
+        StoppedByOwner: OwnerStop.IsStopped(task.State, task.StateReason));
 }
