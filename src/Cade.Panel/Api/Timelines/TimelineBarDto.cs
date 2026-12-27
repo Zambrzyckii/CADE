@@ -6,5 +6,5 @@ namespace Cade.Panel.Api.Timelines;
 /// ReadyMs and FirstOutputMs count from the start of the bar, and only the step of the agent has them.
 /// </summary>
 internal sealed record TimelineBarDto(
-    string Lane, string Word, string? Role, long StartMs, long DurationMs, bool Failed, bool Open, string? Run,
+    string Lane, string Word, string? Role, long StartMs, long DurationMs, bool Failed, bool Stopped, bool Open, string? Run,
     long? ReadyMs, long? FirstOutputMs);

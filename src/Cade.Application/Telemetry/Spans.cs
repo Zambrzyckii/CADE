@@ -21,6 +21,7 @@ namespace Cade.Application.Telemetry;
 public static class Spans
 {
     public const string SourceName = "Cade";
+    public const string LeaseLost = "lease_lost";
 
     private static readonly ActivitySource Source = new(SourceName);
 
@@ -71,7 +72,7 @@ public static class Spans
     // A null state is a lost lease.
     public static void EndAttempt(Activity? span, TaskState? state)
     {
-        span?.SetTag("cade.task.state", state is { } left ? TaskStateNames.Name(left) : "lease_lost");
+        span?.SetTag("cade.task.state", state is { } left ? TaskStateNames.Name(left) : LeaseLost);
         if (state is null)
         {
             Fail(span);

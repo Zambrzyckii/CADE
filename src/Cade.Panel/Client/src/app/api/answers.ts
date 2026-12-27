@@ -173,6 +173,7 @@ export interface TimelineBar {
   startMs: number;
   durationMs: number;
   failed: boolean;
+  stopped: boolean;
   open: boolean;
   run: string | null;
   readyMs: number | null;

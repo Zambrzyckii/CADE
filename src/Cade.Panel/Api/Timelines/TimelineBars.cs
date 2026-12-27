@@ -36,7 +36,8 @@ internal static class TimelineBars
 
         var origin = starts.Min();
         var working = open is null ? [] : OpenBars(open: open, live: live, origin: origin, now: now);
-        TimelineBarDto[] bars = [.. working.Concat(StoredBars(drawn, origin)).OrderBy(bar => bar.StartMs)];
+        var stored = StoredBars(drawn, origin, LostLeaseTraces(spans));
+        TimelineBarDto[] bars = [.. working.Concat(stored).OrderBy(bar => bar.StartMs)];
         return new TimelineDto(origin, bars.Max(bar => bar.StartMs + bar.DurationMs), bars);
     }
 
@@ -76,16 +77,21 @@ internal static class TimelineBars
     private static TimelineBarDto OpenBar(
         string lane, string word, string? role, DateTimeOffset since, DateTimeOffset origin, DateTimeOffset now) => new(
         Lane: lane, Word: word, Role: role, StartMs: Milliseconds(since - origin), DurationMs: Milliseconds(now - since),
-        Failed: false, Open: true, Run: null, ReadyMs: null, FirstOutputMs: null);
+        Failed: false, Stopped: false, Open: true, Run: null, ReadyMs: null, FirstOutputMs: null);
 
-    private static IEnumerable<TimelineBarDto> StoredBars(IReadOnlyList<SpanRecord> drawn, DateTimeOffset origin)
+    private static HashSet<string> LostLeaseTraces(IReadOnlyList<SpanRecord> spans) =>
+        [.. spans.Where(IsAttemptThatLostItsLease).Select(span => span.TraceId)];
+
+    private static IEnumerable<TimelineBarDto> StoredBars(
+        IReadOnlyList<SpanRecord> drawn, DateTimeOffset origin, IReadOnlySet<string> lostLeases)
     {
         var runRoles = drawn.ToDictionary(span => (span.TraceId, span.SpanId), RunRoleOf);
-        return drawn.Select(span => StoredBar(span, origin, runRoles));
+        return drawn.Select(span => StoredBar(span: span, origin: origin, runRoles: runRoles, lostLeases: lostLeases));
     }
 
     private static TimelineBarDto StoredBar(
-        SpanRecord span, DateTimeOffset origin, IReadOnlyDictionary<(string Trace, string Span), string?> runRoles)
+        SpanRecord span, DateTimeOffset origin, IReadOnlyDictionary<(string Trace, string Span), string?> runRoles,
+        IReadOnlySet<string> lostLeases)
     {
         SpanKinds.TryOf(span.Name, out var kind, out var name);
         var (lane, word, role) = kind switch
@@ -97,17 +103,30 @@ internal static class TimelineBars
             SpanKind.Night => (NightLane, NightWord, null),
             _ => throw new InvalidOperationException($"A span of the kind {kind} is no bar."),
         };
+        var isStopped = IsStoppedStage(span, kind, lostLeases);
+        var isFailed = span.Failed || HasFailedResult(span: span, kind: kind, word: name);
         return new TimelineBarDto(
             Lane: lane,
             Word: word,
             Role: role,
             StartMs: Milliseconds(span.StartedAt - origin),
             DurationMs: Milliseconds(span.Duration),
-            Failed: span.Failed || HasFailedResult(span: span, kind: kind, word: name),
+            Failed: isFailed && !isStopped,
+            Stopped: isStopped,
             Open: false,
             Run: kind == SpanKind.Run ? RunOf(span) : null,
             ReadyMs: MarkOf(span, SpanAttributes.EnvironmentReady),
             FirstOutputMs: MarkOf(span, SpanAttributes.FirstOutput));
+    }
+
+    private static bool IsStoppedStage(SpanRecord span, SpanKind kind, IReadOnlySet<string> lostLeases)
+    {
+        if (kind != SpanKind.Stage || !span.Failed)
+        {
+            return false;
+        }
+
+        return !span.Texts.ContainsKey(SpanAttributes.NextState) && lostLeases.Contains(span.TraceId);
     }
 
     private static bool HasFailedResult(SpanRecord span, SpanKind kind, string word) => kind switch
@@ -163,6 +182,9 @@ internal static class TimelineBars
         var traces = spans.Where(belongs).Select(span => span.TraceId).ToHashSet();
         return [.. spans.Where(span => traces.Contains(span.TraceId))];
     }
+
+    private static bool IsAttemptThatLostItsLease(SpanRecord span) =>
+        IsOfKind(span, SpanKind.Attempt) && span.Texts.GetValueOrDefault(SpanAttributes.State) == Spans.LeaseLost;
 
     private static bool IsAttemptSpan(SpanRecord span, int attempt) =>
         IsOfKind(span, SpanKind.Attempt) && span.Numbers.GetValueOrDefault(SpanAttributes.Attempt) == attempt;

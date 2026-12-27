@@ -758,6 +758,7 @@ A timeline has `startedAt`, which is the start of its earliest bar, `durationMs`
 | `role` | The role that the bar belongs to, or null |
 | `startMs`, `durationMs` | Where the bar starts after `startedAt` and how long it is, both in milliseconds and never negative |
 | `failed` | True for a piece that failed, by the rule below |
+| `stopped` | True for a stopped stage, by the rule below |
 | `open` | True for the piece that still runs |
 | `run` | The id of the run, on a bar of the lane `run` |
 | `readyMs`, `firstOutputMs` | The events `environment-ready` and `first-output` of the agent step, counted from the start of its bar |
@@ -766,9 +767,14 @@ A timeline has `startedAt`, which is the start of its earliest bar, `durationMs`
 - A run has the role of its kind. A step has the role of the `run` span that is its parent, and none when that span is
   not stored, which is so while its run works. The stage `verifying` has `checks`. Every other stage, a delivery and a
   night have none, and neither has a word that the panel does not know.
-- A bar is failed when its span is failed. A `verifying` stage is failed too when its `cade.task.next_state` is `fixing`
-  or `needs_human`, and a step when its `cade.run.outcome` is an outcome that went wrong, which `RunOutcomes.WentWrong`
-  says. A state or an outcome that its name table does not know fails nothing.
+- A bar is failed when its span is failed and it is no stopped stage. A `verifying` stage is failed too when its
+  `cade.task.next_state` is `fixing` or `needs_human`, and a step when its `cade.run.outcome` is an outcome that went wrong,
+  which `RunOutcomes.WentWrong` says. A state or an outcome that its name table does not know fails nothing.
+- A stage is stopped when its span is failed, it has no `cade.task.next_state` and its trace holds an `attempt` span whose
+  `cade.task.state` is `lease_lost`, which is `Spans.LeaseLost`. A stop of the owner takes the lease and so does the reaper,
+  and no stored fact tells the two apart later, so the stage of a lease that ran out reads the same. A stage span that
+  [is not marked failed](telemetry.md#spans) after a stop is no stopped stage. The client writes "Stopped" as the
+  result of a stopped stage and does not draw it as wrong.
 - A trace belongs to an attempt when it holds the `attempt` span with its number or a `run` span of one of its runs. So
   the trace of a worker that died, which has no `attempt` span, is found once one of its runs has a row.
 - A trace belongs to a night when it holds a `night` span with its date and its repository or a `run` span of one of its
