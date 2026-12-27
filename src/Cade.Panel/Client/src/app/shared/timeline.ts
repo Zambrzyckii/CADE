@@ -167,6 +167,10 @@ function barResult(bar: TimelineBar): string {
     return 'Works now';
   }
 
+  if (bar.stopped) {
+    return 'Stopped';
+  }
+
   return bar.failed ? 'Failed' : 'Done';
 }
 

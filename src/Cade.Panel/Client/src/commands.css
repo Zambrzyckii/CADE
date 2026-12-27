@@ -1,0 +1,11 @@
+.field { height: 38px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--rule); background: var(--ash); color: var(--paper); font: inherit; font-size: 15px; transition: border-color .2s; }
+.field:hover { border-color: var(--dust); }
+.doc { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 28px; }
+.doc + .doc { margin-top: 20px; }
+.doc .sender { display: flex; align-items: center; gap: 12px; align-self: start; }
+.doc .letter { display: grid; gap: 18px; min-width: 0; }
+@media (max-width: 900px) { .doc { grid-template-columns: minmax(0, 1fr); gap: 18px; } }
+.doc.mine { background: var(--ash); }
+.doc.reply { border-style: dashed; border-color: var(--rule); }
+.ask { display: grid; gap: 12px; padding: 14px 16px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--bad) 40%, var(--rule)); }
+.field.text { display: block; width: 100%; height: auto; min-height: 88px; padding: 10px 12px; line-height: 1.5; resize: vertical; }

@@ -10,4 +10,4 @@ namespace Cade.Domain.Runs.Record;
 /// </summary>
 public sealed record RunIdentity(
     RunId Run, TaskId Task, RepositoryId Repository, BranchName BaseBranch, CommitId? BaseCommit, RunKind Kind,
-    JobKey? Job = null);
+    JobKey? Job = null, int? Attempt = null);

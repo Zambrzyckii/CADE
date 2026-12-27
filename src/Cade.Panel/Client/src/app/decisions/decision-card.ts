@@ -1,14 +1,15 @@
-import { Component, computed, input } from '@angular/core';
+import { Component, computed, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import type { Card } from '../api/answers';
 import { Avatar } from '../shared/avatar';
 import { fromHere } from '../shared/back-link';
+import { CommandBox } from '../shared/command-box';
 import { roleWord, waitWord, whereWords } from '../shared/words';
 
 @Component({
   selector: 'cade-decision-card',
-  imports: [Avatar, RouterLink],
+  imports: [Avatar, CommandBox, RouterLink],
   template: `
     <div class="top">
       <span class="pill" [class]="'t-' + pill().tone">{{ pill().words }}</span>
@@ -73,6 +74,11 @@ import { roleWord, waitWord, whereWords } from '../shared/words';
         <p class="soft fs16">Close the issue, or make it a task with the label <span class="chip">agent</span>.</p>
       }
     }
+    @if (card().commands; as offer) {
+      @if (card().task; as task) {
+        <cade-command-box [task]="task.key" [offer]="offer" [open]="false" (changed)="changed.emit()" />
+      }
+    }
     <div class="foot">
       @if (card().link; as link) {
         <a class="btn main small" [href]="link" target="_blank" rel="noreferrer">{{ opening() }}</a>
@@ -88,6 +94,8 @@ import { roleWord, waitWord, whereWords } from '../shared/words';
 })
 export class DecisionCard {
   readonly card = input.required<Card>();
+
+  readonly changed = output();
 
   protected readonly fromHere = fromHere;
   protected readonly roleWord = roleWord;

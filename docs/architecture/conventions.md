@@ -27,8 +27,9 @@ type exists today.
   sub-folder `Loops/` holds the hosted services, `StartupSignal` and `WorkerFailure`.
 - `Cade.Panel` has three folders of C# code. `Hosting/` holds the host, its options and its hosted services. `Security/`
   holds the checks of a request, the headers of an answer, the index page, the answer to a request that fails and the
-  text that a log gets for an exception. `Api/` holds the route table of the read API, `GitHubLinks`, which belongs to
-  no page, `Timelines/`, which the task page and the Night page share, and one folder for each page, which are `Now/`,
+  text that a log gets for an exception. `Api/` holds the route table of the API, `GitHubLinks`, which belongs to
+  no page, `Timelines/`, which the task page and the Night page share, `Commands/`, which holds the two writes and the
+  offer of commands that the Decisions page and the task page share, and one folder for each page, which are `Now/`,
   `Decisions/`, `Agents/`, `Nights/`, `Tasks/`, `Runs/` and `Statistics/`. A page folder holds the handlers of its
   routes, the records of its answers and the rules that fill them, and the hub is in `Api/Runs/`. `Client/` holds the
   Angular application, see [The client of the panel](#the-client-of-the-panel).

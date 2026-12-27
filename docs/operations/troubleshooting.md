@@ -11,7 +11,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 |---|---|
 | Sandbox image | 6 |
 | Network and proxy | 10 |
-| Git and delivery | 18 |
+| Git and delivery | 19 |
 | Configuration and tests | 6 |
 | Real runs | 6 |
 
@@ -283,6 +283,26 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   shell starts such a command with both signals ignored. Stop that worker with SIGTERM (`kill <pid>`) to get the
   `Cancelled` record. SIGKILL leaves the container running until the next worker starts, see
   [the startup sweep](#what-the-startup-sweep-cleans-up-after-a-crash).
+- A run also ends `Cancelled` when the worker lost the lease of its task, and then the worker does not hand the task
+  back. The next entry covers a stop of one task.
+
+### An agent works on a task that has to stop
+
+- Symptom: none yet. An agent works on a task that should not go on, for example because the task asks for the wrong
+  thing.
+- Cause: a task in a leased state belongs to the slot that holds its lease. Neither `cade retry` nor a comment of the
+  owner acts on it.
+- Fix: stop that one task in the [panel](../architecture/panel.md#the-stop-bar). "Stop the agent" stands at the end of
+  the page of the task and on the page of its live run. Click it and then "Yes, stop it". The other agents of the worker
+  go on.
+
+  A stop of the worker ends every agent of the worker instead and queues each of their tasks again, see
+  [The run ends with Cancelled](#the-run-ends-with-cancelled).
+- What a stop of one task leaves: the task is in `needs_human` with `stopped by the owner`. The worker finds the lease
+  lost at its next renewal, which comes within `Cade:Queue:RenewSeconds`, 20 seconds by default. A run under way ends
+  `Cancelled`, its sandbox is removed and its workspace is archived to `<DataRoot>/kept/<runId>.tar`. A commit that was
+  not delivered is dropped. For an issue task the issue poller writes the failure report with that reason, and
+  `cade retry <task>` or `/retry` on the issue queues the task again.
 
 ### A task is in `needs_human` because the run record was not saved
 

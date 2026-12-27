@@ -91,6 +91,12 @@ A stop cancels the token of every attempt. The pipeline hands the task back as `
 to `needs_human`. A lease that expires after a crash or `kill -9` still counts as an attempt, because the reaper cannot
 tell it from any other expiry. Every slot returns once its attempt is handed back.
 
+A stop of one task is something else and leaves the worker running. `ITaskQueue.StopAsync` moves the task to
+`needs_human` and takes its lease away, see [Task queue](task-queue.md#stop). The worker learns of it at its next renewal
+or at its next write of the task. A renewal that finds the lease lost cancels the token of the keeper, so a run under way
+ends as `Cancelled` and its sandbox is removed. The pipeline writes nothing more to the task or the outbox, and the slot
+claims the next task.
+
 An exception that leaves an attempt is logged as `Queue slot <n> failed and goes on`, and the slot waits `PollSeconds`
 before it claims again, so one failing task does not stop the worker or spin it.
 
@@ -151,10 +157,12 @@ blocked tasks (step 6).
    `reason redacted because the secrets could not be loaded` instead. Any other exception of this step, such as an
    `InvalidOperationException` for a bug or an Npgsql error of a query, ends the pass.
 5. It calls `ReviewRounds.ObserveAsync` once. That asks `IDeliveryLedger.ClosedReviewWindowsAsync` for the delivered tasks
-   whose window for external review ended and was not read yet. For each one it reads `externalReviewers` of the project
-   policy. Without a reviewer it does nothing. Otherwise it reads the comments of the pull request, and when a `/fix` of
+   whose window for external review ended and was not read yet. A task whose attempt has a `post_command` action that is
+   `pending` is not among them. For each one it reads `externalReviewers` of the project policy. Without a reviewer it does
+   nothing. Otherwise it reads the comments of the pull request, and when a `/fix` of
    the owner waits there it logs one line and leaves the window for a later pass. Else it reads the reviews and the review
-   comments too, records the round, which may queue the task again, and logs one line, see
+   comments too, records the round, which may queue the task again, and logs one line. A record that answers `FixWaits`
+   writes nothing and logs the line of a window that is left, see
    [Task pipeline](task-pipeline.md#the-external-review-round). It runs after step 3, so a pull request that this pass
    recorded as merged or closed gets no round. A failure for one window is logged as a warning with the secrets redacted,
    and the pass goes on with the next window. Whether a window ended is decided with the `TimeProvider` of the
@@ -379,6 +387,7 @@ What a clock change does to the window is in [Configuration](../operations/confi
 | Postgres is not reachable at start | The migration fails before the host starts, so no loop and no sweep runs. `PostgresConnections.OpenAsync` turns the refused connection into a `TransientException`, which is a `CadeException`, so the command prints its message as one line without a stack trace and exits with 3. An Npgsql error that is not transient, such as a wrong password, is not a `CadeException`, so the command prints its message, logs the stack trace through `Log.CommandFailed` and exits with 3 |
 | Docker is not reachable at start, or a sandbox or a run network cannot be removed | The sweep throws and `QueueWorkerService` records the exception in `WorkerFailure`, which ends the wait of `WorkerCommand`. No slot has claimed anything. The command rethrows the exception and prints its message as one line. It exits with 3, and it also logs the exception through `Log.CommandFailed` when it is not a `CadeException`. A cancel that is not a stop, such as a timeout of the Docker client, fails the worker the same way. Ctrl+C or SIGTERM during the sweep is not a failure, and the command exits with 0 |
 | A worker pauses past its lease and another worker takes the task | The next renewal throws `LeaseLostException`, the keeper cancels its token and sets `Lost`, and the pipeline writes nothing more |
+| A task is stopped while its attempt runs | The next renewal finds the lease lost, the keeper cancels its token and the run ends as `Cancelled` with its sandbox removed. The task stays in `needs_human` with `stopped by the owner` |
 | A renewal fails for a reason other than a lost lease | A warning is logged and the next tick retries. If the database stays away past the lease, the task is reaped and the next renewal finds the lease lost |
 | The host stops while a task runs | The attempt is cancelled and the task returns to `queued`, unless the run had settled an outcome. The stop raises `max_attempt` by one, so it spends no attempt, however many stops a task meets. A crash or `kill -9` leaves the lease to expire, and the reaper counts that as an attempt. The host waits up to 60 seconds |
 | An attempt throws out of the pipeline | The error is logged with its stack and the slot waits `PollSeconds` before it claims again |
@@ -426,6 +435,7 @@ others need nothing. [Testing](testing.md) says how to run them.
 | `Worker_stores_the_spans_of_a_task` | with one kept day, the `spans` table gets the trace of the delivered task, with its `attempt`, `stage running`, `run implement`, step and `delivery open_pull_request` spans |
 | `A_worker_with_the_store_off_writes_no_span` | without the export, a delivered task leaves `spans` empty |
 | `Stopping_the_worker_returns_a_running_task_to_queued` | stopping the host during a hanging run leaves the task `queued` on attempt 1 and removes every sandbox it started |
+| `A_stopped_task_ends_its_run_and_stays_stopped` | with a lease of 6 seconds and a renewal every 2, a stop of a task with a hanging run ends the run as `cancelled` and removes its sandbox within 15 seconds, and the task keeps `needs_human`, the reason of the stop and its `state_since` |
 | `Reaper_requeues_a_task_whose_worker_died` | a task claimed by `dead-worker` with an expired lease is reaped, run again and delivered on attempt 2 |
 | `Two_slots_deliver_two_tasks_of_one_repository` | with two slots, two tasks of one repository are both delivered and the remote has both branches |
 | `Observer_records_every_finished_pull_request` | with two merged or closed pull requests and one open one, the pass returns 2 and the open one stays `open` |
@@ -437,6 +447,11 @@ others need nothing. [Testing](testing.md) says how to run them.
 | `Pull_request_of_a_task_in_a_leased_state_or_delivering_is_left_alone` | the five leased states and `delivering` get no action |
 | `Restore_follows_a_new_waiting_period` | a new `state_since` gives a second restore |
 | `Unlisted_or_late_review_text_starts_no_round` | a comment, a review with changes requested and a review comment on a pull request delivered 20 minutes ago, with a window of 15 minutes. Written inside the window by an account the policy does not list, or by a listed account after the window, they give a round that did not start and holds no text, the task stays `delivered` and no action is written |
+| `A_typed_fix_holds_the_window` | a `/fix` of the owner on the pull request of a delivered issue task whose window ended gives no round and one line that a `/fix` waits |
+| `A_fix_of_the_panel_holds_the_window` | the same `/fix` with the marker of a `post_command` key of the task and its attempt does the same |
+| `A_command_that_is_not_posted_yet_holds_the_window` | without a comment, a `pending` `post_command` of the attempt gives no round, and once the action is `failed` the next pass records it |
+| `A_fix_written_after_the_comments_were_listed_holds_the_window` | a fix of the page that is written while the comments are listed, `pending` for a round that would start and `done` for one that would only be recorded, leaves no `review_rounds` row and the task `delivered`, with the line that a `/fix` waits |
+| `A_round_waits_for_a_fix_that_is_being_written` | a record that meets an open transaction which holds the row of the task and writes a fix waits for it and answers `FixWaits` |
 
 `WorkerHostTests` builds a host on the services of `PipelineFixture` and adds `AddCadeQueue`, `AddWorkerLoops` and
 `AddMirrorLock` through its configure hook, with a configuration that lists no intake repository. No test calls `RemoveAllAsync` of `DockerSandboxRuntime`, because it would

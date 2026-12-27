@@ -57,6 +57,7 @@
               "src/tasks-and-runs.css",
               "src/statistics.css",
               "src/timeline.css",
+              "src/commands.css",
               "src/overrides.css"
             ],
             "outputPath": "dist/cade-panel"

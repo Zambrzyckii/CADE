@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Cade.Adapters.Postgres.Jsonb;
 using Cade.Application.Outbox;
+using Cade.Application.Outbox.Commands;
 using Cade.Application.Outbox.Comments;
 using Cade.Application.Outbox.Issues;
 using Cade.Application.Outbox.Labels;
@@ -29,6 +30,7 @@ internal static class OutboxPayloadCodec
         PostCommentPayload p => Write(CommentDto.From(p)),
         CreateIssuePayload p => Write(CreateIssueDto.From(p)),
         CloseIssuePayload p => Write(CloseIssueDto.From(p)),
+        PostCommandPayload p => Write(CommandDto.From(p)),
         _ => throw new InvalidOperationException($"Outbox payload type {payload.GetType().FullName} is not supported."),
     };
 
@@ -45,6 +47,7 @@ internal static class OutboxPayloadCodec
                 OutboxActionType.PostComment => Read<CommentDto>(key: key, json: json).ToPayload(key),
                 OutboxActionType.CreateIssue => Read<CreateIssueDto>(key: key, json: json).ToPayload(key),
                 OutboxActionType.CloseIssue => Read<CloseIssueDto>(key: key, json: json).ToPayload(),
+                OutboxActionType.PostCommand => Read<CommandDto>(key: key, json: json).ToPayload(key),
                 _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
             };
         }

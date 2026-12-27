@@ -1,4 +1,5 @@
 using Cade.Application.Panel;
+using Cade.Application.Queue.Leases;
 using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Tasks;
 using Cade.Domain.Tasks.Lifecycle;
@@ -9,7 +10,7 @@ namespace Cade.Panel.Api.Tasks;
 internal sealed record TaskLineDto(
     TaskRefDto Task, string Kind, string State, string? MergeState, string? Reason, int Step, string? WaitsFor, int Attempt,
     int? PullRequest, string? PullRequestUrl, int Runs, decimal CostUsd, DateTimeOffset CreatedAt, DateTimeOffset StateSince,
-    bool Interrupted)
+    bool Interrupted, bool CanStop, bool StoppedByOwner)
 {
     public static TaskLineDto For(TaskRow task) => new(
         Task: TaskRefDto.For(task),
@@ -26,5 +27,7 @@ internal sealed record TaskLineDto(
         CostUsd: task.CostUsd,
         CreatedAt: task.CreatedAt,
         StateSince: task.StateSince,
-        Interrupted: task.State.IsLeased && !task.HasLiveLease);
+        Interrupted: task.State.IsLeased && !task.HasLiveLease,
+        CanStop: OwnerStop.Takes(task.State),
+        StoppedByOwner: OwnerStop.IsStopped(task.State, task.StateReason));
 }

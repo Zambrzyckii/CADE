@@ -7,6 +7,7 @@ using Cade.Application.Intake.Labels;
 using Cade.Application.Intake.OwnerComments;
 using Cade.Application.Intake.PostedComments;
 using Cade.Application.Outbox;
+using Cade.Application.Outbox.Commands;
 using Cade.Application.Outbox.Comments;
 using Cade.Application.Outbox.Issues;
 using Cade.Application.Outbox.Labels;
@@ -14,6 +15,7 @@ using Cade.Application.Ports;
 using Cade.Domain.Errors;
 using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
+using Cade.Domain.Tasks;
 using Cade.Domain.Tasks.Lifecycle;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -824,6 +826,45 @@ public sealed class IssuePollerTests : IAsyncLifetime
     {
         await WaitingAsync("awaiting_answer");
         _fixture.Scenario.Host.AddComment(5, Comment(11, "Use the new API.\n\n<!-- cade key=task/1/attempt/1/post_comment -->"));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal("awaiting_answer", await _fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal(0, await _fixture.Scalar<int>("select count(*) from owner_commands"));
+        Assert.Empty(await CommandKeysAsync());
+    }
+
+    private async Task<string> PanelCommandAsync(string text, int attempt)
+    {
+        var purpose = OutboxPurpose.For("form", "first");
+        var key = OutboxKeys.For(new TaskKey(await TaskIdAsync()), attempt, OutboxActionType.PostCommand, purpose);
+
+        return $"{text}\n\n{CommandMarker.ForKey(key)}";
+    }
+
+    [Fact]
+    public async Task A_command_of_the_panel_is_applied_without_its_marker()
+    {
+        await WaitingAsync("awaiting_answer", attempt: 2);
+        var command = await PanelCommandAsync("Use the second file.", attempt: 2);
+        _fixture.Scenario.Host.AddComment(5, Comment(11, command));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal("queued", await _fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal("Use the second file.", await _fixture.Scalar<string>("select argument from owner_commands"));
+        var spec = await _fixture.Scalar<string>("select spec from tasks");
+        Assert.EndsWith(
+            "\n## Answer from the owner (comment 11)\n> Use the second file.\n", spec, StringComparison.Ordinal);
+        Assert.DoesNotContain("<!-- cade", spec);
+    }
+
+    [Fact]
+    public async Task A_command_of_an_older_attempt_is_skipped()
+    {
+        await WaitingAsync("awaiting_answer", attempt: 2);
+        var command = await PanelCommandAsync("Use the second file.", attempt: 1);
+        _fixture.Scenario.Host.AddComment(5, Comment(11, command));
 
         await PollerFor(Sample).PollOnceAsync(Ct);
 

@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Cade.Adapters.Postgres.Outbox.Payloads;
+using Cade.Application.Intake.Commands;
 using Cade.Application.Outbox;
+using Cade.Application.Outbox.Commands;
 using Cade.Application.Outbox.Comments;
 using Cade.Application.Outbox.Issues;
 using Cade.Application.Outbox.Labels;
@@ -104,6 +106,17 @@ public sealed class OutboxPayloadCodecTests
         var json = OutboxPayloadCodec.Serialize(payload);
 
         Assert.Equal(payload, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.PostComment, json));
+    }
+
+    [Fact]
+    public void A_command_round_trips()
+    {
+        var payload = new PostCommandPayload(Repository, new IssueNumber(12), OwnerCommandKind.Fix, "/fix Rename the method.");
+
+        var json = OutboxPayloadCodec.Serialize(payload);
+
+        Assert.Contains("\"kind\":\"fix\"", json);
+        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.PostCommand, json));
     }
 
     [Fact]

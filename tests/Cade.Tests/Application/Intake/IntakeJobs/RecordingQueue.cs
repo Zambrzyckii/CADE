@@ -37,6 +37,8 @@ internal sealed class RecordingQueue : ITaskQueue
 
     public Task<TransitionResult> RetryAsync(TaskId task, CancellationToken ct) => throw new NotSupportedException();
 
+    public Task<TransitionResult> StopAsync(TaskKey task, int attempt, CancellationToken ct) => throw new NotSupportedException();
+
     public Task DeliverAsync(
         Lease lease, MergeProposal? proposal, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct) =>
         throw new NotSupportedException();

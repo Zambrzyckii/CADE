@@ -8,7 +8,7 @@ state change. `OutboxDispatcher` later runs the action. A crash between the call
 and each handler is written so that a second run changes nothing. This page describes the types the actions are made of,
 the dispatcher, the handlers and the retries. At this commit the task queue stores the actions in the transaction of a
 state change, see [Task queue](task-queue.md#transitions-and-the-outbox), and the dispatcher and the handlers of the
-seven action types exist. `TaskPipeline` writes the push, the pull request and the three gate actions in the transition of a task to `delivering`,
+eight action types exist. `TaskPipeline` writes the push, the pull request and the three gate actions in the transition of a task to `delivering`,
 see [Task pipeline](task-pipeline.md#delivery-actions). The issue ledger writes the `create_issue` actions of a split
 that the owner approved, see [Intake](intake.md#issues-cade-creates), and `TaskPipeline` writes the one of a proposed epic in
 the transition of an oversized issue task to `needs_human`, see [Intake](intake.md#the-proposed-epic). The finding store writes
@@ -17,12 +17,13 @@ the one of a filed finding with the verdict of the triage, see [Intake](intake.m
 [Task pipeline](task-pipeline.md#the-end-of-an-epic). The delivery ledger writes the label and the comment of an external
 review round with the move of the task, see [Task queue](task-queue.md#review-rounds). `OutboxDispatcherService` calls the dispatcher in a loop, see
 [Worker](worker.md#outbox-dispatcher).
+The panel writes the `post_command` action of a command of the owner, see [Panel](panel.md#commands-and-the-stop).
 
 ## How it works
 
 ### Action types
 
-`OutboxActionType` in `src/Cade.Application/Outbox/OutboxActionType.cs` has seven values.
+`OutboxActionType` in `src/Cade.Application/Outbox/OutboxActionType.cs` has eight values.
 
 | Type | Key name | What it does |
 |---|---|---|
@@ -33,13 +34,15 @@ review round with the move of the task, see [Task queue](task-queue.md#review-ro
 | `PostComment` | `post_comment` | posts a comment on an issue or a pull request |
 | `CreateIssue` | `create_issue` | opens an issue that CADE wrote, with one label |
 | `CloseIssue` | `close_issue` | posts a comment on an issue and closes it |
+| `PostCommand` | `post_command` | posts a command of the owner as a comment on an issue or a pull request |
 
 `OutboxActionTypes.KeyName` gives the key name, which is the spelling in an idempotency key. It returns the name of
 `OutboxActionTypeNames` in `src/Cade.Application/Outbox/`, the table that also spells the type in the database.
 
 ### Payloads
 
-Each type has a payload record in the sub-folder of what it writes to, and `open_pull_request` has two. A stage creates a
+Each type has a payload record in a sub-folder of `src/Cade.Application/Outbox/`, which is `Comments/`, `Commands/`,
+`Issues/`, `Labels/` or `PullRequests/`, and `open_pull_request` has two. A stage creates a
 `NewOutboxAction` with the type, the payload and an
 optional `OutboxPurpose`. The payload is an `object` there, and the type says how to read it.
 
@@ -53,9 +56,14 @@ optional `OutboxPurpose`. The payload is an `object` there, and the type says ho
 | `PostCommentPayload` | `Repository`, `Target`, `Body` without the marker |
 | `CreateIssuePayload` | `Repository`, `Body` (an `IssueBody` with the title and the fields of the issue form), `Parent`, `DependsOnKeys`, `Label` (an `IssueLabelKind`), `ApprovedByCommentId`, `ReplacesTask`, `Finding` (the `FindingKey` of a filed finding, or null) |
 | `CloseIssuePayload` | `Repository`, `Number` (an `IssueNumber`), `Comment` without the marker |
+| `PostCommandPayload` | `Repository`, `Number` (the `IssueNumber` of the issue or the pull request), `Kind` (an `OwnerCommandKind`), `Text` without the marker |
 
 `IssueTarget` names where a label or a comment goes. `IssueTarget.Issue(number)` names an issue and
 `IssueTarget.PullRequestFor(head)` names the open pull request of an agent branch, which the handler finds by its head.
+
+`PostCommandHandler` posts `Text` alone and does not read `Kind`. The codec stores `Kind` as its word of
+`OwnerCommandKindNames`, and a stored word that is no kind throws `StoredDataException` with
+`its payload kind '<word>' is unknown`.
 
 `PushMode` is `Force` or `FastForward`. `FastForward` is the mode of a push that must not replace commits on the remote branch.
 The stored payload keeps the key `fastForwardOnly`, which is true exactly for `FastForward`.
@@ -94,7 +102,7 @@ It reads the JSON back through `Parse` of each value object, so a payload edited
 cannot bypass their rules. `Deserialize` takes the idempotency key of the row and throws `StoredDataException` with the
 table `outbox_actions`, that key and the reason for a branch that does not start with `agent/`, a `null` document, a
 document with a missing field or any other value it cannot read. `Serialize` throws `InvalidOperationException` that
-names the type for any object that is not one of the eight payload records.
+names the type for any object that is not one of the nine payload records.
 
 ### Labels CADE writes
 
@@ -130,7 +138,8 @@ The issue poller calls `EnqueueForIssueAsync` for the comments and labels that b
 [Intake](intake.md). It calls `EnqueueForTaskAsync` for the failure report and the label repair of an issue task, see
 [Intake](intake.md#failure-reports), and the merge observer calls it for the label repair of a pull request, see
 [Worker](worker.md#merge-observer). `EpicLifecycle` calls it for the comments and the close of an epic, see
-[Task pipeline](task-pipeline.md#the-end-of-an-epic). `EnqueueForIssueAsync` returns how many rows it
+[Task pipeline](task-pipeline.md#the-end-of-an-epic). The panel calls it for a command of the owner and answers 409 on
+`TaskMovedOn`, see [Panel](panel.md#commands-and-the-stop). `EnqueueForIssueAsync` returns how many rows it
 inserted. `EnqueueForTaskAsync` returns an `OutboxWriteResult`,
 `Written` with how many rows it inserted, or `TaskMovedOn` with the current state when the task has moved on, which the
 issue poller and the label repair of the merge observer log at Debug as `OutboxWriteSkipped`. `EpicLifecycle` expects
@@ -177,12 +186,16 @@ the task row and not the slug.
 | `RemoveLabels` | `task/42/attempt/1/remove_labels/gate` |
 | `PostComment` | `task/42/attempt/2/post_comment/needs-human` |
 | `PostComment` of an issue | `issue/7/post_comment/no-project` |
+| `PostCommand` | `task/42/attempt/2/post_command/form-7f3b2c1a-9d4e-4f6b-8a2c-1e5d9b7c3a10` |
 | `CreateIssue` of a filed finding | `finding/7/create_issue/file` |
 | `CreateIssue` of the second child of a split | `task/42/attempt/1/create_issue/child-2` |
 | `CreateIssue` of the proposed epic of an oversized task | `task/42/attempt/1/create_issue/proposal` |
 | `CloseIssue` of an epic | `task/42/attempt/1/close_issue/children-merged` |
 | `PostComment` on an epic for a child closed without a merge | `task/42/attempt/1/post_comment/child-closed-claushh-issue-12` |
 | `PostComment` on an epic for the children that are not confirmed as opened | `task/42/attempt/1/post_comment/children-unopened` |
+
+The panel gives a command the purpose `form-<id>`, with the id of the form that sent it, so a form that is sent twice
+writes one action.
 
 The attempt is part of the key, so a retried task writes new actions and never collides with those of the earlier
 attempt. A purpose tells apart two actions of one type in one attempt, such as two comments. The children of a split
@@ -199,6 +212,21 @@ passes of the merge observer compute them again.
 marker. A comment carries it, so a handler can look the comment up by its key before it posts, because the GitHub REST
 calls for a comment accept no idempotency key. An issue that CADE creates carries it as the first line of its body for
 the same reason.
+
+`CommandMarker.ForKey(key)` in `src/Cade.Application/Outbox/Commands/CommandMarker.cs` returns
+`<!-- cade command=<key> -->`, the marker of a command of the owner. It starts with `OutboxMarker.Prefix`, so
+a posted command is never a text of a reviewer. `CommandMarker.OwnerText(body, task, attempt)` says which part of a comment
+is the text of the owner. `OwnerCommands` reads every comment of the owner through it, see
+[Intake](intake.md#owner-commands), and `ReviewRounds` finds a waiting `/fix` through it, see
+[Task pipeline](task-pipeline.md#the-external-review-round).
+
+| The body | The answer |
+|---|---|
+| holds no `<!-- cade` | the body as it is |
+| holds `<!-- cade command=task/<task key>/attempt/<attempt>/post_command/` for the task and the attempt asked about | the body without the lines that hold `<!-- cade`, with the end trimmed |
+| holds any other `<!-- cade` | `null` |
+
+The second row matches the key up to the `/` behind `post_command`, so the key of a command needs a purpose.
 
 ### Dispatcher
 
@@ -290,7 +318,7 @@ It rebuilds `IssueCreated`, `CommentPosted` or `PullRequestOpened` from the fiel
 ### Handlers
 
 `IOutboxHandler` has the `Type` it serves and `ExecuteAsync(action, secrets, ct)`, which must be safe to run again after
-a crash at any point. `AddCadeApplication` registers one handler for each of the seven types.
+a crash at any point. `AddCadeApplication` registers one handler for each of the eight types.
 
 | Handler | What it does | Why a second run is safe |
 |---|---|---|
@@ -301,6 +329,7 @@ a crash at any point. `AddCadeApplication` registers one handler for each of the
 | `PostCommentHandler` | checks the body, then posts it with the hidden marker of the idempotency key and returns the comment id in `OutboxResult.CommentPosted` | the marker is searched first, see below |
 | `CreateIssueHandler` | reads the numbers of its dependencies, checks the text, then opens the issue with the marker of the idempotency key as its first line and the label of the payload, and returns the number in `OutboxResult.IssueCreated` | the marker is searched first, see below |
 | `CloseIssueHandler` | posts the comment of the payload with the hidden marker of the idempotency key, closes the issue and returns `OutboxResult.Done` | a closed issue is left alone and the marker is searched first, see below |
+| `PostCommandHandler` | checks the text, then posts it with the hidden command marker of the idempotency key on the number of the payload and returns the comment id in `OutboxResult.CommentPosted` | the marker is searched first, see below |
 
 `IssueTargetResolver` in `src/Cade.Application/Outbox/Issues/IssueTargetResolver.cs` turns the `IssueTarget` of a label or
 comment payload into a number. An issue target is that number. A pull request target is the number of the open pull
@@ -332,6 +361,10 @@ A crash after GitHub created the comment and before the action was marked done t
 repeated action finds the marker and returns the same id. The author check matters on a public repository, because the
 keys are predictable. Without it a stranger could post a comment with a guessed marker, and the action would count
 that comment as its own post and never post.
+
+`PostCommandHandler` (`src/Cade.Application/Outbox/Commands/PostCommandHandler.cs`) takes the same steps with three
+differences. It checks `Text`, it takes the number from the payload and resolves no `IssueTarget`, and its marker is
+`CommandMarker.ForKey(action.IdempotencyKey)`. A command with a secret or a CADE marker is therefore never posted.
 
 `CreateIssueHandler` (`src/Cade.Application/Outbox/Issues/CreateIssueHandler.cs`) does these steps.
 
@@ -423,10 +456,10 @@ A `TransientException` and any handler failure that is no `EnvironmentException`
 | 4th | 3 | stays `pending`, plus 80 s |
 | 5th | 4 | `failed` |
 
-Each failure adds one to `attempts` and keeps the error in `last_error`. A `failed` action also ends the task attempt.
-Every `pending` action of the same task and attempt becomes `skipped`, and a task in `delivering` becomes `needs_human`
-with the reason `outbox action <key name> failed: <error>` and a new `state_since`. A task in another state is not
-changed, with one exception below. A `failed` action of an issue ends nothing else. A `failed` action of a finding ends
+Each failure adds one to `attempts` and keeps the error in `last_error`. A `failed` action of a task also ends the task
+attempt, except a `post_command`. Every `pending` action of the same task and attempt becomes `skipped`, and a task in
+`delivering` becomes `needs_human` with the reason `outbox action <key name> failed: <error>` and a new `state_since`. A
+task in another state is not changed, with one exception below. A `failed` action of an issue ends nothing else. A `failed` action of a finding ends
 nothing else either. The finding keeps its verdict `file` without an issue, its decision stays open, and no code files it
 again.
 
@@ -436,6 +469,11 @@ and the poller reports it on the issue. The claim recognizes the comment by its 
 builds, and not by its type. The label of the proposal and the label repairs of the poller are task actions in
 `awaiting_decision` too, and none of them ends a decision that the owner can already read. The comment and the labels of a
 held workflow change have other keys, so that task stays in `awaiting_decision`.
+
+A command of the owner belongs to no delivery. A `failed` `post_command` therefore changes its own row only. It skips no
+action that waits and parks no task, also not one in `delivering`. A waiting `post_command` is still `skipped` when
+another action of its attempt fails for good and skips the rest, and when a stop of the owner takes the attempt, see
+[Task queue](task-queue.md#stop).
 
 The epic of an approved split is a task in another state, because `/approve` closes it before its `create_issue`
 actions run. `EpicLifecycle` names the children of the failed and the skipped actions in one comment on the epic, see
@@ -447,7 +485,7 @@ actions run. `EpicLifecycle` names the children of the failed and the skipped ac
 | The worker dies while a handler runs | the connection closes and Postgres releases the row lock. The action is claimed again and the handler runs again |
 | There is no handler for the type | the action is `failed` at once with `no handler for <key name>` |
 | A handler throws a `StateChangedException`, an `UnavailableException` or a `StoredDataException`, such as `OutboxRefusedException` or `PushRejectedException` | the action is `failed` at once with the message and no retry, and the dispatcher logs a warning. `attempts` is one more than before. The rules for a task, an issue and a finding are the same as for the fifth failure |
-| The payload cannot be read | `ClaimNextAsync` does not return the action. In the transaction that read it, it marks the action `failed` with `could not read the payload: <message>`, skips the pending actions of the task and attempt, moves a `delivering` task or an epic that lost its proposal to `needs_human`, commits and goes on to the next eligible action. Otherwise a hand-edited row would roll back on every poll and block its task with no signal |
+| The payload cannot be read | `ClaimNextAsync` does not return the action. In the transaction that read it, it marks the action `failed` with `could not read the payload: <message>`, skips the pending actions of the task and attempt, moves a `delivering` task or an epic that lost its proposal to `needs_human`, commits and goes on to the next eligible action. Otherwise a hand-edited row would roll back on every poll and block its task with no signal. An unreadable `post_command` is marked `failed` too, and it skips and moves nothing |
 | A handler message contains a token | `SecretSet.Redact` replaces it with `***` before the message reaches `last_error`, the task reason or the log. The log gets the redacted text and never the exception object |
 | The secrets file cannot be loaded | `ISecretStore.TryRead` reports it before the handler runs. `SecretSet.Empty.Redact` replaces every token of a known format in the message of the failure with `***` before the message reaches `last_error`, the task reason or the log, and the action fails with it and retries with the backoff of `OutboxRetryPolicy`, as for a handler failure that is no `EnvironmentException`. The fifth failure fails the action for good |
 | The release of a git directory fails after the commit | the dispatcher logs it and returns `true`. The git directory stays on disk |
@@ -457,14 +495,16 @@ actions run. `EpicLifecycle` names the children of the failed and the skipped ac
 | Class | What it covers |
 |---|---|
 | `OutboxKeysTests` | the key with and without a purpose, the refusal of a purpose that breaks the grammar by `OutboxPurpose.For`, the key of an issue, the unchanged key of every purpose builder and fixed purpose, and the marker text |
-| `OutboxPayloadCodecTests` | the round trip of a push, a pull request, a comment and a remove labels payload, a fast forward push, a push without the flag read as `Force`, a stored `fastForwardOnly` read as its `PushMode`, an update pull request payload, both pull request payloads with their stored JSON, a pull request payload without `updateOnly` read as `OpenPullRequestPayload`, a tampered branch, a missing field, a `null` document, an unknown payload type, the refusal of the label `agent` and a NUL character in a comment body written as U+FFFD |
+| `OutboxPayloadCodecTests` | the round trip of a push, a pull request, a comment and a remove labels payload, a fast forward push, a push without the flag read as `Force`, a stored `fastForwardOnly` read as its `PushMode`, an update pull request payload, a command of the kind `fix`, both pull request payloads with their stored JSON, a pull request payload without `updateOnly` read as `OpenPullRequestPayload`, a tampered branch, a missing field, a `null` document, an unknown payload type, the refusal of the label `agent` and a NUL character in a comment body written as U+FFFD |
 | `OutboxIssueActionsTests` | against `cade-postgres`. Issue actions are written once per key and run in `seq` order, task actions outside a lease need the expected state and follow the highest `seq`, concurrent writers never share a `seq`, an issue action completes without touching a task, and a failed issue action skips nothing else |
-| `PostgresOutboxStoreTests` | against `cade-postgres` with the Postgres trait. A task write for a task that moved on returns `TaskMovedOn` with the current state and writes nothing |
+| `PostgresOutboxStoreTests` | against `cade-postgres` with the Postgres trait. A task write for a task that moved on returns `TaskMovedOn` with the current state and writes nothing, and a `post_command` that fails for good leaves the label action behind it `pending` and its task `delivering` |
 | `EnumNamesTests` | the round trip and the spelling of the outbox type names |
 | `OutboxDispatcherTests` | against `cade-postgres` with the Postgres trait. A pending action runs once and is marked done, a later action waits for the earlier one, the last action delivers the task and records the pull request and the pushed sha, an update-only completion that leaves a closed `merge_state` closed, a plain completion after a close that sets it back to `open`, an action of an older attempt that changes no column of the task, the git directory is released, a failure backs off, unreadable secrets back off without running the handler, the fifth failure fails the task and skips the rest, a missing handler and an unreadable payload fail at once, an error text and the log never hold a token, a crash after the GitHub call does not repeat the side effect, two dispatchers never run the same action, a cancelled dispatch counts no attempt, a refused action and a `StateChangedException` fail without a retry, a forced push that the remote rejects fails without a retry through the real handler, a `TransientException` backs off while the other three categories fail at once, a comment id is stored in the result, `Done`, `PullRequestOpened` and `CommentPosted` each complete the claim with their result document, the workspaces in use are those of `delivering` and `needs_human` tasks, and a delivery continues a readable stored trace and still runs with a `traceparent` that cannot be read |
 | `OutboxRetryPolicyTests` | the backoff of 10, 20, 40 and 80 seconds and no retry after the fifth failure |
 | `PushBranchHandlerTests` | the handler pushes the commit of the payload to a bare remote, refuses a workspace outside the data root without pushing, lets the `PushRejectedException` of a push that is not a fast-forward through with the text of the ancestry check, and lets the `PushRejectedException` of a rejected force push through |
 | `IssueActionHandlerTests` | the comment carries the key marker, a comment found by its marker is not posted again and returns the same id, a comment with the marker by another user does not count as posted, a body that holds a CADE marker is refused, a pull request target finds the open pull request, a gone pull request target throws `StateChangedException`, a token, an `sk-ant-` pattern and an oversized body hold the comment back, labels are added and removed, and a created issue starts with its marker, lists the number of its done dependency, carries the label `agent` and parses as a task with no problem although its goal quotes a `### Goal` line. An issue of a filed finding starts with its marker, carries only `agent:proposed`, parses as a task and holds the text, the path and the evidence of the finding quoted inside the fence, and its payload with the label kind `Start` is refused although it has an approving comment |
+| `CommandMarkerTests` | a body without a marker comes back as it is, a command of the asked task and attempt loses the line of its marker, and a command of another attempt or task and a comment with the marker of CADE give `null` |
+| `PostCommandHandlerTests` | a command that runs twice gives one comment with the marker of its key and the same id both times, and a text with a CADE marker or a token is refused without a comment |
 | `WritableLabelTests` | `WritableLabel.Parse` refuses the label `agent` with `InvalidInputException` and the rule in the message and accepts `agent:proposed`, and a `CreateIssuePayload` with `IssueLabelKind.Start` and no approving comment throws `InvalidInputException` while one with `Proposed` does not |
 | `CommentTextTests` | the fence is longer than any backtick run, short text gets three backticks, an inline code span is longer than any backtick run and is padded at a backtick, the fence lines stand alone, a cut keeps whole lines within the limit, and a cut is never longer than the limit for any limit up to 300 bytes |
 | `PullRequestPublisherTests` | the first publish creates the pull request, a second publish with another body updates the body instead of creating one, the same body is not updated again, and one finder of `GitHubRepositoryHost` serves the publisher with the base of the draft and `IssueTargetResolver` with no base |

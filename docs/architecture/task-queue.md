@@ -38,6 +38,7 @@ application, so every worker agrees on one time. A duration crosses the port as 
 | `ITaskQueue` | `RequeueAsync` | returns a leased task to the queue, or to `needs_human` at the attempt limit. With `spendsAttempt` false it spends no attempt |
 | `ITaskQueue` | `ReapAsync` | takes back every task whose lease expired |
 | `ITaskQueue` | `RetryAsync` | moves a `needs_human` task back to `queued` |
+| `ITaskQueue` | `StopAsync` | takes the lease from one attempt and moves the task to `needs_human` |
 | `IDeliveryLedger` | `OpenDeliveriesAsync` | lists the tasks whose pull request is open |
 | `IDeliveryLedger` | `RecordPullRequestStateAsync` | records that a pull request was merged or closed and writes the actions that go with it |
 | `IDeliveryLedger` | `EpicsAsync` | lists the closed epics with an approved split and no `close_issue` action, with their children that are not epics and the titles of the children that are not confirmed as opened |
@@ -312,6 +313,40 @@ with the private `StateOfAsync` of `PostgresTaskQueue` and returns `NotApplicabl
 id. A task in any other state is left unchanged. The command `cade retry` calls it and turns the result into its three
 answers, see [Setup](../operations/setup.md#retry-a-task).
 
+### Stop
+
+`StopAsync` takes the `TaskKey` of a task and an attempt. It acts when the task is at that attempt and in one of
+`OwnerStop.States` in `src/Cade.Application/Queue/Leases/OwnerStop.cs`, which are `queued` and the five leased states.
+`StopSql` holds its two statements, which run in one transaction. The first locks the row of the task before it decides,
+and the second runs only for an applied stop.
+
+| Situation | Result | What is written |
+|---|---|---|
+| no task has the key | `Missing` | nothing |
+| the named attempt is the attempt of the task and the state is `queued` or leased | `Applied` from that state to `needs_human` | see below |
+| another attempt, or any other state | `NotApplicable` with the current state | nothing |
+
+An applied stop sets `status` to `needs_human`, `status_reason` to `stopped by the owner` (`OwnerStop.Reason`) and
+`state_since` to `now()`, and it clears `lease_owner` and `lease_expires_at`. `attempt`, `max_attempt` and `retried_at`
+stay. The holder of the lease loses it, so its next `RenewAsync` and every other write under that lease throw
+`LeaseLostException`. A second stop of the same attempt is `NotApplicable`.
+
+An applied stop writes no new outbox action. It marks every `pending` `post_command` action of the task and the attempt as
+`skipped`, so that a waiting `/retry` of the page cannot start the stopped task again. Actions of another type or of another
+attempt stay as they are. The second statement takes its rows with `for update skip locked`, because the dispatcher holds
+the lock of a row while it talks to GitHub, and a stop neither waits for GitHub nor forms a deadlock with it. So a command
+that is being posted in that very moment is not skipped. It still goes out, with this try or a later one, and the poller
+applies it when its comment is newer than the stop.
+
+A review run that finishes after the stop and before a renewal finds the lease lost still stores its verdict with
+`IRunEvidenceStore.SaveVerdictAsync` and its findings with `IFindingStore.RecordAsync`, because neither write names the
+lease. The night triage takes the findings of a repository that no triage has judged, whatever the state of their task,
+so a later triage can file these too.
+
+Only a claim raises `attempt`. A task that was retried and not claimed since is `queued` with the old number, so a stop
+that names that number takes it out of the queue again. The panel calls `StopAsync` for `POST /api/tasks/{key}/stop`, see
+[Panel](panel.md#commands-and-the-stop). No command of the worker calls it.
+
 ### Dependencies and merges
 
 A task waits until every task it depends on is merged. The merge observer reads the pull requests from GitHub and
@@ -543,22 +578,28 @@ later, so its end is `state_since` plus that time. `ReviewRounds` reads a window
 [Task pipeline](task-pipeline.md#the-external-review-round). Two operations of `IDeliveryLedger` serve it.
 
 `ClosedReviewWindowsAsync` takes the time `closedBefore`, which is now minus the length of the window. It returns one
-`ReviewWindow` for each task in `delivered` whose `merge_state` is `open`, whose `state_since` is before `closedBefore`
-and that has no `review_rounds` row for its `pull_request_number`, by task id. `ListensToOwner` of the window is true when
-an `issues` row names the task.
+`ReviewWindow` for each task in `delivered` whose `merge_state` is `open`, whose `state_since` is before `closedBefore`,
+that has no `review_rounds` row for its `pull_request_number` and no `post_command` action of its attempt with the status
+`pending`, by task id. `Attempt` of the window is the attempt of the task, and `ListensToOwner` is true when an `issues`
+row names the task.
 
 `RecordReviewRoundAsync` takes the `ReviewRound`, the appendix for the spec and the actions. It runs in one transaction.
 
-1. It inserts the `review_rounds` row with `on conflict (task_id, pull_request_number) do nothing`. When the pull request
+1. It locks the row of the task with `for update`. `EnqueueForTaskAsync` takes the same lock, so a command of the page is
+   either stored before the next step looks, or is checked against the task as this transaction leaves it.
+2. It looks for a `post_command` row of the task and its attempt whose payload has the kind `fix`, whose `status` is
+   `pending` or `done` and whose `created_at` is not before `state_since`. When there is one, it writes nothing, not even a
+   `review_rounds` row, and the result is `FixWaits`.
+3. It inserts the `review_rounds` row with `on conflict (task_id, pull_request_number) do nothing`. When the pull request
    already has a row, it returns `Recorded` and changes nothing.
-2. A round without a text ends here. The row is kept with `started` false, and the result is `Recorded`.
-3. One update moves the task from `delivered` to `queued` when its `merge_state` is `open` and its `pull_request_number` is
+4. A round without a text ends here. The row is kept with `started` false, and the result is `Recorded`.
+5. One update moves the task from `delivered` to `queued` when its `merge_state` is `open` and its `pull_request_number` is
    the one of the round. It appends the appendix to `spec`, sets `state_since` and `available_at` to `now()`, clears
    `status_reason`, sets `continuation_source` to `external_review` and sets `max_attempt` to `attempt` plus 3 with the
-   constant `RetryGrant`. The check and the move are one statement, so an owner command that locked the row first wins.
-4. When the update matched no row, the task has moved on. The row gets `started` false, no action is written, and the
+   constant `RetryGrant`. An owner command that locked the row before step 1 has moved the task by now, so it wins.
+6. When the update matched no row, the task has moved on. The row gets `started` false, no action is written, and the
    result is `TaskMovedOn`.
-5. Otherwise it writes the actions with the attempt of the task, with the same insert as `TransitionAsync`, and the result
+7. Otherwise it writes the actions with the attempt of the task, with the same insert as `TransitionAsync`, and the result
    is `Started`.
 
 `owner_commands` holds no row for a round, because it holds the owner's words alone.
@@ -610,7 +651,7 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | A worker writes after its lease was taken over | `LeaseLostException`, nothing is written |
 | A worker writes from a state the task has left | The state in the fence does not match, so `LeaseLostException` |
 | A transition outside the table | `InvalidOperationException` from `TaskTransitions.Ensure`, nothing is written |
-| An outbox payload is not one of the eight payload records | `InvalidOperationException` from `OutboxPayloadCodec`, and the state change rolls back with it |
+| An outbox payload is not one of the nine payload records | `InvalidOperationException` from `OutboxPayloadCodec`, and the state change rolls back with it |
 | A dependency or the parent does not exist | `InvalidInputException`, nothing is inserted |
 | A pull request state is recorded for a task that is no longer `open` | Nothing is written, so the first recorded state stands |
 | The review run of a proposal has no `recordedAt` | `DeliverAsync` throws `InvalidOperationException`, the task stays `gated` and nothing is written |
@@ -618,6 +659,7 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | The task has an open merge decision and the attempt makes no proposal | `DeliverAsync` delivers and leaves the row as it is |
 | The task moved on between the read of its review window and the record of the round | `RecordReviewRoundAsync` returns `TaskMovedOn`, the row stays with `started` false, no action is written, and the pull request gets no other round |
 | A pull request already has a `review_rounds` row | `RecordReviewRoundAsync` returns `Recorded` and changes nothing |
+| A fix of the page is `pending` or `done` for the attempt when its round is recorded | `RecordReviewRoundAsync` returns `FixWaits` and writes nothing, so a later pass reads the window again |
 | The plan run of a split has no recorded split | `ProposeSplitAsync` throws `InvalidOperationException`, the task stays `running` and nothing is written |
 | The id of a new task is already used by a task with another source or external id | `InvalidInputException` with `Task <id> already exists for another issue or file.`, and nothing is inserted |
 | A file task has the id of an issue task | `InvalidInputException`, and nothing is inserted |
@@ -636,6 +678,7 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | Class | What it covers |
 |---|---|
 | `PostgresTaskQueueTests` | enqueue twice, the stored kind, priority, parent and dependencies, the refused feature and unknown dependency, claim order and the lease it sets, the spec read back, a dependency that is not yet merged, the three partial pull request rows that the claim refuses as stored data, a pushed commit without a pull request that starts fresh, 20 concurrent claims, renew, the fence on renew and transition, the lease kept or cleared, the order and keys of the actions, one row for a repeated action, the rollback of a failed transition, requeue below and at the limit, the requeue without a spent attempt that keeps the attempt budget after a delay, raises `max_attempt` and queues even on the last attempt and that throws for a lost lease, the reaper, retry, the `TransitionResult` of each case of retry, and the database accepting every state name, which retry reads back |
+| `PostgresTaskQueueStopTests` | a stop takes the lease and names the reason, takes a task in the queue, changes nothing for another attempt or for a state outside `OwnerStop.States`, and is `Missing` for a key that no task has. An applied stop skips the `pending` `post_command` of its attempt only, one of another attempt changes no action, and a stop returns while another transaction holds the row of a command |
 | `PostgresIssueLedgerTests` | the `TransitionResult` of each case of close and an owner command |
 | `DeliveryDecisionTests` | the decision written with the delivery and not at all for a lease of another holder, the proposal time that is the verdict time and not the delivery time, one decision row after a second delivery of an open pull request, the rewrite of the open proposal with no pull request, with an open one and with a closed one, no decision without a proposal, the rollback for a review run without a verdict, and the reviewed commit written with the proposal and compared with the merged head, so that an owner push followed by a continuation without a `fix` command is merged after changes, a `/fix` without a new commit is merged after changes too, and a plain merge is merged as is |
 | `MergeStateTests` | a merge at the reviewed commit after a `fix` command is merged after changes, also when the command was written after the merge and applied before the merge was recorded, a merge with only `answer` and `retry` commands stays merged as is, a `fix` command of another task changes nothing, a close after a `fix` command stays closed, the `remove_labels` action of a finished pull request with its key and none for an open one or a second state, a merge at the pushed commit and after the owner's commits, a closed pull request, a merged dependency that makes its dependent claimable, a closed one after which `ParkBlockedTasksAsync` sends its queued dependents, a retried dependent and a task enqueued after the close to `needs_human`, tasks without a closed dependency that it leaves alone, an open state that changes nothing, a second state that leaves the first, the list of open deliveries, the state, the attempt and `state_since` that each delivery carries, and the `StoredDataException` of an open delivery without `pushed_sha` |

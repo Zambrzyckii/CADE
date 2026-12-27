@@ -47,17 +47,11 @@ internal static class OwnerCommandSql
             transaction,
             ct);
 
-    internal static bool Fits(OwnerCommandKind kind, TaskState state, CommandTargetRow task) => kind switch
+    internal static bool Fits(OwnerCommandKind kind, TaskState state, CommandTargetRow task)
     {
-        OwnerCommandKind.Answer => state == TaskState.AwaitingAnswer,
-        OwnerCommandKind.Retry => state == TaskState.NeedsHuman,
-        OwnerCommandKind.Fix => FitsFix(state, task),
-        OwnerCommandKind.Approve or OwnerCommandKind.Reject => state == TaskState.AwaitingDecision && task.OpenSplit,
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
-    };
-
-    private static bool FitsFix(TaskState state, CommandTargetRow task) =>
-        state == TaskState.Delivered && task.MergeState == PullRequestStateNames.Name(PullRequestState.Open);
+        var pullRequestOpen = task.MergeState == PullRequestStateNames.Name(PullRequestState.Open);
+        return OwnerCommandKinds.Takes(kind, state, pullRequestOpen, task.OpenSplit);
+    }
 
     internal static async Task DecideSplitAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, OwnerCommand command, CancellationToken ct)

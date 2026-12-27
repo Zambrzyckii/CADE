@@ -5,4 +5,5 @@ public enum ReviewRoundResult
     Started,
     Recorded,
     TaskMovedOn,
+    FixWaits,
 }

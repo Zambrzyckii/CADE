@@ -1,6 +1,7 @@
 using Cade.Application.Intake.Commands;
 using Cade.Application.Intake.OwnerComments;
 using Cade.Application.Outbox;
+using Cade.Application.Outbox.Commands;
 using Cade.Application.Outbox.Comments;
 using Cade.Application.Outbox.Issues;
 using Cade.Application.Outbox.Labels;
@@ -77,6 +78,12 @@ public sealed class ReviewRounds(
             Request: FixBriefs.ForExternalReview(texts));
         var result = await ledger.RecordReviewRoundAsync(
             round, SpecAppendix.ForExternalReview(texts), round.Started ? StartedActionsFor(window) : [], ct);
+        if (result == ReviewRoundResult.FixWaits)
+        {
+            Log.ReviewWindowLeft(logger, window.PullRequestNumber.Value, window.Task.Value);
+            return;
+        }
+
         Log.ReviewWindowRead(logger, window.PullRequestNumber.Value, window.Task.Value, texts.Count, result);
     }
 
@@ -141,9 +148,14 @@ public sealed class ReviewRounds(
 
     private static bool IsWaitingFix(IssueCommentSnapshot comment, ReviewWindow window)
     {
-        var isNewAndForeign = comment.CreatedAt > window.StateSince && !IsOwn(comment);
+        if (comment.CreatedAt <= window.StateSince)
+        {
+            return false;
+        }
 
-        return isNewAndForeign && OwnerComment.Parse(comment.Body) is FixComment;
+        var text = CommandMarker.OwnerText(comment.Body, window.TaskKey, window.Attempt);
+
+        return text is not null && OwnerComment.Parse(text) is FixComment;
     }
 
     private static bool IsOwn(IssueCommentSnapshot comment) =>

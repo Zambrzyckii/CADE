@@ -18,6 +18,26 @@ export async function readAnswer<T>(path: string, stop: AbortSignal): Promise<T>
   return (await response.json()) as T;
 }
 
+// The refusal in the words of the panel, or null when the write was taken.
+export async function sendJson(path: string, body: unknown): Promise<string | null> {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(answerTimeoutMs),
+  });
+  if (response.ok) {
+    return null;
+  }
+
+  const words = await errorOf(response);
+  if (words === null) {
+    throw new Error(`${path} answered ${response.status}`);
+  }
+
+  return words;
+}
+
 async function errorOf(response: Response): Promise<string | null> {
   try {
     const body = (await response.json()) as { error?: unknown } | null;

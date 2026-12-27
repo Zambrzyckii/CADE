@@ -46,6 +46,7 @@ internal sealed class RunScenario : IAsyncDisposable
     private readonly StorageLayout _layout;
     private ISandboxRuntime? _runtime;
     private string _repository = "test/sample";
+    private string _taskText = ValidTask;
     private int _timeoutSeconds = 60;
     private string? _createFailure;
     private string? _archiveFailure;
@@ -237,6 +238,12 @@ internal sealed class RunScenario : IAsyncDisposable
         return this;
     }
 
+    public RunScenario WithTaskText(string markdown)
+    {
+        _taskText = markdown;
+        return this;
+    }
+
     public RunScenario WithVerifiers(string json) => WithHarnessFile("projects/sample/verifiers.json", json);
 
     public RunScenario WithHarnessFile(string relativePath, string content)
@@ -323,7 +330,7 @@ internal sealed class RunScenario : IAsyncDisposable
     }
 
     private ImplementRequest TaskRequest() => new(
-        TaskSpec.Parse(TaskId.Parse(TaskName), ValidTask, "scenario task"),
+        TaskSpec.Parse(TaskId.Parse(TaskName), _taskText, "scenario task"),
         RepositoryId.Parse(_repository),
         BranchName.Parse("main"),
         SampleRun.Lease());

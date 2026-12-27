@@ -3,11 +3,14 @@
 .mt14 { margin-top: 14px; }
 .mt20 { margin-top: 20px; }
 .mt44 { margin-top: 44px; }
+.mb20 { margin-bottom: 20px; }
+.ph2sub { margin: -8px 0 18px; }
 .pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .ml10 { margin-left: 10px; }
 .mr10 { margin-right: 10px; }
 .ml12 { margin-left: 12px; }
 .block { display: block; }
+.contents { display: contents; }
 .wait { color: var(--wait); }
 .clip { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .fstar .clip { white-space: nowrap; }
@@ -36,6 +39,7 @@
 }
 /* Roles and states come last, so that they win over the default colour of a part. */
 .r-writer { --c: var(--writer); } .r-reviewer { --c: var(--reviewer); } .r-checks, .r-cade { --c: var(--checks); } .r-planner { --c: var(--planner); } .r-sweep { --c: var(--sweep); } .r-triage { --c: var(--triage); }
+.r-you { --c: var(--paper); }
 .t-work { --c: var(--writer); } .t-wait { --c: var(--wait); } .t-good { --c: var(--ok); } .t-bad { --c: var(--bad); } .t-idle { --c: var(--dust); }
 .avatar.off, .agent .avatar.off { --c: var(--faint); }
 /* Set by the script when the visitor asked the system for less motion. */

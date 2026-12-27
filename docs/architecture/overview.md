@@ -2,7 +2,8 @@
 
 ## Purpose
 
-CADE is one worker process in front of a Postgres queue, and a [panel](panel.md), a second process that only reads. The
+CADE is one worker process in front of a Postgres queue, and a [panel](panel.md), a second process that shows the work
+and takes commands and stops of the owner. The
 operator enqueues task files, or opens issues in a
 repository that intake reads, see [Intake](intake.md). The worker claims the tasks, runs each one in a Docker sandbox
 through the task pipeline and delivers the result as a pull request. This page shows
@@ -49,8 +50,8 @@ exit. The state of the queue lives in Postgres, so a worker that stops or dies l
 [Task queue](task-queue.md) and [Worker](worker.md).
 
 The panel is not part of the diagram. It is the process of `src/Cade.Panel`, started on its own, and a second reader of
-`Cade:Postgres` and of `Cade:Kafka`. It reads the database and the run events that the worker sends to Kafka, see
-[Panel](panel.md).
+`Cade:Postgres` and of `Cade:Kafka`. It reads the database and the run events that the worker sends to Kafka, and it
+writes a command or a stop of the owner to the database, see [Panel](panel.md#commands-and-the-stop).
 
 ### The commands
 

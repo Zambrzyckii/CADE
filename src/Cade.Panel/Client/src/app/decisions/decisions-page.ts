@@ -10,7 +10,8 @@ import { DecisionCard } from './decision-card';
   templateUrl: './decisions-page.html',
 })
 export class DecisionsPage {
-  private readonly answer = polled<DecisionsResponse>('/api/decisions').value;
+  private readonly answer = polled<DecisionsResponse>('/api/decisions');
 
-  protected readonly cards = computed(() => this.answer()?.cards);
+  protected readonly refresh = this.answer.refresh;
+  protected readonly cards = computed(() => this.answer.value()?.cards);
 }

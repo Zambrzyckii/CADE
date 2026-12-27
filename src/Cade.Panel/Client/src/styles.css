@@ -56,6 +56,8 @@ code, .code { font: 15px/1.5 var(--mono); overflow-wrap: anywhere; }
 .btn.dark { background: var(--ash); border: 1px solid var(--rule); }
 .btn.dark:hover { border-color: var(--dust); }
 .btn.small { height: 38px; padding: 0 16px; font-size: 15px; }
+.btn.danger { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, var(--rule)); }
+.btn.danger:hover { border-color: var(--bad); }
 .tlink { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; }
 .tlink svg { transition: transform .25s var(--ease); }
 .tlink:hover svg { transform: translateX(4px); }

@@ -13,7 +13,7 @@ public sealed class Run
 
     private Run(
         RunId id, RunKind kind, TaskSpec task, RepositoryId repository, BranchName baseBranch, DateTimeOffset startedAt,
-        JobKey? job)
+        JobKey? job, int? attempt)
     {
         Id = id;
         Kind = kind;
@@ -23,6 +23,7 @@ public sealed class Run
         Branch = AgentBranch.For(task.Id);
         StartedAt = startedAt;
         Job = job;
+        Attempt = attempt;
     }
 
     public RunId Id { get; }
@@ -40,6 +41,8 @@ public sealed class Run
     public DateTimeOffset StartedAt { get; }
 
     public JobKey? Job { get; }
+
+    public int? Attempt { get; }
 
     public Workspace? Workspace { get; private set; }
 
@@ -59,16 +62,17 @@ public sealed class Run
             BaseBranch: BaseBranch,
             BaseCommit: Workspace?.BaseCommit,
             Kind: Kind,
-            Job: Job);
+            Job: Job,
+            Attempt: Attempt);
 
     public static Run Start(
         RunKind kind, TaskSpec task, RepositoryId repository, BranchName baseBranch, DateTimeOffset startedAt,
-        int sequence = 1, JobKey? job = null)
+        int sequence = 1, JobKey? job = null, int? attempt = null)
     {
         EnsureOwner(kind, job);
         return new Run(
             id: RunId.For(task.Id, startedAt, RoleOf(kind), sequence), kind: kind, task: task, repository: repository,
-            baseBranch: baseBranch, startedAt: startedAt, job: job);
+            baseBranch: baseBranch, startedAt: startedAt, job: job, attempt: attempt);
     }
 
     public void AttachWorkspace(Workspace workspace) => Workspace = Once(Workspace, workspace, "workspace");

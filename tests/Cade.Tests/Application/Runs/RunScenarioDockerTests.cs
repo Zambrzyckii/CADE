@@ -1,11 +1,13 @@
 using System.Runtime.Versioning;
 using Cade.Adapters.Local.Runs;
+using Cade.Application.Ports.Runs;
 using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
 using Docker.DotNet;
 using Docker.DotNet.Models;
 using LibGit2Sharp;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Cade.Tests.Application.Runs;
 
@@ -110,5 +112,20 @@ public sealed class RunScenarioDockerTests
                 }
             },
             TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task A_line_of_the_task_picks_the_scenario()
+    {
+        const string task =
+            "# Update the readme file\n\n## Goal\nChange it.\ncade-fake-script: question\n\n"
+            + "## Acceptance criteria\n- Done.\n\n## Kind\nchore\n";
+        await using var scenario = RunScenario.InDocker().WithTaskText(task);
+
+        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(RunOutcome.NoChanges, run.Outcome);
+        var handoffs = scenario.Services.GetRequiredService<IHandoffStore>();
+        Assert.Equal(ScriptedSandboxRuntime.QuestionText.Trim(), handoffs.ReadQuestion(run.Report.Record.Identity.Run));
     }
 }

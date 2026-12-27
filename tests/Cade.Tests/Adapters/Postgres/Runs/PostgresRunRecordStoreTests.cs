@@ -43,6 +43,14 @@ public sealed class PostgresRunRecordStoreTests : IAsyncLifetime
             Ct);
     }
 
+    private async Task MoveTaskToAttemptAsync(int attempt)
+    {
+        await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
+        await connection.ExecuteAsync(
+            new CommandDefinition(
+                "update tasks set attempt = @attempt where slug = 't1'", new { attempt }, cancellationToken: Ct));
+    }
+
     private async Task<StoredRunRow> ReadRowAsync()
     {
         await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
@@ -99,18 +107,26 @@ public sealed class PostgresRunRecordStoreTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Row_takes_the_attempt_of_the_task()
+    public async Task Row_takes_the_attempt_of_its_lease()
     {
         await EnqueueTaskAsync();
-        await using (var connection = await _database.DataSource.OpenConnectionAsync(Ct))
-        {
-            await connection.ExecuteAsync(
-                new CommandDefinition("update tasks set attempt = 2 where slug = 't1'", cancellationToken: Ct));
-        }
+        await MoveTaskToAttemptAsync(3);
+        var record = SampleRun.Record(RunOutcome.NoChanges) with { Identity = SampleRun.Identity() with { Attempt = 2 } };
+
+        await _store.SaveAsync(record, Ct);
+
+        Assert.Equal(2, (await ReadRowAsync()).Attempt);
+    }
+
+    [Fact]
+    public async Task Row_without_an_attempt_takes_the_one_of_the_task()
+    {
+        await EnqueueTaskAsync();
+        await MoveTaskToAttemptAsync(3);
 
         await _store.SaveAsync(SampleRun.Record(RunOutcome.NoChanges), Ct);
 
-        Assert.Equal(2, (await ReadRowAsync()).Attempt);
+        Assert.Equal(3, (await ReadRowAsync()).Attempt);
     }
 
     [Fact]

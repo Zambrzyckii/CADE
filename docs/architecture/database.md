@@ -14,7 +14,10 @@ The issue ledger sets the decision of an `approve_split` row when the owner answ
 [Task queue](task-queue.md#owner-commands).
 The queries of the panel read `tasks`, `issues`, `runs`, `decisions`, `findings` and `jobs` and never write, see
 [Panel](panel.md). The span store writes `spans` and the span queries read it, see [`spans`](#spans). The statistics
-queries read six tables and never write, see [What the Statistics page reads](#what-the-statistics-page-reads).
+queries read six tables and never write, see [What the Statistics page reads](#what-the-statistics-page-reads). The
+command queries read `tasks`, `issues`, `outbox_actions` and `owner_commands` and never write, see
+[What is read of commands](panel.md#what-is-read-of-commands). The panel itself writes only through
+`IOutboxStore.EnqueueForTaskAsync` and `ITaskQueue.StopAsync`, see [Panel](panel.md#commands-and-the-stop).
 
 ## How it works
 
@@ -73,7 +76,7 @@ a wrong password, passes unchanged.
 
 ### Schema
 
-The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`, changed by eight migrations.
+The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`, changed by nine migrations.
 `0002_review_outcome.sql` adds `reviewed` to the `check` constraint `runs_outcome_check` of `runs.outcome`.
 `0003_intake.sql` adds the tables `issues` and `owner_commands`, the columns `tasks.labels` and `tasks.state_since`,
 and the actions of an issue and the type `remove_labels` in `outbox_actions`.
@@ -103,6 +106,8 @@ table `findings`, and with the verdicts of a triage also `outbox_actions.finding
 `0008_outbox_traceparent.sql` adds the nullable column `outbox_actions.traceparent`, see
 [Telemetry](telemetry.md#the-delivery-belongs-to-the-attempt).
 `0009_spans.sql` adds the table [`spans`](#spans).
+`0010_post_command.sql` adds the type `post_command` to `outbox_actions`, the action of a command of the owner, which the
+panel writes.
 Table and column names are snake_case. Every enumeration is a `text` column with a `check` constraint that lists its values. A column that a later
 stage of CADE fills is named as such in the tables below.
 
@@ -146,8 +151,9 @@ with a lease by its end time, and `tasks_open_pull_requests` covers rows with an
 ##### State since
 
 `state_since` is set by the column default when a row is inserted. Every statement that assigns `status` also assigns
-`state_since = now()`. There are twelve of them, in eleven methods. In `PostgresTaskQueue` they are the claim, whose statement is
-in `ClaimSql`, `TransitionAsync` (the statement that `DeliverAsync` runs too), `RequeueAsync`, `ReapAsync` and `RetryAsync`. In
+`state_since = now()`. There are thirteen of them, in twelve methods. In `PostgresTaskQueue` they are the claim, whose statement is
+in `ClaimSql`, `TransitionAsync` (the statement that `DeliverAsync` runs too), `RequeueAsync`, `ReapAsync`, `RetryAsync` and
+`StopAsync`, whose statement is in `StopSql`. In
 `PostgresDeliveryLedger` they are `ParkBlockedTasksAsync` and `RecordReviewRoundAsync`, whose statement is in `ReviewRoundSql`,
 and in `PostgresIssueLedger` they are `CloseAsync`, and `ApplyCommandAsync`, whose two statements are in `OwnerCommandSql`. In
 `PostgresOutboxClaim` it is `CompleteAsync`, which delivers the task, and in `OutboxFailureSql` it is `FailForGoodAsync`, which
@@ -157,8 +163,8 @@ sends it to `needs_human`. `FailAsync` without a retry delay and the store that 
 
 There is no trigger. A trigger would set the column whatever statement ran, but the rule of this adapter is that the SQL
 that changes a row stays in a raw string beside the method that runs it, so a reader sees the whole effect there.
-The price is that a new statement that sets `status` must set `state_since` too. `StateSinceTests` drives eight of the
-eleven to catch one that does not, and `IssueTaskQueueTests` checks the time that `CloseAsync` and `ApplyCommandAsync` set.
+The price is that a new statement that sets `status` must set `state_since` too. `StateSinceTests` drives nine of the
+twelve to catch one that does not, and `IssueTaskQueueTests` checks the time that `CloseAsync` and `ApplyCommandAsync` set.
 No test checks the one in `RecordReviewRoundAsync`.
 
 #### `task_dependencies`
@@ -201,7 +207,9 @@ so the issue is CADE's, see [Intake](intake.md#issues-cade-creates).
 
 One row per owner comment that was applied as a command, so that a comment acts at most once. `ApplyCommandAsync` writes it
 in the transaction that applies the command, and the claim reads it to find the latest command of a task. The merge decision
-reads whether the task has a `fix` row, see [Task queue](task-queue.md#dependencies-and-merges).
+reads whether the task has a `fix` row, see [Task queue](task-queue.md#dependencies-and-merges). `PostgresCommandQueries`
+reads the rows of a task as the lines of the owner in its notes, see
+[What is read of commands](panel.md#what-is-read-of-commands).
 
 | Column | Meaning |
 |---|---|
@@ -217,10 +225,12 @@ The index `owner_commands_task` orders the commands of a task by `applied_at`.
 
 One row per run of the agent. The columns copy the fields of `record.json` with the same meaning, see
 [Run records](run-records.md). `PostgresRunRecordStore` inserts the row after it saved `record.json`. The owner of the run
-decides which columns it writes. For the run of a task it takes `task_id` and `attempt` from the `tasks` row and leaves
-`job_id` null. For the run of a job it takes `job_id` from the `jobs` row and leaves `task_id` and `attempt` null, see
-[Runs of a job](agent-run.md#runs-of-a-job). After a lost lease a row can carry a newer attempt than the one that made the
-run, because the row is written when the old run finalizes. `record.json` stays the full record of each run.
+decides which columns it writes. For the run of a task it takes `task_id` from the `tasks` row and `attempt` from the
+`RunIdentity` of the record, which is the attempt of the lease that the run was made under, and leaves `job_id` null. A
+record without an attempt takes the `attempt` of the `tasks` row. For the run of a job it takes `job_id` from the `jobs`
+row and leaves `task_id` and `attempt` null, see [Runs of a job](agent-run.md#runs-of-a-job). The row is written when the
+run finalizes, so after a lost lease the task can be at a newer attempt while the row keeps the one that made the run.
+`record.json` does not hold the attempt.
 
 | Column | Meaning |
 |---|---|
@@ -305,10 +315,10 @@ The actions that leave CADE, such as a push or a pull request. The table is buil
 | `issue_id` | The `issues` row of an action that belongs to an issue, else null |
 | `finding_id` | The `findings` row of an action that belongs to a finding, else null. `ApplyTriageAsync` writes it for the issue of a filed finding |
 | `seq` | The order of the actions of a task, of an issue or of a finding. `(task_id, seq)` is unique, and so are `(issue_id, seq)` where `issue_id` is set and `(finding_id, seq)` where `finding_id` is set |
-| `type` | `push_branch`, `open_pull_request`, `add_labels`, `remove_labels`, `post_comment`, `create_issue` or `close_issue`. The pipeline writes the first five, and `create_issue` for the proposed epic of an oversized issue task. The issue poller and the merge observer write the label and comment types. The issue ledger writes `create_issue` for the children of an approved split, and the finding store for a filed finding. The merge observer writes `close_issue` for an epic whose children are all merged |
+| `type` | `push_branch`, `open_pull_request`, `add_labels`, `remove_labels`, `post_comment`, `create_issue`, `close_issue` or `post_command`. The pipeline writes the first five, and `create_issue` for the proposed epic of an oversized issue task. The issue poller and the merge observer write the label and comment types. The issue ledger writes `create_issue` for the children of an approved split, and the finding store for a filed finding. The merge observer writes `close_issue` for an epic whose children are all merged. The panel writes `post_command` for a command of the owner |
 | `idempotency_key` | Unique, so an action cannot be written twice |
 | `payload` | The arguments of the action as JSON |
-| `status` | `pending`, `done`, `failed` or `skipped`, the values of the check `outbox_actions_status_check`. The adapter names them in `OutboxStatusNames` |
+| `status` | `pending`, `done`, `failed` or `skipped`, the values of the check `outbox_actions_status_check`. The adapter names them in `OutboxStatusNames`. A failure for good skips the pending actions of its attempt, see [Outbox](outbox.md#retries-and-failure), and an applied stop skips the waiting commands of its attempt, see [Task queue](task-queue.md#stop) |
 | `attempts`, `max_attempts` | How many times the action ran and how many times it may run, 5 for a new action |
 | `available_at` | The earliest time the action may run again |
 | `last_error` | The message of the last failure, or null |
@@ -321,6 +331,11 @@ The `check` constraint `outbox_actions_owner_check` needs exactly one of `task_i
 
 The partial index `outbox_pending` orders pending actions by `available_at` and `id`. `PostgresOutboxStore` claims a pending
 action with `for update skip locked`, see [Outbox](outbox.md#dispatcher).
+
+`PostgresCommandQueries` in `src/Cade.Adapters.Postgres/Panel/Commands/` reads the table behind the port
+`ICommandQueries`, see [What is read of commands](panel.md#what-is-read-of-commands). One read takes for each task the
+newest `post_command` row of its attempt and its waiting period. One takes the payload of one `post_command` row by its
+idempotency key. One takes the `done` `post_comment` rows of a task and of its issue.
 
 #### `decisions`
 
@@ -346,9 +361,9 @@ decision of each action.
 #### `review_rounds`
 
 One row per task and pull request whose window for external review was read. `RecordReviewRoundAsync` of the delivery
-ledger writes it, whether or not the window held a text. `ClosedReviewWindowsAsync` leaves out a task that has a row for its
-pull request, so each pull request gets one round at most. The claim reads `request`, see
-[Task queue](task-queue.md#review-rounds).
+ledger writes it, whether or not the window held a text, and writes none while a fix of the page waits.
+`ClosedReviewWindowsAsync` leaves out a task that has a row for its pull request, so each pull request gets one round at
+most. The claim reads `request`, see [Task queue](task-queue.md#review-rounds).
 
 | Column | Meaning |
 |---|---|
@@ -583,6 +598,9 @@ null and no constraint changes.
 
 `0009_spans.sql` has no guard. It creates the table `spans` with its indexes and changes no other table.
 
+`0010_post_command.sql` has no guard. It replaces `outbox_actions_type_check` with a check that also accepts
+`post_command`, so every existing row passes it.
+
 Migrations are the one place where SQL is not a raw string literal next to the method that runs it. Every other
 statement is written in the adapter's code, in a raw string literal beside the method. The reason is readability.
 A statement that decides which task runs next and who owns it must be readable whole where it runs, not assembled
@@ -614,7 +632,7 @@ the value.
 
 `AddPostgres` also registers `ISchemaMigrator`, `ITaskQueue`, `IDeliveryLedger`, `IIssueLedger`, `IOutboxStore`,
 `IRepositoryLock`, `IRunEvidenceStore`, `IFindingStore`, `IJobLedger`, `IPanelQueries`, `ISpanStore`, `ISpanQueries`,
-`IStatisticsQueries` and the data source.
+`IStatisticsQueries`, `ICommandQueries` and the data source.
 `Program.cs` of the Worker calls it after the other modules, and `AddPanel` of the [panel](panel.md#the-host) calls it too.
 
 The compose service reads its password file from `$XDG_CONFIG_HOME/cade/postgres.env` or
@@ -629,8 +647,8 @@ or `OutboxActionTypeNames` in `src/Cade.Application/Outbox/`. Its `Name` turns a
 its `TryParse` reads the text back, so the text matches the `check` constraints above. A reader that finds a text no
 table knows throws `StoredDataException` with the table, the key of the row and a reason that names the column and the
 text, for example `The tasks row <slug> cannot be read, its status '<text>' is unknown.` The key of a `tasks` row is its
-slug, or its id where the reader holds only the id. The key of an `outbox_actions` row is its idempotency key and the key
-of a `runs` row its run id. `OutboxPayloadCodec`
+slug, or its id where the reader holds only the id. The key of an `outbox_actions` row is its idempotency key, the key of
+an `owner_commands` row its comment id and the key of a `runs` row its run id. `OutboxPayloadCodec`
 writes the `payload` column and reads it back through the `Parse` of each value object, see [Outbox](outbox.md) and
 [Task states](task-states.md). `PostgresTaskQueue`, `PostgresDeliveryLedger` and `PostgresIssueLedger` use the name tables,
 and the codec through the insert of outbox actions they share in `TaskSql`. `PostgresFindingStore` uses a second insert
@@ -670,15 +688,16 @@ JSON `null` throws `its <what> is empty`.
 | `RunEvidenceCodecTests` | the snake_case spellings of the rung status, the decision and the recommendation, the `null` of a report without a verifier run and of a finding without a path, the replacement of a NUL character in every string of both documents as written and as read back, the round trip of both documents, the refusal of a verdict that requests changes without a reason and of a malformed document. It needs no database |
 | `PostgresConnectionsTests` | a transient `NpgsqlException` and a `PostgresException` for too many connections become a `TransientException` with the message and the Npgsql exception inside, and a wrong password passes unchanged. It fakes each exception and needs no database |
 | `IntakeSchemaTests` | the tables and columns of `0003_intake.sql`, the unique issue per repository and number, the unique task of an issue, the one owner of an action, the type `remove_labels` and the unique command per comment |
-| `StateSinceTests` | each of the eight statements sets `state_since`, with the requeue driven once with a spent and once with an unspent attempt, and the renewal of a lease keeps it |
+| `StateSinceTests` | each of nine statements sets `state_since`, with the requeue driven once with a spent and once with an unspent attempt, and the renewal of a lease keeps it |
 | `PostgresSpanStoreTests` | a batch becomes one row for each span that `SpanJson.Read` reads back, a number is a JSON number, a span that comes twice stays one row, and old rows go with the first batch of a day and not with the next one of that day |
 | `PostgresSpanQueriesTests` | a search by a task, by a run and by a night reads each picked trace whole and ordered by start, and an empty search reads nothing |
 | `PostgresStatisticsQueriesTests` | a pull request with several done actions is one fact at the earliest and a pending action is none, an answer is paired with the question of its own attempt and left out when that question has no `askedAt` or one later than the comment, a decided merge and a decided split are waits and an open merge and a filing are not, a decided pull request keeps the number of its own delivery, and a stage span is a fact while an `attempt` span and an unknown stage word are not |
-| `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a decision before its proposal. On a database at `0004_retried_at.sql`, `0005_names_and_outcomes.sql`, `0006_stage_2_day.sql`, `0007_stage_2_night.sql`, `0008_outbox_traceparent.sql` and `0009_spans.sql` apply in this order, and the first fills `agent_cli`, `agent_version` and the `reviewed_sha` of the open decision only, keeps the decided one and makes a second open `merge` decision violate `decisions_open`, and its guard refuses an `approve_split` decision and leaves the database at `0004_retried_at.sql` |
+| `PostgresCommandQueriesTests` | the newest sent command of the attempt and the waiting period, no entry for a task without one, each status as its case, and the notes of a task in the order of the database clock, see [Panel](panel.md#tests) |
+| `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a decision before its proposal. On a database at `0004_retried_at.sql`, `0005_names_and_outcomes.sql`, `0006_stage_2_day.sql`, `0007_stage_2_night.sql`, `0008_outbox_traceparent.sql`, `0009_spans.sql` and `0010_post_command.sql` apply in this order, and the first fills `agent_cli`, `agent_version` and the `reviewed_sha` of the open decision only, keeps the decided one and makes a second open `merge` decision violate `decisions_open`, and its guard refuses an `approve_split` decision and leaves the database at `0004_retried_at.sql` |
 | `PostgresConnectionTests` | the data source connects with the password file, and the error for a wrong password does not contain it |
 
 `IntakeSchemaTests`, `StateSinceTests`, `PostgresSpanStoreTests`, `PostgresSpanQueriesTests`,
-`PostgresStatisticsQueriesTests` and the last two classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The
+`PostgresStatisticsQueriesTests`, `PostgresCommandQueriesTests` and the last two classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The
 queue and the lock have their own classes, see [Task queue](task-queue.md#tests), and the outbox store is covered by `OutboxDispatcherTests`, see [Outbox](outbox.md#tests). `PostgresRunRecordStoreTests` also
 needs `cade-postgres`, and [Run records](run-records.md#tests) lists its tests. So does `PostgresRunEvidenceStoreTests`, which
 stores a report and a verdict on a `runs` row, checks the database time of `recordedAt`, checks that a verdict keeps an

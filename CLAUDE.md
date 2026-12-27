@@ -82,8 +82,8 @@ dotnet run --project src/Cade.Panel
 three commands of the worker apply pending migrations to the configured database. Any setting of
 `src/Cade.Worker/appsettings.json` can be overridden with an environment variable such as `Cade__Agent__MaxBudgetUsd`.
 
-The panel listens on `127.0.0.1:18080`, reads `postgres.env` and never `secrets.env`, and changes nothing. Its settings are
-in `src/Cade.Panel/panelsettings.json`.
+The panel listens on `127.0.0.1:18080`, reads `postgres.env` and never `secrets.env`, and writes only a command or a stop
+of the owner. Its settings are in `src/Cade.Panel/panelsettings.json`.
 
 ## Architecture
 
@@ -97,7 +97,7 @@ The solution is ports and adapters. Dependencies point inwards.
 | `Cade.Application` | The core, one folder per feature. Interfaces that adapters implement are in `Ports/` and its sub-folders |
 | `Cade.Adapters.*` | One technology each, which are `ClaudeCode`, `Docker`, `GitHub` (Octokit), `Kafka` (Confluent.Kafka), `Local` (files and LibGit2Sharp), `OpenTelemetry` and `Postgres` (Npgsql and Dapper). Adapters never reference each other |
 | `Cade.Worker` | Composition root, command line and hosted services. Reaches adapters only through their `Add*` extension methods, because the implementations are `internal` |
-| `Cade.Panel` | The second composition root, an ASP.NET Core process of its own on the loopback address. It only reads, and it references the Kafka, Postgres and Local adapters |
+| `Cade.Panel` | The second composition root, an ASP.NET Core process of its own on the loopback address. It shows the work and takes commands and stops of the owner, and it references the Kafka, Postgres and Local adapters |
 
 ### From a task to a pull request
 

@@ -7,8 +7,10 @@ using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Delivery;
 using Cade.Application.Delivery.Epics;
 using Cade.Application.Delivery.ExternalReview;
+using Cade.Application.Intake.Commands;
 using Cade.Application.Intake.Labels;
 using Cade.Application.Outbox;
+using Cade.Application.Outbox.Commands;
 using Cade.Application.Outbox.Issues;
 using Cade.Application.Outbox.Labels;
 using Cade.Application.Ports.Repositories;
@@ -18,6 +20,7 @@ using Cade.Domain.Repositories;
 using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 using Dapper;
 using Microsoft.Extensions.Options;
 
@@ -86,6 +89,11 @@ public sealed class MergeObserverTests : IAsyncLifetime
                 TaskSource.File, slug, TaskSpec.Parse(TaskId.Parse(slug), TaskFile, slug), Repository, BranchName.Parse("main"),
                 0),
             Ct);
+        await MarkDeliveredAsync(enqueued.Key, pullRequest);
+    }
+
+    private async Task MarkDeliveredAsync(TaskKey task, int pullRequest)
+    {
         await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
         await connection.ExecuteAsync(
             """
@@ -94,7 +102,7 @@ public sealed class MergeObserverTests : IAsyncLifetime
                 pull_request_url = @url, merge_state = 'open'
             where id = @id
             """,
-            new { id = enqueued.Key, sha = PushedSha, number = pullRequest, url = $"https://example.invalid/pr/{pullRequest}" });
+            new { id = task, sha = PushedSha, number = pullRequest, url = $"https://example.invalid/pr/{pullRequest}" });
     }
 
     private async Task<string?> Scalar(string sql, object? parameters = null)
@@ -385,5 +393,136 @@ public sealed class MergeObserverTests : IAsyncLifetime
                 """));
         Assert.Equal("delivered", await Scalar("select status from tasks where slug = 'task-a'"));
         Assert.Empty(await ActionsAsync());
+    }
+
+    private async Task<TaskKey> DeliveredIssueTaskAsync()
+    {
+        var slug = IssueTaskIds.For("sample", 5);
+        var spec = TaskSpec.Parse(slug, TaskFile, slug.Value);
+        var enqueued = await _queue.EnqueueAsync(NewTask.ForIssue(Repository, 5, spec, BranchName.Parse("main"), []), Ct);
+        await MarkDeliveredAsync(enqueued.Key, 1);
+        var delivered = DateTimeOffset.UtcNow.AddMinutes(-20).ToString("O", CultureInfo.InvariantCulture);
+        await SetStateAsync(slug.Value, "delivered", 2, delivered);
+        _host.SetState(1, OpenWith(AgentLabels.AwaitingOwner));
+
+        return enqueued.Key;
+    }
+
+    private void OwnerWritesOnThePullRequest(string body) =>
+        _host.AddComment(1, new IssueCommentSnapshot(1, _host.TokenUser, body, DateTimeOffset.UtcNow.AddMinutes(-10)));
+
+    private Task<string?> RoundsAsync() => Scalar("select count(*)::text from review_rounds");
+
+    private async Task AssertWindowLeftForAFixAsync()
+    {
+        Assert.Equal("0", await RoundsAsync());
+        Assert.Single(_logger.Entries, entry => entry.Message.Contains("a /fix of the owner waits", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_typed_fix_holds_the_window()
+    {
+        await DeliveredIssueTaskAsync();
+        OwnerWritesOnThePullRequest("/fix rename the field");
+
+        await _observer.ObserveOnceAsync(Ct);
+
+        await AssertWindowLeftForAFixAsync();
+    }
+
+    [Fact]
+    public async Task A_fix_of_the_panel_holds_the_window()
+    {
+        var task = await DeliveredIssueTaskAsync();
+        var key = OutboxKeys.For(task, 2, OutboxActionType.PostCommand, OutboxPurpose.For("form", "first"));
+        OwnerWritesOnThePullRequest($"/fix rename the field\n\n{CommandMarker.ForKey(key)}");
+
+        await _observer.ObserveOnceAsync(Ct);
+
+        await AssertWindowLeftForAFixAsync();
+    }
+
+    [Theory]
+    [InlineData("pending", true)]
+    [InlineData("done", false)]
+    public async Task A_fix_written_after_the_comments_were_listed_holds_the_window(string status, bool reviewed)
+    {
+        var task = await DeliveredIssueTaskAsync();
+        if (reviewed)
+        {
+            var reviewer = new HostUser(ListedReviewer, "reviewer");
+            _host.AddComment(1, new IssueCommentSnapshot(1, reviewer, "Rename it.", DateTimeOffset.UtcNow.AddMinutes(-10)));
+        }
+
+        var outbox = new PostgresOutboxStore(_database.DataSource);
+        _host.BeforeListComments = async () =>
+        {
+            await outbox.EnqueueForTaskAsync(task, 2, TaskState.Delivered, [FixOfThePage()], Ct);
+            await Scalar("update outbox_actions set status = @status", new { status });
+        };
+
+        await _observer.ObserveOnceAsync(Ct);
+
+        await AssertWindowLeftForAFixAsync();
+        Assert.Equal("delivered", await Scalar("select status from tasks"));
+    }
+
+    [Fact]
+    public async Task A_round_waits_for_a_fix_that_is_being_written()
+    {
+        var task = await DeliveredIssueTaskAsync();
+        await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
+        await using var writing = await connection.BeginTransactionAsync(Ct);
+        await connection.ExecuteAsync("select id from tasks for update", transaction: writing);
+        await connection.ExecuteAsync(
+            """
+            insert into outbox_actions (task_id, attempt, seq, type, idempotency_key, payload)
+            values (@task, 2, 1, @type, 'first', @payload::jsonb)
+            """,
+            new
+            {
+                task = task.Value,
+                type = OutboxActionTypeNames.Name(OutboxActionType.PostCommand),
+                payload = OutboxPayloadCodec.Serialize(FixOfThePage().Payload),
+            },
+            writing);
+        var round = new ReviewRound(task, new PullRequestNumber(1), DateTimeOffset.UtcNow, [], "");
+
+        var recording = _deliveries.RecordReviewRoundAsync(round, "", [], Ct);
+        const string Waiting =
+            "select count(*)::text from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'";
+        while (!recording.IsCompleted && await Scalar(Waiting) == "0")
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(20), Ct);
+        }
+
+        await writing.CommitAsync(Ct);
+
+        Assert.Equal(ReviewRoundResult.FixWaits, await recording);
+        Assert.Equal("0", await RoundsAsync());
+    }
+
+    private static PurposedOutboxAction FixOfThePage() => new(
+        OutboxActionType.PostCommand,
+        new PostCommandPayload(Repository, new IssueNumber(1), OwnerCommandKind.Fix, "/fix rename the field"),
+        OutboxPurpose.For("form", "first"));
+
+    [Fact]
+    public async Task A_command_that_is_not_posted_yet_holds_the_window()
+    {
+        var task = await DeliveredIssueTaskAsync();
+        var outbox = new PostgresOutboxStore(_database.DataSource);
+        var written = await outbox.EnqueueForTaskAsync(task, 2, TaskState.Delivered, [FixOfThePage()], Ct);
+        Assert.Equal(new OutboxWriteResult.Written(1), written);
+
+        await _observer.ObserveOnceAsync(Ct);
+
+        Assert.Equal("0", await RoundsAsync());
+
+        await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
+        await connection.ExecuteAsync("update outbox_actions set status = 'failed'");
+        await _observer.ObserveOnceAsync(Ct);
+
+        Assert.Equal("1", await RoundsAsync());
     }
 }

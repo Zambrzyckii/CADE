@@ -13,6 +13,7 @@ public static class OutboxActionTypeNames
         [OutboxActionType.PostComment] = "post_comment",
         [OutboxActionType.CreateIssue] = "create_issue",
         [OutboxActionType.CloseIssue] = "close_issue",
+        [OutboxActionType.PostCommand] = "post_command",
     });
 
     public static string Name(OutboxActionType type) => Table.Name(type);

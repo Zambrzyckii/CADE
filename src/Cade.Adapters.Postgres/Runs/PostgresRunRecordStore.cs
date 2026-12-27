@@ -21,10 +21,10 @@ internal sealed class PostgresRunRecordStore(IRunRecordStore inner, NpgsqlDataSo
                 id, task_id, attempt, job_id, kind, base_branch, base_commit, repo_commit, repo_dirty, harness_tree,
                 harness_dirty, agent_cli, agent_version, model, image_id, runtime, session_id, subtype, is_error, num_turns,
                 total_cost_usd, tool_calls, exit_code, started_at, duration_ms, outcome, error, record_path)
-            select @id, owner.task_id, owner.attempt, owner.job_id, @kind, @baseBranch, @baseCommit, @repoCommit, @repoDirty,
-                @harnessTree, @harnessDirty, @agentCli, @agentVersion, @model, @imageId, @runtime, @sessionId, @subtype,
-                @isError, @numTurns, @totalCostUsd, @toolCalls, @exitCode, @startedAt, @durationMs, @outcome, @error,
-                @recordPath
+            select @id, owner.task_id, coalesce(@attempt, owner.attempt), owner.job_id, @kind, @baseBranch, @baseCommit,
+                @repoCommit, @repoDirty, @harnessTree, @harnessDirty, @agentCli, @agentVersion, @model, @imageId, @runtime,
+                @sessionId, @subtype, @isError, @numTurns, @totalCostUsd, @toolCalls, @exitCode, @startedAt, @durationMs,
+                @outcome, @error, @recordPath
             from (
                 select t.id as task_id, t.attempt, null::bigint as job_id
                 from tasks t
@@ -40,6 +40,7 @@ internal sealed class PostgresRunRecordStore(IRunRecordStore inner, NpgsqlDataSo
                 id = identity.Run.Value,
                 slug = identity.Task.Value,
                 job = identity.Job?.Value,
+                attempt = identity.Attempt,
                 kind = RunKindNames.Name(identity.Kind),
                 baseBranch = identity.BaseBranch.Value,
                 baseCommit = identity.BaseCommit?.Value,

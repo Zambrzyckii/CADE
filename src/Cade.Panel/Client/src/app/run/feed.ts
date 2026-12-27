@@ -34,7 +34,7 @@ const lostWords = 'Some events were lost here. The run itself went on.';
         <div class="working">The run has ended.</div>
       }
       @case ('interrupted') {
-        <div class="working bad">The worker stopped here.</div>
+        <div class="working bad">{{ stopped() ? 'You stopped it here.' : 'The worker stopped here.' }}</div>
       }
     }
   `,
@@ -44,6 +44,7 @@ export class FeedView {
   readonly events = input.required<RunEventMessage[]>();
   readonly role = input.required<Role>();
   readonly status = input.required<RunStatus>();
+  readonly stopped = input.required<boolean>();
   readonly gaps = input.required<boolean>();
   readonly freshAfter = input.required<number>();
 

@@ -192,8 +192,12 @@ export function resultWord(run: RunLine): string {
   return outcomeWords.get(outcome) ?? outcome;
 }
 
-export function resultReason(run: RunLine): string | null {
-  return run.status === 'interrupted' ? 'The worker stopped while it ran' : run.reason;
+export function resultReason(run: RunLine, stopped = false): string | null {
+  if (run.status !== 'interrupted') {
+    return run.reason;
+  }
+
+  return stopped ? 'You stopped it while it ran' : 'The worker stopped while it ran';
 }
 
 export function roleWord(role: Role | 'cade'): string {

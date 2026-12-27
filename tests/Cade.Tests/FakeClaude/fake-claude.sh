@@ -44,7 +44,10 @@ mkdir -p "$state"
 printf '%s\n' "$@" > "$state/argv"
 compgen -e | LC_ALL=C sort > "$state/env"
 
-scenario=$(cat "$state/script" 2>/dev/null || cat /workspace/.cade-fake-script 2>/dev/null || echo success)
+picked=$(printf '%s\n' "$2" | grep -m 1 -xE $'cade-fake-script: [^[:space:]]+\r?' || echo 'cade-fake-script: success')
+picked=${picked#cade-fake-script: }
+picked=${picked%$'\r'}
+scenario=$(cat "$state/script" 2>/dev/null || cat /workspace/.cade-fake-script 2>/dev/null || echo "$picked")
 branch=$(sed 's,^ref: refs/heads/,,' /workspace/.git/HEAD)
 
 case "$scenario" in
@@ -54,6 +57,10 @@ case "$scenario" in
     ;;
   nochange)
     cat /opt/fake-claude/success.jsonl
+    ;;
+  question)
+    cat /opt/fake-claude/success.jsonl
+    printf 'Which database should the report read from?\nThe task names two.\n' > /handoff/question.md
     ;;
   many)
     cat /opt/fake-claude/success.jsonl

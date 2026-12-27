@@ -85,6 +85,12 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
         await using var connection = await db.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
+        await ReviewRoundSql.LockTaskAsync(connection, transaction, round.TaskKey, ct);
+        if (await ReviewRoundSql.HasWrittenFixAsync(connection, transaction, round.TaskKey, ct))
+        {
+            return ReviewRoundResult.FixWaits;
+        }
+
         if (!await ReviewRoundSql.InsertRoundAsync(connection, transaction, round, ct))
         {
             return ReviewRoundResult.Recorded;

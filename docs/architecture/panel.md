@@ -2,15 +2,16 @@
 
 ## Purpose
 
-The panel is where the owner sees what CADE does. It only reads. `Cade.Panel` in `src/Cade.Panel` is its application, a
-second process beside the worker that listens on the loopback address only. It guards itself against foreign pages in
-the browser of the owner, reads the run events into memory and serves a read API and a SignalR hub. Behind them is the
-read side of CADE, which is the port `IPanelQueries` in `src/Cade.Application/Ports/Panel/IPanelQueries.cs` and the ports
-`ISpanQueries` and `IStatisticsQueries` beside it, what the three return, the queries in Postgres behind them and the rule
-that says which run is live. Its client is an Angular application in `src/Cade.Panel/Client`. Its pages [Now](#the-page-now),
-[Decisions](#the-page-decisions), [Agents](#the-page-agents), [Night](#the-page-night), [Tasks](#the-page-tasks) and
-[Statistics](#the-page-statistics) show what happens, what waits and how it went. The owner opens
-[a task](#the-page-of-a-task) and [a run](#the-page-of-a-run) from the first five.
+The panel is where the owner sees what CADE does. It also takes two writes of his, a command for a task and a stop, see
+[Commands and the stop](#commands-and-the-stop). `Cade.Panel` in `src/Cade.Panel` is its application, a second process
+beside the worker that listens on the loopback address only. It guards itself against foreign pages in the browser of the
+owner, reads the run events into memory and serves a JSON API and a SignalR hub. Behind what it shows is the read side of
+CADE, which is the port `IPanelQueries` in `src/Cade.Application/Ports/Panel/IPanelQueries.cs` and the ports
+`ISpanQueries`, `IStatisticsQueries` and `ICommandQueries` beside it, what the four return, the queries in Postgres
+behind them and the rule that says which run is live. Its client is an Angular application in `src/Cade.Panel/Client`.
+Its pages [Now](#the-page-now), [Decisions](#the-page-decisions), [Agents](#the-page-agents), [Night](#the-page-night),
+[Tasks](#the-page-tasks) and [Statistics](#the-page-statistics) show what happens, what waits and how it went. The owner
+opens [a task](#the-page-of-a-task) and [a run](#the-page-of-a-run) from the first five.
 
 ## How it works
 
@@ -32,8 +33,10 @@ address. A `Kestrel` section of the settings is not read.
 `AddPanel` in `src/Cade.Panel/Hosting/PanelServiceCollectionExtensions.cs` calls `AddCadePanel`, `AddFileStorage`,
 `AddPostgres` and `AddKafkaRunEventSource`, in this order, and registers `FailureText` and `RunEventReaderService`.
 The host also adds
-routing and SignalR, and maps the routes of the [read API](#the-read-api) and the [hub](#the-hub). The panel never resolves the store of `secrets.env`, so it starts without
-that file. It writes nothing to Postgres and applies no migration.
+routing and SignalR, and maps the routes of the [API](#the-api) and the [hub](#the-hub). The panel never resolves the store
+of `secrets.env`, so it starts without that file. It holds no token and never calls GitHub. It writes to Postgres only for
+the two routes of [Commands and the stop](#commands-and-the-stop), and it applies no migration. `AddPanel` also sets
+`ThrowOnBadRequest` of `RouteHandlerOptions` to false, so that a body that cannot be read answers 400 in every environment.
 
 `RunEventReaderService` in `src/Cade.Panel/Hosting/RunEventReaderService.cs` appends every event of
 `IRunEventSource.ReadAllAsync` to the `RunEventLog`, see [Run events](run-events.md#reading-the-stream).
@@ -49,7 +52,7 @@ Each request passes these parts in this order. The first four and `IndexPage` ar
 | `LoopbackHostCheck` | Answers 403 unless the host of the `Host` header is `127.0.0.1`, `localhost` or `[::1]`, in any case of letters, with a port or without one |
 | `SameOriginCheck` | Answers 403 unless the `Origin` header equals `http://` followed by the `Host` header, for a path under `/hub` and for every method but `GET`, `HEAD` and `OPTIONS` |
 | Static files | The files of the client folder, but no file with the name `index.html` |
-| Routes | the [read API](#the-read-api), the [hub](#the-hub) and `GET /api/health`, which answers 200 with the text `ok` |
+| Routes | the [API](#the-api), the [hub](#the-hub) and `GET /api/health`, which answers 200 with the text `ok` |
 | `IndexPage` | Answers every other `GET` whose path is under neither `/api` nor `/hub` with `index.html` |
 
 The host check takes any port, because the owner can reach the panel through a tunnel on another local port. It stops a
@@ -111,8 +114,8 @@ installed ones, so the client loads nothing from another host.
 
 | Folder under `src/app/` | What it holds |
 |---|---|
-| `api/` | the types of the answers, the request, the poll and the feed |
-| `shared/` | the words, the colours of the pills, the roles, the turns, the link back and the small components |
+| `api/` | the types of the answers, the read and write requests, the poll and the feed |
+| `shared/` | the words, the colours of the pills, the roles, the turns, the link back, the rule of a stopped run, the small components, the [command box](#the-command-box) and the [stop bar](#the-stop-bar) |
 | `now/`, `decisions/`, `agents/`, `night/`, `tasks/`, `task/`, `run/`, `statistics/` | the page and its parts |
 
 #### Routes
@@ -165,10 +168,19 @@ poll that has one. The shell shows it in place of "The panel does not answer."
 
 A 404 is no failed poll, because `/api/tasks/{key}`, `/api/runs/{id}` and `/api/statistics/{period}` give it for what the
 panel does not have.
-`polled` returns `value` and `missing`, which is true from a 404 until the next good answer. The last good answer stays
-also then, so a page reads `missing` before it shows the value. The poll goes on.
+`polled` returns `value`, `missing` and `refresh`. `missing` is true from a 404 until the next good answer. The last good
+answer stays also then, so a page reads `missing` before it shows the value. The poll goes on.
+
+`refresh` asks at once. While an answer is on its way, it asks once more right behind that answer. That answer can be
+older than a write that was just taken, so `value` does not take it.
 
 `polled` is called where Angular can inject, such as in a field of a component, and the poll ends with that component.
+
+#### The write
+
+`sendJson` in `src/app/api/panel-api.ts` sends a body as JSON with `POST`, within the same ten seconds as a read. It gives
+null for a status of success. For another status whose body holds a text in `error` it gives that text, which is the refusal
+of the panel. Everything else throws. The routes are in [Commands and the stop](#commands-and-the-stop).
 
 #### The feed
 
@@ -251,7 +263,9 @@ link to the task, or to Night for a finding. A finding has no title.
 The hints of `question`, `split` and `failure` speak of the issue, so they show only on a card with a `link`. A task from a
 task file has none.
 
-The page changes nothing. The `link` of a card opens in a new tab. It leads to the issue, or to the pull request for a merge.
+A card of a task with `commands` has the [command box](#the-command-box) under its hint, without `open`. When the box emits
+`changed`, the card passes it on and the page calls `refresh` of its poll. The `link` of a card opens in a new tab. It leads
+to the issue, or to the pull request for a merge.
 
 #### The page Agents
 
@@ -328,8 +342,34 @@ until the first answer. A row leads to its task, and the title is the link for t
 | Timeline | The `cade-timeline` of the attempt, between the heading of its box and the runs. An attempt with a run or a line of the checks and a `timeline` of null says "No timeline was kept for this attempt." |
 | Without an attempt | "No agent has started on this task yet." A queued task also gets "It is next in line for a free agent." |
 | The task | `spec` as plain text with its line breaks |
+| [The conversation](#the-conversation) | "You and the agents", the notes of the task and the reply box |
 
-The page does not show the `question` of an attempt, which stands on the card of [Decisions](#the-page-decisions).
+The page does not read the `question` of an attempt, which stands on the card of [Decisions](#the-page-decisions). The
+comment in which CADE asked it is a note of the conversation once it is posted.
+
+#### The conversation
+
+The page of a task ends with "You and the agents", behind the box "The task". The part is shown when the task has notes,
+when its [offer of commands](#the-offer-of-commands) takes or shows something, or when its line has `canStop`. An offer
+shows something when it has a `sent` or a `retryFrom`.
+
+`cade-thread` in `src/app/task/thread.ts` draws the [notes](#notes-and-what-can-be-stopped), one box each, in the order of
+the answer, so the newest stands at the bottom. A box names "You" or "CADE" and the time, such as "at 13:58". A note of an
+earlier day has the day in front, as "yesterday at 13:58" or "3 days ago at 13:58". A line of the owner with a command has
+its word as a chip, which is `/retry`, `/fix`, `/approve` or `/reject`. An answer has none. The text is plain with its
+line breaks, and an empty text is left out.
+
+Under the notes stands at most one reply box. The first row of the table that fits decides.
+
+| The task | What the box holds |
+|---|---|
+| Its offer takes or shows something | the title of the form and the [command box](#the-command-box) with `open` |
+| Its line has `canStop` | "An agent works on this task", or "This task waits for an agent" for a queued one, that an agent that works cannot read a message and that you can stop it, and the [stop bar](#the-stop-bar). With `commands` the words add that a retry can then tell it what to do |
+
+The title of the form is the one of the first kind in `takes`, and the one of a rejection for a split. While the offer
+takes nothing it is the one of the kind of the sent command, and the one of a retry when the offer only holds a retry back.
+The box names "You" as its sender, with "nothing to answer" for the stop and "not sent yet" otherwise. That line is left
+out while the sent command is `waiting`, `posted` or `unanswered`.
 
 #### The page of a run
 
@@ -351,6 +391,7 @@ review, its attempt, or for a run of the night its repository. An ended run is t
   in a row have `hasGaps` and no turn has `lostBefore`, that line stands at the end. One answer is not enough, because a
   run can have its row a moment before the panel has its last event.
 - The last line is "The agent is working", "The run has ended." or "The worker stopped here.", by the status of the run.
+  An interrupted run that [the owner stopped](#shared-by-the-pages) ends with "You stopped it here.".
 - The calls of a turn are put into the page when it is first opened. A turn that a new event does not change stays the
   same object, so its component is not drawn again. Both keep a long run usable.
 
@@ -364,6 +405,7 @@ The notice that live events are missing shows while the run is live and `liveEve
 | Time | "Works for" with a running clock, "Finished after" with `durationMs`, or "Interrupted after" with the time to the last event that is held |
 | Bar and word | Where the task of the run stands now, from `task` of the answer. A run of the night has none |
 | Facts | The result of an ended run, the attempt and the model when known, the tools used and the cost. The tools are `toolCalls` of the row, or the calls of the feed while there is no row. The cost reads "known at the end" while the run has no row, and "not known" for a row without one |
+| Stop | The [stop bar](#the-stop-bar), while the run is live, belongs to a task and the line of that task has `canStop`. It names the attempt of that line |
 | Links | "See the whole task" or "See the night", and "Open the issue" when the task has one |
 
 #### The page Statistics
@@ -397,6 +439,13 @@ role, what the run does, its result, its time and its cost, with `reason` under 
 place of the cost a live run has "Watch the agent" and an interrupted one "See what it did", which both lead to the run.
 The checks have neither.
 
+The page of a task also gives the row the line of the task. `stoppedByOwner` in `src/app/shared/owner-stop.ts` takes a run
+and that line, and says whether the owner stopped the run. It is true for an interrupted run whose attempt is the one of
+the line while the line has `stoppedByOwner`. The row of such a run says "You stopped it while it ran" in place of "The
+worker stopped while it ran", and the page of the run ends its feed by the same rule. A stopped run counts as interrupted
+until its row is saved, so these are the words of that time. A run of the same attempt whose worker died before the stop
+reads the same, because the line cannot tell the two apart. The pages Agents and Night give the row no task.
+
 `cade-timeline` in `src/app/shared/timeline.ts` draws the [timeline](#the-timeline) of an attempt or of a night. Stages,
 deliveries and the night lie on the first of its three lanes, runs on the second and steps on the third. A bar is placed
 in percent of `durationMs`, and one near the end stays inside its lane. A run bar leads to the page of its run, also when
@@ -414,6 +463,59 @@ colour. `cade-bar` in `bar.ts` draws the same six steps as a bar.
 `roleAtWork` in `src/app/shared/roles.ts` tells who works on a task, from the kind of its live run and otherwise from its
 state and the kind of the task, so an epic in `running` has the planner.
 
+#### The command box
+
+`cade-command-box` in `src/app/shared/command-box.ts` takes the key of a task, its
+[offer of commands](#the-offer-of-commands) and `open`. A card of Decisions uses it without `open` and the reply box of
+[the conversation](#the-conversation) with it. From top to bottom it shows what became of the sent command, a
+retry that is held back and what the task takes.
+
+| The offer | What the box shows |
+|---|---|
+| `sent.state` is `waiting` | the pill "Waits for the worker" |
+| `sent.state` is `posted` | the pill "On GitHub, waits for the poller" and the link "Open the comment" |
+| `sent.state` is `unanswered` | the pill "CADE has not taken it" and the link |
+| `sent.state` is `failed` | the pill "Not sent" and `sent.error` when there is one |
+| `retryFrom` is set | that you stopped the attempt, and the time from which Retry is offered |
+| `takes` holds `answer`, `retry` or `fix` | the button "Answer", "Retry" or "Request a fix", which opens the form. With `open` the form stands there without a button |
+| `takes` holds `approve` and `reject` | "Approve the split", which sends at once, "Reject", which opens the form of the reason, and where an approval goes |
+
+`cade-command-form` in `command-form.ts` is the form of `answer`, `retry`, `fix` and `reject`, a text field with a send
+button. Without `open` it has "Cancel", and with `open` it says where the text goes. The form of a rejection always has
+"Cancel", and under its buttons what the planner does with the reason. The words that depend on a kind or on the state of a
+sent command are in `command-words.ts`.
+
+The client does not judge a text. The panel does, see [How a comment is composed](#how-a-comment-is-composed), and its
+refusal stands under the field, or over the buttons for "Approve the split". A send without an answer puts "The panel did
+not answer. Try again." in the same place. The buttons of a form and of a split are disabled while their send is on its way.
+
+`commandSender` in `command-form.ts` holds the `form` id, for a form and for "Approve the split". It takes a new id after
+every send that was taken. A send that threw keeps its id, so the same request can go out again and gives one comment. A
+form that comes back after it went away is created anew, with a new id. "Approve the split" gets a new id, and loses its
+refusal, when `sent.since` of the offer changes.
+
+After a send that was taken the box emits `changed`, and it shows nothing that the task takes until the next offer arrives.
+A form that a button opened stays over the polls with its text. It closes when the offer names another attempt or takes
+other kinds. When the offer took nothing for a while, the form can come back open and empty.
+
+#### The stop bar
+
+`cade-stop-bar` in `src/app/shared/stop-bar.ts` takes the key of a task, an `attempt` and `queued`. It stands in the reply
+box of [the conversation](#the-conversation) and in the side of [the page of a run](#the-page-of-a-run).
+
+It first shows one button, "Stop the agent", or "Stop the task" for a queued task. A click asks before anything is sent.
+
+| The task | The question | The answers |
+|---|---|---|
+| In a leased state | "Stop attempt N? The agent ends within half a minute, and the task then waits for you." | "Yes, stop it" and "Let it work" |
+| Queued | "Stop this task before an agent takes it? It then waits for you." | "Yes, stop it" and "Leave it" |
+
+"Yes, stop it" sends the attempt to `POST /api/tasks/{key}/stop`, see [Commands and the stop](#commands-and-the-stop). The
+buttons are disabled while the send is on its way. After a stop that was taken the question closes and the bar emits
+`changed`, on which the page calls `refresh` of its poll. A refusal of the panel stands under the buttons, and so does
+"The panel did not answer. Try again." for a send without an answer. The question stays open over the polls and closes
+when a poll brings another attempt, which also takes the refusal away.
+
 #### A text of an agent
 
 A text of an agent, a reason and a title reach the page through the text binding of Angular only, which is `{{ }}` or
@@ -428,7 +530,9 @@ cannot change a rule of the queue. The rows are records in `src/Cade.Application
 stored spans come through the second port, `ISpanQueries`, see [Reading spans](telemetry.md#reading-spans). The third
 port, `IStatisticsQueries`, gives the facts of the Statistics page, see
 [What the Statistics page reads](database.md#what-the-statistics-page-reads), and
-[the route of the Statistics page](#the-statistics-page) sums them.
+[the route of the Statistics page](#the-statistics-page) sums them. The fourth port, `ICommandQueries`, gives the command
+that was sent for a task, the text of a sent form and the notes of a task, see
+[What is read of commands](#what-is-read-of-commands).
 
 A read that needs more than one statement and compares their results runs them in one `REPEATABLE READ` transaction, so
 all of them see the database as it was at one moment. That is so for the nights, for what waits, for one task and for the
@@ -483,6 +587,55 @@ A task carries its state reason. A task without a stored question and a task wit
 task has been waiting since `state_since` and a finding since the `proposed_at` of its decision. An open decision of a
 task in another state is not listed, because a closed issue leaves such a row behind.
 
+### What is read of commands
+
+`ICommandQueries` in `src/Cade.Application/Ports/Panel/ICommandQueries.cs` has three reads. `PostgresCommandQueries` in
+`src/Cade.Adapters.Postgres/Panel/Commands/` implements them, and `AddPostgres` registers it. It writes nothing and takes
+no lock on a row, and each read is one statement. `GET /api/decisions` calls `LastSentAsync` once for the keys of all its
+task cards, `GET /api/tasks/{key}` calls `LastSentAsync` and `ListNotesAsync`, and the
+[command route](#commands-and-the-stop) calls `LastSentAsync` and `FindCommandTextAsync`.
+
+`LastSentAsync` takes the keys of tasks and answers with at most one `SentCommand` for each of them.
+
+- It is read from the row of `outbox_actions` with the highest `seq` among the rows of the task that count.
+- A row counts when its type is `post_command`, its `attempt` is the attempt of the task and its `created_at` is not
+  before the `state_since` of the task. So a command of an earlier attempt or waiting period is not read.
+- A task without a row that counts is not in the answer.
+
+Each case of `SentCommand` in `src/Cade.Application/Panel/Commands/SentCommand.cs` carries the kind and the number of the
+payload, and `ChangedAt`, which is the `updated_at` of the row.
+
+| `status` of the row | Case | What it carries besides |
+|---|---|---|
+| `pending` | `Waiting` | nothing |
+| `done` | `Posted` | `Comment`, the `commentId` of `result` |
+| `failed` or `skipped` | `NotSent` | `Error`, the `last_error` of the row |
+
+A stop or another failed action of the attempt skips a row. `Error` is then the error of its last try, or null when it had
+none.
+
+`FindCommandTextAsync` takes the key of a task, an attempt and the purpose of a form, which is `form-<id>`.
+
+- It answers with the `text` of the payload of the `post_command` row that has the
+  [idempotency key](outbox.md#idempotency-keys) of those three.
+- The row is read in every status.
+- Without such a row the answer is null.
+
+`ListNotesAsync` takes the key of one task and answers with the notes of every attempt, as `TaskNote` in
+`src/Cade.Application/Panel/Commands/TaskNote.cs`.
+
+| Case | One for | `At` | `Text` |
+|---|---|---|---|
+| `FromCade` | each `done` `post_comment` row of `outbox_actions` whose `task_id` is the task or whose `issue_id` is the issue of the task | the `updated_at` of the row | the `body` of the payload |
+| `FromOwner`, which carries the command | each row of `owner_commands` of the task | `commented_at`, a time of GitHub | the `argument`, empty for a command without one |
+
+The notes are ordered by the clock of the database, the oldest first. That is `updated_at` for a note of CADE and
+`applied_at` for a line of the owner. So a difference between the clocks of GitHub and of the database cannot put a
+reply above its command.
+
+A payload that cannot be read, a command word that no name knows and a `done` `post_command` row without a `commentId`
+throw `StoredDataException` with the table and the key of the row.
+
 ### Which run is live
 
 The run events of [Run events](run-events.md#reading-the-stream) can be incomplete, and an event can be lost. So Postgres
@@ -500,24 +653,24 @@ a `RunLiveness`. The first rule that fits decides.
 A working worker renews the lease of its task, so an expired lease means that nobody works on the task. A worker that
 died leaves the task in a leased state, and only the time of the lease tells.
 
-### The read API
+### The API
 
-`PanelEndpoints` in `src/Cade.Panel/Api/PanelEndpoints.cs` maps these routes. The handler of a route is in the folder
-of its page under `src/Cade.Panel/Api/`, for example `NowEndpoints` in `Now/`. Each one is a `GET` and only reads. The
-log in the table is the `RunEventLog`.
+`PanelEndpoints` in `src/Cade.Panel/Api/PanelEndpoints.cs` maps these `GET` routes and the two `POST` routes of
+[Commands and the stop](#commands-and-the-stop). The handler of a `GET` route is in the folder of its page under
+`src/Cade.Panel/Api/`, for example `NowEndpoints` in `Now/`, and it only reads. The log in the table is the `RunEventLog`.
 
 | Route | Answers | Built from |
 |---|---|---|
 | `/api/now` | `liveEvents`, `brokerConfigured`, the tasks on the line, the number of things that wait and one line for each repository of the newest night | `ListActiveAsync`, `ListNightsAsync` of one night, `ListWaitingAsync`, the log with `EndedAmongAsync`, and `IRunEventSource.IsReachable` and `IsConfigured` |
-| `/api/decisions` | one card for each thing that waits for the owner, the longest wait first | `ListWaitingAsync` |
+| `/api/decisions` | one card for each thing that waits for the owner, the longest wait first, a card of a task with its [offer of commands](#the-offer-of-commands) | `ListWaitingAsync` and `LastSentAsync` |
 | `/api/agents` | the runs of the last seven days with the lines of their checks, the live ones first and then the newest first | `ListRunsAsync`, the log with `EndedAmongAsync`, `ListActiveAsync` and `ListNightsAsync`, and `ListTasksAsync` for the task of a run without a row |
 | `/api/nights` | the last fourteen nights with their runs, findings and timeline | `ListNightsAsync`, the log and `ListTracesAsync` |
 | `/api/tasks` | the 500 tasks whose state changed last | `ListTasksAsync` |
-| `/api/tasks/{key}` | one task with its text and its attempts, each with its timeline, or 404 | `FindTaskAsync`, the log and `ListTracesAsync` |
+| `/api/tasks/{key}` | one task with its text, its attempts, each with its timeline, its offer of commands and its [notes](#notes-and-what-can-be-stopped), or 404 | `FindTaskAsync`, the log, `ListTracesAsync`, `LastSentAsync` and `ListNotesAsync` |
 | `/api/runs/{id}` | one run with its task and what the log holds of it, or 404 | `FindRunAsync` and the log, `FindTaskAsync` or `ListTasksAsync` for the task |
 | `/api/statistics/{period}` | the numbers of a period, see [The Statistics page](#the-statistics-page), or 404 | `IStatisticsQueries.ReadAsync` |
 
-An answer is a record in a page folder under `src/Cade.Panel/Api/` whose name ends in `Dto`, made of strings, numbers,
+An answer is a record in a folder under `src/Cade.Panel/Api/` whose name ends in `Dto`, made of strings, numbers,
 booleans, dates and other such records. A name is written in camelCase and a time in ISO 8601 in UTC. A state, a kind
 and an outcome are the words of their name tables. A member without a value is written as `null`. A link to GitHub is
 built by `GitHubLinks` from the repository and the number that Postgres holds.
@@ -605,6 +758,7 @@ A timeline has `startedAt`, which is the start of its earliest bar, `durationMs`
 | `role` | The role that the bar belongs to, or null |
 | `startMs`, `durationMs` | Where the bar starts after `startedAt` and how long it is, both in milliseconds and never negative |
 | `failed` | True for a piece that failed, by the rule below |
+| `stopped` | True for a stopped stage, by the rule below |
 | `open` | True for the piece that still runs |
 | `run` | The id of the run, on a bar of the lane `run` |
 | `readyMs`, `firstOutputMs` | The events `environment-ready` and `first-output` of the agent step, counted from the start of its bar |
@@ -613,9 +767,14 @@ A timeline has `startedAt`, which is the start of its earliest bar, `durationMs`
 - A run has the role of its kind. A step has the role of the `run` span that is its parent, and none when that span is
   not stored, which is so while its run works. The stage `verifying` has `checks`. Every other stage, a delivery and a
   night have none, and neither has a word that the panel does not know.
-- A bar is failed when its span is failed. A `verifying` stage is failed too when its `cade.task.next_state` is `fixing`
-  or `needs_human`, and a step when its `cade.run.outcome` is an outcome that went wrong, which `RunOutcomes.WentWrong`
-  says. A state or an outcome that its name table does not know fails nothing.
+- A bar is failed when its span is failed and it is no stopped stage. A `verifying` stage is failed too when its
+  `cade.task.next_state` is `fixing` or `needs_human`, and a step when its `cade.run.outcome` is an outcome that went wrong,
+  which `RunOutcomes.WentWrong` says. A state or an outcome that its name table does not know fails nothing.
+- A stage is stopped when its span is failed, it has no `cade.task.next_state` and its trace holds an `attempt` span whose
+  `cade.task.state` is `lease_lost`, which is `Spans.LeaseLost`. A stop of the owner takes the lease and so does the reaper,
+  and no stored fact tells the two apart later, so the stage of a lease that ran out reads the same. A stage span that
+  [is not marked failed](telemetry.md#spans) after a stop is no stopped stage. The client writes "Stopped" as the
+  result of a stopped stage and does not draw it as wrong.
 - A trace belongs to an attempt when it holds the `attempt` span with its number or a `run` span of one of its runs. So
   the trace of a worker that died, which has no `attempt` span, is found once one of its runs has a row.
 - A trace belongs to a night when it holds a `night` span with its date and its repository or a `run` span of one of its
@@ -698,6 +857,121 @@ SignalR logs what a stream throws as it is, and a hub filter does not see it. `F
 itself, logs what `FailureText` returns and ends the stream. The browser gets no detail, and `EnableDetailedErrors` stays
 off.
 
+### Commands and the stop
+
+Two routes write, and `CommandEndpoints` in `src/Cade.Panel/Api/Commands/CommandEndpoints.cs` handles both. A command is an
+[outbox action](outbox.md). The worker posts it as a comment of the owner, and the issue poller applies it as it applies a
+comment typed on GitHub, see [Intake](intake.md#owner-commands). A stop is one call of `ITaskQueue.StopAsync`, see
+[Task queue](task-queue.md#stop). The panel has no sign-in, so every program of the machine that reaches the port can send
+both.
+
+| Route | Body | When it succeeds |
+|---|---|---|
+| `POST /api/tasks/{key}/commands` | `attempt`, `kind`, `text` and `form` | 204, also when the same form is sent again with the same text before the task moves |
+| `POST /api/tasks/{key}/stop` | `attempt` | 204 |
+
+`attempt` is the attempt that the sender saw. `kind` is a word of `OwnerCommandKindNames`. `form` is a UUID in the form `D`
+that names the filled in form, and an absent `text` counts as an empty one. Both routes need the own origin and host, see
+[A request](#a-request). A refusal of a route has the body `{"error": "<words>"}`.
+
+| Request | Case | Status | `error` |
+|---|---|---|---|
+| command | no attempt, a `kind` that is no stored word or a `form` that is no UUID | 400 | `This request did not come from a page of the panel.` |
+| command | no task has the key | 404 | none |
+| command | another attempt, or a kind that the task does not take now | 409 | `The task does not take this command now.` |
+| command | another form while the sent command is `waiting` or `posted` | 409 | `The task does not take this command now.` |
+| command | `CommandText.Compose` refuses the text | 400 | its reason, see [How a comment is composed](#how-a-comment-is-composed) |
+| command | the task moved on between the read and the write | 409 | `The task does not take this command now.` |
+| command | the same form with another text, while the task has not moved | 409 | `Your first text was already taken, so this one was not sent.` |
+| stop | no attempt | 400 | `This request did not come from a page of the panel.` |
+| stop | `Missing` | 404 | none |
+| stop | `NotApplicable` | 409 | `There is nothing to stop. The task is no longer in work, or it is in a newer attempt.` |
+| both | a body that is no JSON | 400 | none, the framework answers |
+| both | a content type that is not JSON | 415 | none, the framework answers |
+
+The command route reads the task with `FindTaskAsync`, checks the attempt and the kind, looks at the command that was sent
+before, composes the comment and calls `IOutboxStore.EnqueueForTaskAsync` with the attempt and the state that it read. The
+action has the type `post_command`, a `PostCommandPayload` and the purpose `form-<id>`, so a form that is sent again while
+the task has not moved writes nothing new. The route then reads the stored text with `FindCommandTextAsync`. It answers 204
+when that text is the comment it composed, and 409 otherwise. Before the write the route clears `Activity.Current`, see
+[Telemetry](telemetry.md#the-delivery-belongs-to-the-attempt).
+
+While the `state` of the sent command is `waiting` or `posted`, see [The offer of commands](#the-offer-of-commands), the
+route takes no other form. A form that is stored already still reaches the write. Once the state is `unanswered` or
+`failed`, a new form is taken. Two requests at the same instant with two form ids can both find nothing on its way, and both
+are written. The later one then gets no reply.
+
+#### How a comment is composed
+
+`CommandText.Compose(kind, text)` in `src/Cade.Application/Intake/Commands/CommandText.cs` trims the text and gives the
+comment as `CommandDraft.Ready`, or `CommandDraft.Refused` with a reason.
+
+| Kind | An empty text | The comment |
+|---|---|---|
+| `answer` | refused with `Write the answer first.` | the text |
+| `retry` | allowed | `/retry`, or `/retry <text>` |
+| `fix` | refused with `Say what to fix first.` | `/fix <text>` |
+| `approve` | the text is not read | `/approve` |
+| `reject` | refused with `A rejection needs a reason.` | `/reject <text>` |
+
+Then three checks follow in this order.
+
+1. A comment that holds `OutboxMarker.Prefix` is refused with `The text cannot hold a marker of CADE.`
+2. A comment over `OwnerComment.MaxTextBytes`, 8 KiB, is refused with `The text is too long. A comment takes 8 KiB.`
+3. `OwnerComment.Parse` must read the comment as the asked kind with the same text. An answer that it reads as anything
+   else is refused with `An answer cannot start with a slash, because CADE would read it as a command.` Any other mismatch
+   is refused with `CADE would not read this text as the command you chose.`
+
+#### The offer of commands
+
+A card of `/api/decisions` and the answer of `/api/tasks/{key}` carry `commands`, a `CommandOfferDto`. It is null for a
+finding and for a task without an issue, which takes no command. `CommandOffer` in
+`src/Cade.Panel/Api/Commands/CommandOffer.cs` fills it.
+
+| Member | What it holds |
+|---|---|
+| `attempt` | the attempt of the task, which a write sends back |
+| `takes` | the words of the kinds that the task takes now, in the order `answer`, `retry`, `fix`, `approve`, `reject` |
+| `number` | the issue or the pull request that a command goes to by `OwnerCommandKinds.ListeningNumber`, and the issue for a task that reads no comments now |
+| `sent` | the newest command of the attempt and the waiting period, see [What is read of commands](#what-is-read-of-commands), or null |
+| `retryFrom` | the time from which `retry` is offered, while a stop holds it back, and null otherwise |
+
+`OwnerCommandKinds.Takes` says which kind a state takes. `OwnerCommandSql.Fits` reads the same rule in the transaction
+that applies a command.
+
+| Kind | The task takes it when |
+|---|---|
+| `answer` | it is in `awaiting_answer` |
+| `retry` | it is in `needs_human` |
+| `fix` | it is `delivered` and its pull request is open |
+| `approve` and `reject` | it is in `awaiting_decision` with an open split |
+
+A task that the owner stopped takes no `retry` during `OwnerStop.RetryWait`, one minute from `state_since`, because the old
+run can still save its record. The wait holds in the panel only. The poller applies a `/retry` typed on GitHub without it.
+
+`sent` carries the `kind`, a `state`, `since`, an `error` and a `url`. `since` is the `ChangedAt` of the command. While the
+state is `waiting` or `posted`, `takes` is empty.
+
+| The action | `state` | `error` | `url` |
+|---|---|---|---|
+| `pending` | `waiting` | null | null |
+| `done` for less than `CommandOffer.PollerWait`, three minutes | `posted` | null | the comment |
+| `done` for three minutes or more | `unanswered` | null | the comment |
+| `failed` or `skipped` | `failed` | the `last_error` of the row, or null | null |
+
+The `url` is built by `GitHubLinks.CommentOf` from the repository, the number in the payload and the id of the comment. It
+is under `pull` for a `fix` and under `issues` for every other kind.
+
+#### Notes and what can be stopped
+
+`notes` of `/api/tasks/{key}` are what CADE wrote for the task and the comments of the owner that it applied, in the order
+of `ListNotesAsync`. Each note has `who`, which is `cade` or `you`, `at`, `command` and `text`. `command` is the word of the
+kind for a line of the owner and null for a note of CADE.
+
+The line of a task, `TaskLineDto`, has `canStop`, which is `OwnerStop.Takes` of its state, so true for `queued` and the
+leased states. It has `stoppedByOwner`, which is `OwnerStop.IsStopped` of its state and `reason`, so true for a task in
+`needs_human` with the reason `OwnerStop.Reason`. `/api/tasks`, `/api/tasks/{key}` and `/api/runs/{id}` carry the line.
+
 ## Configuration
 
 The panel reads `panelsettings.json` next to the executable and then the environment, so a `Cade__...` variable wins
@@ -726,6 +1000,8 @@ and the section `Logging`, which mean what they mean for the worker, see
 | The port is taken | The panel prints the message of Kestrel, which says that the address is already in use, and exits with code 3 |
 | The database is away | The panel starts, and `/api/health` still answers `ok`, because neither asks the database. Every other route of the API answers 500 with `The panel could not answer the request.` |
 | The reading of the run events ends with an exception | `RunEventReaderService` logs what `FailureText` returns and reads again after five seconds |
+| A write is refused | The status and the `error` of [Commands and the stop](#commands-and-the-stop), and nothing is written |
+| No worker runs | A command is written and stays `waiting` until a worker runs its action or a stop skips it. A stop changes the task at once |
 | A request throws, such as one for a file of the client folder that cannot be read | 500 with the headers of the panel, or a closed connection when the answer has started, see [A request that fails](#a-request-that-fails) |
 | No broker is named | `brokerConfigured` and `liveEvents` of `/api/now` are false, no event ever comes and the page Now shows no notice |
 | The named broker does not answer | `liveEvents` of `/api/now` is false and `brokerConfigured` true, the page Now shows its notice and the log stays without new events, see [Run events](run-events.md#failure-modes) |
@@ -733,6 +1009,10 @@ and the section `Logging`, which mean what they mean for the worker, see
 | A follower of the hub falls `RunEventLog.FollowerBacklog` events behind | Its stream ends after what was buffered for it |
 | A poll of the client fails or gets no answer within ten seconds | The shell shows its notice, with the text of the panel when the answer holds one, and the page keeps the last answer |
 | A poll of the client is answered 404 | `missing` is true and the shell shows no notice. The page of a task or a run says that there is none, and the page Statistics that there is no such period |
+| The panel refuses a command of the client with a text in `error` | The [command box](#the-command-box) shows that text, and an open form keeps what was typed |
+| A command of the client gets no answer within ten seconds, or a failed one without `error` | The box says "The panel did not answer. Try again." and the same request can go out again with its `form` id. When the first send had written the command after all, a send of that id writes nothing while the task has not moved. It answers 204 with the same text and 409 with another one. A form that comes back, and "Approve the split" after another `sent.since`, send a new id |
+| The panel refuses a stop of the client with a text in `error` | The [stop bar](#the-stop-bar) shows that text under its buttons, and the question stays open |
+| A stop of the client gets no answer within ten seconds, or a failed one without `error` | The stop bar says "The panel did not answer. Try again." and the stop can be sent again |
 | The stream of a run ends before its `run-finished` | The client follows the run again after a second |
 | The events of an ended run have left the topic | Its page shows the side and the path of its record |
 | The client folder holds no `index.html` | A page request answers 503 with a line that names `dotnet publish` |
@@ -757,6 +1037,27 @@ row of the decision, because the payload is the split that the run recorded.
 | `PanelHostTests.Every_answer_carries_the_policy` | the health answer, the page, a script, two refused requests and a failed one carry the headers, and the policy holds no `unsafe`. The page holds the nonce of its own header and never the placeholder, also under `/index.html`, a foreign host gets no script, and the failed request gets 500 with its one line |
 | `PanelCompositionTests.The_panel_starts_without_the_secrets_file` | the panel starts and answers with `Cade:Storage:SecretsFile` on a path that does not exist |
 | `PostgresPanelQueriesTests.Everything_that_waits_is_listed_once` | one task or finding of each case is listed once and in the order of its wait, and tasks in the other states, a merged task, a closed task with an open split and a decided filing are not. A held change with an open `merge` decision is not a split, and a question comes from the current attempt |
+| `CommandOfferTests.A_state_offers_what_the_design_names` | each state offers its kinds, and a merged pull request, an epic without an open split and a running task offer none |
+| `CommandOfferTests.A_task_without_an_issue_gets_no_offer` | there is no offer and no kind |
+| `CommandOfferTests.A_retry_waits_a_minute_after_a_stop` | 59 seconds after a stop there is no `retry` and `retryFrom` is set, and at 60 seconds `retry` is offered |
+| `CommandOfferTests.A_sent_command_hides_the_form_until_the_poller_had_its_time` | a `waiting` command and one posted 2 minutes 59 ago leave `takes` empty, and after 3 minutes or a failure the kinds are back |
+| `CommandOfferTests.A_fix_goes_to_the_pull_request` | the number is the pull request and the link of the comment is under `pull` |
+| `CommandEndpointTests.A_command_becomes_one_outbox_action` | a form sent twice answers 204 twice and writes one `post_command` with its key, its payload and no `traceparent` |
+| `CommandEndpointTests.The_same_form_with_another_text_is_refused` | a form that is sent again with another text gets 409, and the stored text stays the first one |
+| `CommandEndpointTests.Another_form_waits_while_a_command_is_on_its_way` | while a command is `waiting` or was posted two and a half minutes ago, another form gets 409 and writes nothing, and `takes` is empty. After `CommandOffer.PollerWait` another form gets 204 and writes a second action |
+| `CommandEndpointTests.A_command_the_task_does_not_take_is_refused` | an older attempt, a kind of another state and a task without an issue get 409 and write nothing |
+| `CommandEndpointTests.A_text_the_poller_would_misread_writes_nothing` | an empty answer and the answer `/retry` get 400 with their reason |
+| `CommandEndpointTests.A_request_that_no_page_sends_is_refused` | an unknown kind and a form that is no UUID get 400 |
+| `CommandEndpointTests.A_stop_parks_the_task_once` | the first stop answers 204 and parks the task, the second answers 409 |
+| `CommandEndpointTests.A_stop_of_another_attempt_changes_nothing` | the row of the task stays as it was |
+| `CommandEndpointTests.A_write_needs_the_own_origin_and_host` | both routes refuse a foreign origin, a missing origin and a foreign host and write nothing, and take the own ones |
+| `CommandEndpointTests.A_body_that_is_no_json_or_names_no_attempt_answers_400` | both routes answer 400 and write nothing, also for a task at attempt 0 |
+| `CommandEndpointTests.The_answers_carry_the_offer_and_the_notes` | the card and the task carry the offer with a `waiting` command, the task also its note and `canStop` |
+| `PostgresCommandQueriesTests.The_sent_command_is_the_newest_of_the_attempt_and_the_waiting_period` | of two commands of the attempt and the waiting period the newer one is read, and a command of an earlier attempt and one written before `state_since` are not, although each of them has a higher `seq` |
+| `PostgresCommandQueriesTests.A_task_without_a_command_is_not_in_the_answer` | a task whose only action is a comment has no entry |
+| `PostgresCommandQueriesTests.A_failed_or_skipped_command_is_not_sent` | both statuses are read as `NotSent`, and the failed one carries its error |
+| `PostgresCommandQueriesTests.A_posted_command_carries_the_id_of_its_comment` | a `done` row is read as `Posted` with the `commentId` of its result |
+| `PostgresCommandQueriesTests.Notes_are_what_cade_posted_and_what_the_owner_sent_in_order` | a comment of the task, a command and a comment under the issue come in the order of the database clock, although the command was written before the first comment, and a pending comment is not listed |
 | `TimelineAnswerTests.An_attempt_shows_its_stages_runs_steps_and_deliveries` | the bars come by start with their offsets and lengths in milliseconds, the timeline starts with the first stage and not with the `attempt` span, a run and its steps have its role, a failed delivery, a `verifying` stage that led to `fixing` and a step that found a secret are failed, and the id of the run and the two events of the agent step are on their bars |
 | `TimelineAnswerTests.A_running_attempt_shows_its_finished_stages_and_the_open_one` | the stored bars of a task in `reviewing` are followed by one open bar of that stage, which is longer on a second read, and a `verifying` stage that led to `reviewing` is not failed. `TimelineBars` draws a live run as one open bar with its id, and only the stored bar once the span of the run is stored |
 | `TimelineAnswerTests.An_attempt_without_spans_has_no_timeline` | a task and an earlier attempt without spans have null, and the attempt that has spans does not give its bars to another |
@@ -767,10 +1068,11 @@ row of the decision, because the payload is the split that the run recorded.
 | `StatisticsAnswerTests.An_unknown_zone_counts_in_utc` | a zone that does not exist gives the slots and the totals of UTC |
 | `StatisticsAnswerTests.The_route_answers_a_period_and_knows_no_other` | `week` answers 200 with no run on an empty database, and `year` answers 404 |
 
-The tests of the host, `TimelineAnswerTests` and the last of the `StatisticsAnswerTests` in the table start a panel
-through `PanelFixture` in `tests/Cade.Tests/Support/Panel/` on a free port with a trial database. The other
+The tests of the host, `CommandEndpointTests`, `TimelineAnswerTests` and the last of the `StatisticsAnswerTests` in the
+table start a panel through `PanelFixture` in `tests/Cade.Tests/Support/Panel/` on a free port with a trial database. The other
 `StatisticsAnswerTests` call `StatisticsEndpoints.StatisticsAsync` on a trial database with a `FixedClock`, because the
-panel runs on the clock of the system. All of them need `cade-postgres` and carry the Postgres trait. The fixture passes
+panel runs on the clock of the system. All of them need `cade-postgres` and carry the Postgres trait. `CommandOfferTests`
+need no database. The fixture passes
 `urls` and `preferHostingUrls` that would move the listener, so every test with it depends on `PreferHostingUrls(false)`.
 The fixture names no broker, so no test of the panel draws a live run. No test covers an answer that has started or a
 request that the browser ends, which would need a route made for the test.

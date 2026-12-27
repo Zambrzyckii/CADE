@@ -96,7 +96,7 @@ marked, and its tree hash does not describe what actually ran.
 
 | Part | Type | Holds |
 |---|---|---|
-| `Identity` | `RunIdentity` | the `RunId`, the `TaskId`, the `RepositoryId`, the base `BranchName`, the base `CommitId`, which is `null` when the failure came before the workspace existed, the `RunKind`, and the `JobKey` of the job that owns the run, which is `null` for the run of a task |
+| `Identity` | `RunIdentity` | the `RunId`, the `TaskId`, the `RepositoryId`, the base `BranchName`, the base `CommitId`, which is `null` when the failure came before the workspace existed, the `RunKind`, the `JobKey` of the job that owns the run, which is `null` for the run of a task, and the attempt of the lease, which is `null` for the run of a job |
 | `Provenance` | `RunProvenance` | the `HarnessVersion`, the image id, the runtime name, the `AgentVersion` and the model |
 | `Telemetry` | `AgentTelemetry` | the session, the result line, the tool call count, the exit code and the `Termination`. It is `null` when the agent never started |
 | `Result` | `RunResult` | the `RunOutcome`, the list of error messages, the start time and the duration |
@@ -111,6 +111,8 @@ the same name, whose ids end in `-sweep-<sequence>` and `-triage-<sequence>`.
 night loop sends the last two, see [Worker](worker.md#night-loop). A plan, a sweep and a triage run have a fresh workspace from the base branch, like an implement run. A fix run continues from the head commit of an attempt and a review run has no workspace, see
 [Agent run](agent-run.md#fix-runs). `RunPipeline` runs the steps of the same definition,
 see [Task pipeline](task-pipeline.md#run-step-lists).
+`RunService` also passes the `Attempt` of the request to `Run.Start`, and `Run.Identity` returns it. It is the attempt of
+the lease and `null` for the run of a job. `record.json` does not hold it.
 
 `ProvenanceFactory.For(prepared, telemetry, request)` builds the `RunProvenance`. `AgentVersion` holds the name of the agent CLI,
 `Claude Code`, taken from `IAgentCli.Name`, and a version. The version is the one in the init line of the session when
@@ -258,8 +260,9 @@ decoration over the store that `AddFileStorage` registered. `AddPostgres` throws
 
 1. `SaveAsync` saves through the inner store first, so `record.json` exists whatever happens next.
 2. It runs one `insert ... select` from the owner of the run. Without a job in the identity, the owner is the `tasks` row
-   whose `slug` is the task id of the run. The row gives `task_id` and `attempt`, because only the worker that holds the
-   lease of that task runs it. With a job, the owner is the `jobs` row with that key. It gives `job_id`, and `task_id` and
+   whose `slug` is the task id of the run. The row gives `task_id`, and `attempt` is the `Attempt` of the identity, so a
+   run that finalizes after a lost lease stays with the attempt that made it. An identity without an attempt takes the
+   `attempt` of the row. With a job, the owner is the `jobs` row with that key. It gives `job_id`, and `task_id` and
    `attempt` stay null. A run with a job never reads `tasks`, so it cannot land on a task whose slug equals the id of its
    spec.
 3. It returns the location that the inner store returned.
@@ -285,7 +288,7 @@ of its own. It is derived from `agent_cli`, `agent_version` and `model` of each 
 | `TimedOut` | The agent did not finish within `TimeoutSeconds` and was stopped |
 | `OrchestratorError` | The worker itself failed, and the agent did not |
 | `SecretDetected` | The commit holds a secret value or an `sk-ant-` string, so nothing was pushed. `Error` names the label of the secret and never its value |
-| `Cancelled` | The cancellation token was cancelled by Ctrl+C, SIGTERM or SIGQUIT after the run id existed. No later step started and `Error` is `null` unless the workspace could not be archived or its git directory deleted |
+| `Cancelled` | The cancellation token was cancelled after the run id existed, by Ctrl+C, SIGTERM or SIGQUIT or because the worker lost the lease of the task. No later step started and `Error` is `null` unless the workspace could not be archived or its git directory deleted |
 | `Reviewed` | A review run finished and has a verdict to report. It is a success that keeps nothing, because a review run has no changes of its own. `AnswerStep` of `ReviewKind` writes it |
 | `Planned` | A plan run finished with a split, accepted or refused. It is a success that keeps nothing. `AnswerStep` of `PlanKind` writes it |
 | `Swept` | The agent of a sweep run finished cleanly, with or without findings. It is a success that keeps nothing. `FinishSweptStep` writes it |
@@ -465,7 +468,8 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Run_keeps_its_kind_in_the_identity` | the kind given to `Run.Start` is the `Kind` of `Run.Identity` |
 | `No_errors_give_null`, `One_error_is_unchanged`, `Two_errors_are_joined_with_Also`, `A_trailing_period_is_dropped_before_Also` and `Three_errors_are_joined_in_order` | `RunResult.Error` joins the errors with the rule above |
 | `Saved_record_becomes_a_row_with_every_value` | every column of the `runs` row equals the value of the record, with the kind `implement` and the outcome `agent_failed`. It needs `cade-postgres` |
-| `Row_takes_the_attempt_of_the_task` | the row carries the `attempt` of the `tasks` row. It needs `cade-postgres` |
+| `Row_takes_the_attempt_of_its_lease` | a record with attempt 2, saved while the `tasks` row is at attempt 3, gives a row with `attempt` 2. It needs `cade-postgres` |
+| `Row_without_an_attempt_takes_the_one_of_the_task` | a record without an attempt gives a row with the `attempt` of the `tasks` row. It needs `cade-postgres` |
 | `Record_without_a_base_commit_stores_null` | the column `base_commit` is `null`. It needs `cade-postgres` |
 | `Run_without_a_task_row_throws_after_the_file_is_written` | the exception names the task and `record.json` exists. It needs `cade-postgres` |
 | `Every_stored_outcome_name_is_accepted_by_the_database` | the `check` constraint of `runs.outcome` accepts every name that `RunOutcomeNames.Name` returns, `reviewed` included. It needs `cade-postgres` |

@@ -18,6 +18,7 @@ public static class PanelServiceCollectionExtensions
             .AddPostgres(configuration)
             .AddKafkaRunEventSource(configuration);
         services.AddSingleton<FailureText>();
+        services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = false);
         services.AddHostedService<RunEventReaderService>();
         return services;
     }
