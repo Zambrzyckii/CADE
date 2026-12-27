@@ -220,10 +220,12 @@ The index `owner_commands_task` orders the commands of a task by `applied_at`.
 
 One row per run of the agent. The columns copy the fields of `record.json` with the same meaning, see
 [Run records](run-records.md). `PostgresRunRecordStore` inserts the row after it saved `record.json`. The owner of the run
-decides which columns it writes. For the run of a task it takes `task_id` and `attempt` from the `tasks` row and leaves
-`job_id` null. For the run of a job it takes `job_id` from the `jobs` row and leaves `task_id` and `attempt` null, see
-[Runs of a job](agent-run.md#runs-of-a-job). After a lost lease a row can carry a newer attempt than the one that made the
-run, because the row is written when the old run finalizes. `record.json` stays the full record of each run.
+decides which columns it writes. For the run of a task it takes `task_id` from the `tasks` row and `attempt` from the
+`RunIdentity` of the record, which is the attempt of the lease that the run was made under, and leaves `job_id` null. A
+record without an attempt takes the `attempt` of the `tasks` row. For the run of a job it takes `job_id` from the `jobs`
+row and leaves `task_id` and `attempt` null, see [Runs of a job](agent-run.md#runs-of-a-job). The row is written when the
+run finalizes, so after a lost lease the task can be at a newer attempt while the row keeps the one that made the run.
+`record.json` does not hold the attempt.
 
 | Column | Meaning |
 |---|---|
