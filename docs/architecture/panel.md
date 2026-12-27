@@ -114,8 +114,8 @@ installed ones, so the client loads nothing from another host.
 
 | Folder under `src/app/` | What it holds |
 |---|---|
-| `api/` | the types of the answers, the request, the poll and the feed |
-| `shared/` | the words, the colours of the pills, the roles, the turns, the link back and the small components |
+| `api/` | the types of the answers, the read and write requests, the poll and the feed |
+| `shared/` | the words, the colours of the pills, the roles, the turns, the link back, the small components and the [command box](#the-command-box) |
 | `now/`, `decisions/`, `agents/`, `night/`, `tasks/`, `task/`, `run/`, `statistics/` | the page and its parts |
 
 #### Routes
@@ -168,10 +168,19 @@ poll that has one. The shell shows it in place of "The panel does not answer."
 
 A 404 is no failed poll, because `/api/tasks/{key}`, `/api/runs/{id}` and `/api/statistics/{period}` give it for what the
 panel does not have.
-`polled` returns `value` and `missing`, which is true from a 404 until the next good answer. The last good answer stays
-also then, so a page reads `missing` before it shows the value. The poll goes on.
+`polled` returns `value`, `missing` and `refresh`. `missing` is true from a 404 until the next good answer. The last good
+answer stays also then, so a page reads `missing` before it shows the value. The poll goes on.
+
+`refresh` asks at once. While an answer is on its way, it asks once more right behind that answer, which can be older than
+a write that was just taken.
 
 `polled` is called where Angular can inject, such as in a field of a component, and the poll ends with that component.
+
+#### The write
+
+`sendJson` in `src/app/api/panel-api.ts` sends a body as JSON with `POST`, within the same ten seconds as a read. It gives
+null for a status of success. For another status whose body holds a text in `error` it gives that text, which is the refusal
+of the panel. Everything else throws. The routes are in [Commands and the stop](#commands-and-the-stop).
 
 #### The feed
 
@@ -254,7 +263,9 @@ link to the task, or to Night for a finding. A finding has no title.
 The hints of `question`, `split` and `failure` speak of the issue, so they show only on a card with a `link`. A task from a
 task file has none.
 
-The page changes nothing. The `link` of a card opens in a new tab. It leads to the issue, or to the pull request for a merge.
+A card of a task with `commands` has the [command box](#the-command-box) under its hint, without `open`. When the box emits
+`changed`, the card passes it on and the page calls `refresh` of its poll. The `link` of a card opens in a new tab. It leads
+to the issue, or to the pull request for a merge.
 
 #### The page Agents
 
@@ -416,6 +427,37 @@ colour. `cade-bar` in `bar.ts` draws the same six steps as a bar.
 
 `roleAtWork` in `src/app/shared/roles.ts` tells who works on a task, from the kind of its live run and otherwise from its
 state and the kind of the task, so an epic in `running` has the planner.
+
+#### The command box
+
+`cade-command-box` in `src/app/shared/command-box.ts` takes the key of a task, its
+[offer of commands](#the-offer-of-commands) and `open`. From top to bottom it shows what became of the sent command, a
+retry that is held back and what the task takes.
+
+| The offer | What the box shows |
+|---|---|
+| `sent.state` is `waiting` | the pill "Waits for the worker" |
+| `sent.state` is `posted` | the pill "On GitHub, waits for the poller" and the link "Open the comment" |
+| `sent.state` is `unanswered` | the pill "CADE has not taken it" and the link |
+| `sent.state` is `failed` | the pill "Not sent" and `sent.error` when there is one |
+| `retryFrom` is set | that you stopped the attempt, and the time from which Retry is offered |
+| `takes` holds `answer`, `retry` or `fix` | the button "Answer", "Retry" or "Request a fix", which opens the form. With `open` the form stands there without a button |
+| `takes` holds `approve` and `reject` | "Approve the split", which sends at once, "Reject", which opens the form of the reason, and where an approval goes |
+
+`cade-command-form` in `command-form.ts` is the form of `answer`, `retry`, `fix` and `reject`, a text field with a send
+button. Without `open` it has "Cancel", and with `open` it says where the text goes. The form of a rejection always has
+"Cancel", and under its buttons what the planner does with the reason. The words that depend on a kind or on the state of a
+sent command are in `command-words.ts`.
+
+The client does not judge a text. The panel does, see [How a comment is composed](#how-a-comment-is-composed), and its
+refusal stands under the field, or over the buttons for "Approve the split". A send without an answer puts "The panel did
+not answer. Try again." in the same place. The buttons of a form and of a split are disabled while their send is on its way.
+
+`commandSender` in `command-form.ts` holds the `form` id, for a form and for "Approve the split". It takes a new id after
+every send that was taken. A send that threw keeps its id, so the same request can go out again and gives one comment.
+
+After a send that was taken the box emits `changed`, and it shows nothing that the task takes until the next offer arrives.
+A form that a button opened closes when `attempt` or `takes` change. Otherwise it stays over the polls with its text.
 
 #### A text of an agent
 
@@ -885,6 +927,8 @@ and the section `Logging`, which mean what they mean for the worker, see
 | A follower of the hub falls `RunEventLog.FollowerBacklog` events behind | Its stream ends after what was buffered for it |
 | A poll of the client fails or gets no answer within ten seconds | The shell shows its notice, with the text of the panel when the answer holds one, and the page keeps the last answer |
 | A poll of the client is answered 404 | `missing` is true and the shell shows no notice. The page of a task or a run says that there is none, and the page Statistics that there is no such period |
+| The panel refuses a command of the client with a text in `error` | The [command box](#the-command-box) shows that text, and an open form keeps what was typed |
+| A command of the client gets no answer within ten seconds, or a failed one without `error` | The box says "The panel did not answer. Try again." and keeps the `form` id. When the first send had written the command after all, a second send of that id writes nothing while the task has not moved, even with another text |
 | The stream of a run ends before its `run-finished` | The client follows the run again after a second |
 | The events of an ended run have left the topic | Its page shows the side and the path of its record |
 | The client folder holds no `index.html` | A page request answers 503 with a line that names `dotnet publish` |

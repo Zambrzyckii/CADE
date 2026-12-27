@@ -4,7 +4,7 @@
     <p class="psub">The agents go on once you have decided. The oldest one comes first.</p>
     <div class="needs">
       @for (card of cards; track card.task?.key ?? card.repository + card.since + card.text) {
-        <cade-decision-card [card]="card" />
+        <cade-decision-card [card]="card" (changed)="refresh()" />
       }
     </div>
   } @else {
