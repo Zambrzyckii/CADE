@@ -25,7 +25,7 @@ const lateAfterPercent = 75;
       <div class="tlanes">
         @for (lane of shown.lanes; track $index) {
           <div class="tlane" [class.tsteps]="$index === 2">
-            @for (bar of lane; track $index) {
+            @for (bar of lane; track bar.key) {
               @if (bar.run) {
                 <a
                   class="tbar"
@@ -58,7 +58,7 @@ const lateAfterPercent = 75;
           <tr><th>Kind</th><th>What</th><th>Started</th><th>Took</th><th>Result</th></tr>
         </thead>
         <tbody>
-          @for (bar of shown.bars; track $index) {
+          @for (bar of shown.bars; track bar.key) {
             <tr>
               <td>{{ bar.kind }}</td>
               <td>{{ bar.name }}</td>
@@ -96,8 +96,9 @@ export class TimelineView {
   protected readonly table = signal(false);
 
   protected readonly view = computed(() => {
-    const { durationMs, bars } = this.timeline();
-    const drawn = bars.map(bar => drawnOf(bar, durationMs));
+    const { startedAt, durationMs, bars } = this.timeline();
+    const origin = Date.parse(startedAt);
+    const drawn = bars.map(bar => drawnOf(bar, origin, durationMs));
     return {
       lanes: [0, 1, 2].map(lane => drawn.filter(bar => bar.lane === lane)),
       bars: drawn,
@@ -106,7 +107,7 @@ export class TimelineView {
   });
 }
 
-function drawnOf(bar: TimelineBar, total: number) {
+function drawnOf(bar: TimelineBar, origin: number, total: number) {
   const kind = laneWord(bar.lane);
   const name = barName(bar.lane, bar.word);
   const result = barResult(bar);
@@ -114,6 +115,7 @@ function drawnOf(bar: TimelineBar, total: number) {
   const from = `+${lengthWord(bar.startMs)}`;
   const left = percentOf(bar.startMs, total);
   return {
+    key: `${bar.lane} ${bar.word} ${origin + bar.startMs}`,
     lane: laneAt(bar.lane),
     run: bar.run,
     look: lookOf(bar, total),

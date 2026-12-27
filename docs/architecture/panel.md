@@ -404,6 +404,8 @@ the run has ended, and the link back returns from there. Every other bar can be 
 name, its result, how long it took and where it starts.
 The tip of the agent step also tells when the sandbox was ready and when the first output came, and its bar shows both.
 "Show the table" shows the bars as rows in place of the lanes, and the choice stays over the polls.
+The bars of the lanes and the rows of the table are tracked by their lane, their word and the instant they start, so the
+focus stays on its bar when a poll puts another bar in front of it.
 
 `cade-dots` in `src/app/shared/dots.ts` draws the six steps of a task as dots, or with `track` as a track with the name
 under each step. The steps before `step` are done, and `current` is the mark of the step itself. The caller sets the
