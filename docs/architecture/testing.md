@@ -265,10 +265,14 @@ or fix run.
 These files sit inside `.git`, so they never show up as changes of the working tree.
 
 The scenario comes from `/workspace/.git/cade-fake/script` first. When that file does not exist, it comes from
-`/workspace/.cade-fake-script`, and when that does not exist either, it is `success`. The second file exists because
+`/workspace/.cade-fake-script`. When that does not exist either, it comes from the first line of the prompt that is
+exactly `cade-fake-script: <word>`, and it is `success` when the prompt holds no such line. The second file exists because
 `RunService` creates the workspace itself, so `RunScenario` cannot write into its `.git` before the run. It commits
 `.cade-fake-script` to the source repository instead, and the clone brings it into the workspace. It is tracked in the
 base commit, so it never counts as a change.
+
+The line of the prompt picks a scenario for one task, with no file in its repository. The task, fix and continue
+templates show the text of the task with its own lines, so a trial writes that line into the text of the issue.
 
 A review run has no workspace to read a scenario from, so its prompt picks the answer. `fake-claude.sh` prints
 `review-findings.jsonl` when the prompt, which is the argument of `-p`, holds a line that is exactly
@@ -357,6 +361,7 @@ is a copy of the one in `Program.cs`, so a new module needs a line in both.
 | `Services` | The service provider. It publishes the seed repository and builds the provider once, and in Docker it checks the image and the proxy container first |
 | `GitDirectoryOf(run)`, `RunDirectoryOf(run)`, `WorkspaceStateOf(run)` | The path of the git directory and of the run directory of a run id, and whether its workspace is deleted, archived or still on disk |
 | `WithRuntime`, `WithSecrets`, `ForRepository`, `GitIdentityIsMissing`, `WithHarnessFile` | Used by `RunPreparationTests` to swap in `SpyRuntime`, write another secrets file, ask for another repository, make the commit author source throw `InvalidInputException` with the given message or commit another content for a file of the harness repository |
+| `WithTaskText(markdown)` | Gives the task of the scenario another text. In Docker a line `cade-fake-script: <word>` in it picks the scenario when the workspace holds no script file |
 | `WithVerifiers(json)` | Commits another `verifiers.json` for the sample project. Only `TaskPipelineTests` use it, through `PipelineFixture` |
 | `WithSeedFile(path, content)`, `AgentChangesThePackageLock()`, `AgentBreaksThePackageLock()` | Commits a file into the source repository before it is published, so it is in the base commit. The two agent scenarios `lock-change` and `lock-broken`. `TaskPipelineTests` use them for the lock summary in the reviewer's diff |
 | `Host`, `Sandbox`, `Remote` | `FakeRepositoryHost`, the `ScriptedSandboxRuntime` (`null` in Docker) and the bare remote |
@@ -382,6 +387,7 @@ completes `FirstLineSent` and then waits until its token is cancelled. `Started`
 start, `StartedSpecs` the specs, and `Removed` the names it was asked to remove. `NetworkRemovalFailure`, when set, makes
 `RemoveNetworkAsync` throw, and `RemoveNetworkAsync` throws `OperationCanceledException` for a cancelled token. `Events` holds both in order as `start <name>` and `remove <name>`, together with `create-network <name>` and `remove-network <name>` for the run networks. `StartedSidecars` lists the `SidecarSpec` of every sidecar it started, and `StartSidecarAsync` adds the event `start-sidecar <name>`. `FailingSidecar`, when set to an alias, makes that sidecar throw `InvalidOperationException`. `HangingSidecar` makes a sidecar wait until its token is cancelled. `SidecarRemovalFailure`, when set, makes `RemoveAsync` throw for the name of a sidecar. A spec with the role `Verifier` is not a scenario. The runtime adds it to `VerifierSpecs` and to `Events` as `start <name>`, and writes nothing into its workspace. `Check(name, passes)` scripts a check with one `ScriptedCheck(ExitCode, Lines)` for each pass, counted per name and with the last one repeating. Its lines are stdout lines. A check that is not scripted exits 0 with `ok <name> (0 s)`. `FailingCheck`, when set to a check name, makes the start of that check throw `InvalidOperationException`. `RemoveAllAsync` and `RemoveAllNetworksAsync` remove nothing and return 0. The runtime guards its lists and dictionaries with one lock, because two queue slots of `WorkerHostTests` start sandboxes and checks at the same time. The scenario names are a copy of the script, so a new scenario in `fake-claude.sh` needs a case in this
 class. The answers that the script picks by `CADE_RUN_KIND`, for a plan, a sweep and a triage, are no scenarios and have none.
+The line of the prompt that picks a scenario is no scenario either and has no case there.
 
 To add a scenario, add a method to `RunScenario` that changes one thing of the world, write the test in
 `RunScenarioTests` with the usual three parts and name it as a sentence. A scenario that needs a new agent behavior
