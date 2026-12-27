@@ -17,7 +17,7 @@ the one of a filed finding with the verdict of the triage, see [Intake](intake.m
 [Task pipeline](task-pipeline.md#the-end-of-an-epic). The delivery ledger writes the label and the comment of an external
 review round with the move of the task, see [Task queue](task-queue.md#review-rounds). `OutboxDispatcherService` calls the dispatcher in a loop, see
 [Worker](worker.md#outbox-dispatcher).
-No code writes a `post_command` action, a command of the owner, at this commit.
+The panel writes the `post_command` action of a command of the owner, see [Panel](panel.md).
 
 ## How it works
 
@@ -41,7 +41,8 @@ No code writes a `post_command` action, a command of the owner, at this commit.
 
 ### Payloads
 
-Each type has a payload record in the sub-folder of what it writes to, and `open_pull_request` has two. A stage creates a
+Each type has a payload record in a sub-folder of `src/Cade.Application/Outbox/`, which is `Comments/`, `Commands/`,
+`Issues/`, `Labels/` or `PullRequests/`, and `open_pull_request` has two. A stage creates a
 `NewOutboxAction` with the type, the payload and an
 optional `OutboxPurpose`. The payload is an `object` there, and the type says how to read it.
 
@@ -184,12 +185,16 @@ the task row and not the slug.
 | `RemoveLabels` | `task/42/attempt/1/remove_labels/gate` |
 | `PostComment` | `task/42/attempt/2/post_comment/needs-human` |
 | `PostComment` of an issue | `issue/7/post_comment/no-project` |
+| `PostCommand` | `task/42/attempt/2/post_command/form-7f3b2c1a-9d4e-4f6b-8a2c-1e5d9b7c3a10` |
 | `CreateIssue` of a filed finding | `finding/7/create_issue/file` |
 | `CreateIssue` of the second child of a split | `task/42/attempt/1/create_issue/child-2` |
 | `CreateIssue` of the proposed epic of an oversized task | `task/42/attempt/1/create_issue/proposal` |
 | `CloseIssue` of an epic | `task/42/attempt/1/close_issue/children-merged` |
 | `PostComment` on an epic for a child closed without a merge | `task/42/attempt/1/post_comment/child-closed-claushh-issue-12` |
 | `PostComment` on an epic for the children that are not confirmed as opened | `task/42/attempt/1/post_comment/children-unopened` |
+
+The panel gives a command the purpose `form-<id>`, with the id of the form that sent it, so a form that is sent twice
+writes one action.
 
 The attempt is part of the key, so a retried task writes new actions and never collides with those of the earlier
 attempt. A purpose tells apart two actions of one type in one attempt, such as two comments. The children of a split

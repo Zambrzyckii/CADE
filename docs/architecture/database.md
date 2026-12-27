@@ -105,8 +105,8 @@ table `findings`, and with the verdicts of a triage also `outbox_actions.finding
 `0008_outbox_traceparent.sql` adds the nullable column `outbox_actions.traceparent`, see
 [Telemetry](telemetry.md#the-delivery-belongs-to-the-attempt).
 `0009_spans.sql` adds the table [`spans`](#spans).
-`0010_post_command.sql` adds the type `post_command` to `outbox_actions`, the action of a command of the owner. No code
-writes it at this commit.
+`0010_post_command.sql` adds the type `post_command` to `outbox_actions`, the action of a command of the owner, which the
+panel writes.
 Table and column names are snake_case. Every enumeration is a `text` column with a `check` constraint that lists its values. A column that a later
 stage of CADE fills is named as such in the tables below.
 
@@ -314,7 +314,7 @@ The actions that leave CADE, such as a push or a pull request. The table is buil
 | `issue_id` | The `issues` row of an action that belongs to an issue, else null |
 | `finding_id` | The `findings` row of an action that belongs to a finding, else null. `ApplyTriageAsync` writes it for the issue of a filed finding |
 | `seq` | The order of the actions of a task, of an issue or of a finding. `(task_id, seq)` is unique, and so are `(issue_id, seq)` where `issue_id` is set and `(finding_id, seq)` where `finding_id` is set |
-| `type` | `push_branch`, `open_pull_request`, `add_labels`, `remove_labels`, `post_comment`, `create_issue`, `close_issue` or `post_command`. The pipeline writes the first five, and `create_issue` for the proposed epic of an oversized issue task. The issue poller and the merge observer write the label and comment types. The issue ledger writes `create_issue` for the children of an approved split, and the finding store for a filed finding. The merge observer writes `close_issue` for an epic whose children are all merged. No code writes `post_command` at this commit |
+| `type` | `push_branch`, `open_pull_request`, `add_labels`, `remove_labels`, `post_comment`, `create_issue`, `close_issue` or `post_command`. The pipeline writes the first five, and `create_issue` for the proposed epic of an oversized issue task. The issue poller and the merge observer write the label and comment types. The issue ledger writes `create_issue` for the children of an approved split, and the finding store for a filed finding. The merge observer writes `close_issue` for an epic whose children are all merged. The panel writes `post_command` for a command of the owner |
 | `idempotency_key` | Unique, so an action cannot be written twice |
 | `payload` | The arguments of the action as JSON |
 | `status` | `pending`, `done`, `failed` or `skipped`, the values of the check `outbox_actions_status_check`. The adapter names them in `OutboxStatusNames` |
