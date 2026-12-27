@@ -14,6 +14,7 @@ internal static class CommandEndpoints
 {
     private const string NotFromPage = "This request did not come from a page of the panel.";
     private const string NotTakenNow = "The task does not take this command now.";
+    private const string FirstTextTaken = "Your first text was already taken, so this one was not sent.";
     private const string NothingToStop =
         "There is nothing to stop. The task is no longer in work, or it is in a newer attempt.";
     private const string FormPurpose = "form";
@@ -64,9 +65,18 @@ internal static class CommandEndpoints
         Activity.Current = null;
         var written = await outbox.EnqueueForTaskAsync(task.Key, task.Attempt, task.State, [action], ct);
 
-        return written is OutboxWriteResult.TaskMovedOn
-            ? Refused(StatusCodes.Status409Conflict, NotTakenNow)
-            : Results.NoContent();
+        if (written is OutboxWriteResult.TaskMovedOn)
+        {
+            return Refused(StatusCodes.Status409Conflict, NotTakenNow);
+        }
+
+        var isStored = written is OutboxWriteResult.Written { Count: 0 };
+        if (isStored && await commandQueries.FindCommandTextAsync(task.Key, task.Attempt, purpose, ct) != comment)
+        {
+            return Refused(StatusCodes.Status409Conflict, FirstTextTaken);
+        }
+
+        return Results.NoContent();
     }
 
     public static async Task<IResult> StopAsync(long key, StopRequestDto body, ITaskQueue queue, CancellationToken ct)

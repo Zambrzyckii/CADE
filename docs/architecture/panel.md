@@ -853,7 +853,7 @@ both.
 
 | Route | Body | When it succeeds |
 |---|---|---|
-| `POST /api/tasks/{key}/commands` | `attempt`, `kind`, `text` and `form` | 204, also when the same form is sent again before the task moves |
+| `POST /api/tasks/{key}/commands` | `attempt`, `kind`, `text` and `form` | 204, also when the same form is sent again with the same text before the task moves |
 | `POST /api/tasks/{key}/stop` | `attempt` | 204 |
 
 `attempt` is the attempt that the sender saw. `kind` is a word of `OwnerCommandKindNames`. `form` is a UUID in the form `D`
@@ -868,6 +868,7 @@ that names the filled in form, and an absent `text` counts as an empty one. Both
 | command | another form while the sent command is `waiting` or `posted` | 409 | `The task does not take this command now.` |
 | command | `CommandText.Compose` refuses the text | 400 | its reason, see [How a comment is composed](#how-a-comment-is-composed) |
 | command | the task moved on between the read and the write | 409 | `The task does not take this command now.` |
+| command | the same form with another text, while the task has not moved | 409 | `Your first text was already taken, so this one was not sent.` |
 | stop | no attempt | 400 | `This request did not come from a page of the panel.` |
 | stop | `Missing` | 404 | none |
 | stop | `NotApplicable` | 409 | `There is nothing to stop. The task is no longer in work, or it is in a newer attempt.` |
@@ -877,7 +878,8 @@ that names the filled in form, and an absent `text` counts as an empty one. Both
 The command route reads the task with `FindTaskAsync`, checks the attempt and the kind, looks at the command that was sent
 before, composes the comment and calls `IOutboxStore.EnqueueForTaskAsync` with the attempt and the state that it read. The
 action has the type `post_command`, a `PostCommandPayload` and the purpose `form-<id>`, so a form that is sent again while
-the task has not moved writes nothing new. Before the write the route clears `Activity.Current`, see
+the task has not moved writes nothing new. The route then reads the stored text with `FindCommandTextAsync`. It answers 204
+when that text is the comment it composed, and 409 otherwise. Before the write the route clears `Activity.Current`, see
 [Telemetry](telemetry.md#the-delivery-belongs-to-the-attempt).
 
 While the `state` of the sent command is `waiting` or `posted`, see [The offer of commands](#the-offer-of-commands), the
@@ -993,7 +995,7 @@ and the section `Logging`, which mean what they mean for the worker, see
 | A poll of the client fails or gets no answer within ten seconds | The shell shows its notice, with the text of the panel when the answer holds one, and the page keeps the last answer |
 | A poll of the client is answered 404 | `missing` is true and the shell shows no notice. The page of a task or a run says that there is none, and the page Statistics that there is no such period |
 | The panel refuses a command of the client with a text in `error` | The [command box](#the-command-box) shows that text, and an open form keeps what was typed |
-| A command of the client gets no answer within ten seconds, or a failed one without `error` | The box says "The panel did not answer. Try again." and the same request can go out again with its `form` id. When the first send had written the command after all, a send of that id writes nothing while the task has not moved, even with another text. A form that comes back, and "Approve the split" after another `sent.since`, send a new id |
+| A command of the client gets no answer within ten seconds, or a failed one without `error` | The box says "The panel did not answer. Try again." and the same request can go out again with its `form` id. When the first send had written the command after all, a send of that id writes nothing while the task has not moved. It answers 204 with the same text and 409 with another one. A form that comes back, and "Approve the split" after another `sent.since`, send a new id |
 | The panel refuses a stop of the client with a text in `error` | The [stop bar](#the-stop-bar) shows that text under its buttons, and the question stays open |
 | A stop of the client gets no answer within ten seconds, or a failed one without `error` | The stop bar says "The panel did not answer. Try again." and the stop can be sent again |
 | The stream of a run ends before its `run-finished` | The client follows the run again after a second |
@@ -1026,6 +1028,7 @@ row of the decision, because the payload is the split that the run recorded.
 | `CommandOfferTests.A_sent_command_hides_the_form_until_the_poller_had_its_time` | a `waiting` command and one posted 2 minutes 59 ago leave `takes` empty, and after 3 minutes or a failure the kinds are back |
 | `CommandOfferTests.A_fix_goes_to_the_pull_request` | the number is the pull request and the link of the comment is under `pull` |
 | `CommandEndpointTests.A_command_becomes_one_outbox_action` | a form sent twice answers 204 twice and writes one `post_command` with its key, its payload and no `traceparent` |
+| `CommandEndpointTests.The_same_form_with_another_text_is_refused` | a form that is sent again with another text gets 409, and the stored text stays the first one |
 | `CommandEndpointTests.Another_form_waits_while_a_command_is_on_its_way` | while a command is `waiting` or was posted two and a half minutes ago, another form gets 409 and writes nothing, and `takes` is empty. After `CommandOffer.PollerWait` another form gets 204 and writes a second action |
 | `CommandEndpointTests.A_command_the_task_does_not_take_is_refused` | an older attempt, a kind of another state and a task without an issue get 409 and write nothing |
 | `CommandEndpointTests.A_text_the_poller_would_misread_writes_nothing` | an empty answer and the answer `/retry` get 400 with their reason |

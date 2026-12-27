@@ -69,6 +69,20 @@ public sealed class CommandEndpointTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_same_form_with_another_text_is_refused()
+    {
+        var task = await TaskAsync("awaiting_answer");
+        var another = new { attempt = 1, kind = "answer", text = "Use the third file.", form = Form };
+        using var first = await SendAsync(task, new { attempt = 1, kind = "answer", text = "Use the second file.", form = Form });
+
+        using var changed = await SendAsync(task, another);
+
+        await AssertRefusedAsync(
+            changed, HttpStatusCode.Conflict, "Your first text was already taken, so this one was not sent.");
+        Assert.Equal("Use the second file.", await ScalarAsync<string>("select payload ->> 'text' from outbox_actions"));
+    }
+
+    [Fact]
     public async Task Another_form_waits_while_a_command_is_on_its_way()
     {
         var task = await TaskAsync("awaiting_answer");
