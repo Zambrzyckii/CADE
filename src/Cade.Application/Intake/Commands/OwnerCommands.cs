@@ -10,7 +10,6 @@ using Cade.Application.Queue;
 using Cade.Domain.Issues;
 using Cade.Domain.Planning;
 using Cade.Domain.Repositories;
-using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks.Lifecycle;
 using Microsoft.Extensions.Logging;
@@ -31,7 +30,7 @@ public sealed class OwnerCommands(
     {
         foreach (var task in tasks)
         {
-            if (ListeningNumber(task) is not { } number)
+            if (OwnerCommandKinds.ListeningNumber(task.State, task.Issue, task.PullRequest) is not { } number)
             {
                 continue;
             }
@@ -57,13 +56,6 @@ public sealed class OwnerCommands(
 
         return comment.CreatedAt > task.StateSince;
     }
-
-    private static IssueNumber? ListeningNumber(IssueTask task) => task.State switch
-    {
-        TaskState.AwaitingAnswer or TaskState.NeedsHuman or TaskState.AwaitingDecision => task.Issue,
-        TaskState.Delivered when task.PullRequest is { State: PullRequestState.Open } link => IssueNumber.Of(link.Number),
-        _ => null,
-    };
 
     /// <summary>
     /// The list starts one minute before the state, because the host filters on update time and its clock may differ.
