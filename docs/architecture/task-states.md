@@ -209,4 +209,4 @@ any other way, see [Database](database.md).
 | `TaskSpecTests` | the kind, parent and dependency rules above, headings of both forms in any letter case or with spaces at their end, `_No response_`, a section that appears twice, issue references, the list of all problems, quoted headings and an appended section that ends `Depends on` |
 | `TaskTitleTests` | the rules of the title, including control and format characters |
 | `IssueTaskIdsTests` | building an issue task id, reading it back, the last marker, ids that are not issue ids, the arguments that throw and the refusal message |
-| `EnumNamesTests` | the round trip and the spelling of the name tables, and that the outbox type names equal the idempotency key names |
+| `EnumNamesTests` | the round trip and the spelling of the name tables but `MergeDecisionNames` and `StatisticsPeriodNames`, and that the outbox type names equal the idempotency key names |

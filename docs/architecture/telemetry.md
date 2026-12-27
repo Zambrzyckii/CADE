@@ -235,7 +235,7 @@ register the export, so `enqueue` and `retry` register it too when a variable is
 | The endpoint cannot be reached | The spans sent there are lost. Nothing else changes, and the worker writes no log line |
 | The endpoint accepts the connection and does not answer | The spans sent there are lost and no run waits for it. The stop of the worker takes some seconds longer, 6.6 instead of 0.5 seconds in a trial |
 | The value is not empty and not an absolute `http` or `https` URL, such as `127.0.0.1:4317` | The command prints `Cade:Telemetry:OtlpEndpoint must be empty or an absolute http or https URL.` and exits with code 3 |
-| The store throws or does not answer within 4 seconds | The batch is dropped, one warning is written and the next 30 seconds of batches are dropped. No run, stage or delivery changes |
+| The store throws, or a write takes too long. It is cancelled after 3 seconds and left after 4 | The batch is dropped, one warning is written and the next 30 seconds of batches are dropped. No run, stage or delivery changes |
 | A store blocks a call for good | That call keeps one thread of the pool, and each later try that blocks keeps one more |
 | The queue of the SDK is full | Further spans are dropped without a log line |
 | The worker stops while spans are still queued | The spans that the 5 seconds of the stop do not cover are lost without a log line |
