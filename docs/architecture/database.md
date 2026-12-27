@@ -318,7 +318,7 @@ The actions that leave CADE, such as a push or a pull request. The table is buil
 | `type` | `push_branch`, `open_pull_request`, `add_labels`, `remove_labels`, `post_comment`, `create_issue`, `close_issue` or `post_command`. The pipeline writes the first five, and `create_issue` for the proposed epic of an oversized issue task. The issue poller and the merge observer write the label and comment types. The issue ledger writes `create_issue` for the children of an approved split, and the finding store for a filed finding. The merge observer writes `close_issue` for an epic whose children are all merged. The panel writes `post_command` for a command of the owner |
 | `idempotency_key` | Unique, so an action cannot be written twice |
 | `payload` | The arguments of the action as JSON |
-| `status` | `pending`, `done`, `failed` or `skipped`, the values of the check `outbox_actions_status_check`. The adapter names them in `OutboxStatusNames` |
+| `status` | `pending`, `done`, `failed` or `skipped`, the values of the check `outbox_actions_status_check`. The adapter names them in `OutboxStatusNames`. A failure for good skips the pending actions of its attempt, see [Outbox](outbox.md#retries-and-failure), and an applied stop skips the waiting commands of its attempt, see [Task queue](task-queue.md#stop) |
 | `attempts`, `max_attempts` | How many times the action ran and how many times it may run, 5 for a new action |
 | `available_at` | The earliest time the action may run again |
 | `last_error` | The message of the last failure, or null |

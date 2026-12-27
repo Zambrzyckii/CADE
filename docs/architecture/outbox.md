@@ -472,7 +472,8 @@ held workflow change have other keys, so that task stays in `awaiting_decision`.
 
 A command of the owner belongs to no delivery. A `failed` `post_command` therefore changes its own row only. It skips no
 action that waits and parks no task, also not one in `delivering`. A waiting `post_command` is still `skipped` when
-another action of its attempt fails for good and skips the rest.
+another action of its attempt fails for good and skips the rest, and when a stop of the owner takes the attempt, see
+[Task queue](task-queue.md#stop).
 
 The epic of an approved split is a task in another state, because `/approve` closes it before its `create_issue`
 actions run. `EpicLifecycle` names the children of the failed and the skipped actions in one comment on the epic, see

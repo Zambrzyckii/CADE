@@ -603,7 +603,8 @@ payload, and `ChangedAt`, which is the `updated_at` of the row.
 | `done` | `Posted` | `Comment`, the `commentId` of `result` |
 | `failed` or `skipped` | `NotSent` | `Error`, the `last_error` of the row |
 
-`Error` is null for a row that another failed action of the attempt skipped.
+A stop or another failed action of the attempt skips a row. `Error` is then the error of its last try, or null when it had
+none.
 
 `FindCommandTextAsync` takes the key of a task, an attempt and the purpose of a form, which is `form-<id>`.
 
@@ -983,7 +984,7 @@ and the section `Logging`, which mean what they mean for the worker, see
 | The database is away | The panel starts, and `/api/health` still answers `ok`, because neither asks the database. Every other route of the API answers 500 with `The panel could not answer the request.` |
 | The reading of the run events ends with an exception | `RunEventReaderService` logs what `FailureText` returns and reads again after five seconds |
 | A write is refused | The status and the `error` of [Commands and the stop](#commands-and-the-stop), and nothing is written |
-| No worker runs | A command is written and stays `waiting` until a worker runs its action. A stop changes the task at once |
+| No worker runs | A command is written and stays `waiting` until a worker runs its action or a stop skips it. A stop changes the task at once |
 | A request throws, such as one for a file of the client folder that cannot be read | 500 with the headers of the panel, or a closed connection when the answer has started, see [A request that fails](#a-request-that-fails) |
 | No broker is named | `brokerConfigured` and `liveEvents` of `/api/now` are false, no event ever comes and the page Now shows no notice |
 | The named broker does not answer | `liveEvents` of `/api/now` is false and `brokerConfigured` true, the page Now shows its notice and the log stays without new events, see [Run events](run-events.md#failure-modes) |

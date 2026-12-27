@@ -13,7 +13,7 @@ public abstract record SentCommand(OwnerCommandKind Kind, IssueNumber Number, Da
     public sealed record Posted(OwnerCommandKind Kind, IssueNumber Number, DateTimeOffset ChangedAt, long Comment)
         : SentCommand(Kind, Number, ChangedAt);
 
-    // Error is null for an action that another failed action of the attempt skipped.
+    // Error can be null for an action that a stop or another failed action of the attempt skipped.
     public sealed record NotSent(OwnerCommandKind Kind, IssueNumber Number, DateTimeOffset ChangedAt, string? Error)
         : SentCommand(Kind, Number, ChangedAt);
 }

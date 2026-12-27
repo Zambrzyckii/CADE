@@ -1,4 +1,6 @@
+using Cade.Adapters.Postgres.Outbox;
 using Cade.Adapters.Postgres.Queue;
+using Cade.Application.Outbox;
 using Cade.Application.Queue;
 using Cade.Application.Queue.Leases;
 using Cade.Domain.Repositories;
@@ -62,6 +64,49 @@ public sealed class PostgresTaskQueueStopTests : IAsyncLifetime
     }
 
     private Task<string?> TaskRow() => Scalar<string>("select to_jsonb(t)::text from tasks t");
+
+    private Task ActionAsync(TaskKey task, int attempt, int seq, OutboxActionType type) => Execute(
+        """
+        insert into outbox_actions (task_id, attempt, seq, type, idempotency_key, payload)
+        values (@task, @attempt, @seq, @type, @key, '{}')
+        """,
+        new { task = task.Value, attempt, seq, type = OutboxActionTypeNames.Name(type), key = $"{task}/{seq}" });
+
+    private Task<string?> ActionStatuses() => Scalar<string>("select string_agg(status, ',' order by seq) from outbox_actions");
+
+    [Fact]
+    public async Task A_stop_skips_the_waiting_commands_of_its_attempt()
+    {
+        var claim = await ClaimedAsync();
+        var (task, attempt) = (claim.Lease.TaskKey, claim.Lease.Attempt);
+        await ActionAsync(task, attempt, seq: 1, OutboxActionType.PostCommand);
+        await ActionAsync(task, attempt, seq: 2, OutboxActionType.PostComment);
+        await ActionAsync(task, attempt - 1, seq: 3, OutboxActionType.PostCommand);
+
+        await _queue.StopAsync(task, attempt + 1, Ct);
+        Assert.Equal("pending,pending,pending", await ActionStatuses());
+
+        await _queue.StopAsync(task, attempt, Ct);
+        Assert.Equal("skipped,pending,pending", await ActionStatuses());
+    }
+
+    [Fact]
+    public async Task A_stop_does_not_wait_for_a_command_that_is_being_posted()
+    {
+        var claim = await ClaimedAsync();
+        var (task, attempt) = (claim.Lease.TaskKey, claim.Lease.Attempt);
+        await ActionAsync(task, attempt, seq: 1, OutboxActionType.PostCommand);
+        await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
+        await using var posting = await connection.BeginTransactionAsync(Ct);
+        await connection.ExecuteAsync("select id from outbox_actions for update", transaction: posting);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(10));
+
+        var result = await _queue.StopAsync(task, attempt, limit.Token);
+
+        Assert.Equal(new TransitionResult.Applied(From: TaskState.Running, To: TaskState.NeedsHuman), result);
+        Assert.Equal("pending", await ActionStatuses());
+    }
 
     [Fact]
     public async Task A_stop_takes_the_lease_and_names_the_reason()

@@ -317,7 +317,8 @@ answers, see [Setup](../operations/setup.md#retry-a-task).
 
 `StopAsync` takes the `TaskKey` of a task and an attempt. It acts when the task is at that attempt and in one of
 `OwnerStop.States` in `src/Cade.Application/Queue/Leases/OwnerStop.cs`, which are `queued` and the five leased states.
-`StopSql` holds its one statement, which locks the row of the task before it decides.
+`StopSql` holds its two statements, which run in one transaction. The first locks the row of the task before it decides,
+and the second runs only for an applied stop.
 
 | Situation | Result | What is written |
 |---|---|---|
@@ -327,8 +328,15 @@ answers, see [Setup](../operations/setup.md#retry-a-task).
 
 An applied stop sets `status` to `needs_human`, `status_reason` to `stopped by the owner` (`OwnerStop.Reason`) and
 `state_since` to `now()`, and it clears `lease_owner` and `lease_expires_at`. `attempt`, `max_attempt` and `retried_at`
-stay, and no outbox action is written. The holder of the lease loses it, so its next `RenewAsync` and every other write
-under that lease throw `LeaseLostException`. A second stop of the same attempt is `NotApplicable`.
+stay. The holder of the lease loses it, so its next `RenewAsync` and every other write under that lease throw
+`LeaseLostException`. A second stop of the same attempt is `NotApplicable`.
+
+An applied stop writes no new outbox action. It marks every `pending` `post_command` action of the task and the attempt as
+`skipped`, so that a waiting `/retry` of the page cannot start the stopped task again. Actions of another type or of another
+attempt stay as they are. The second statement takes its rows with `for update skip locked`, because the dispatcher holds
+the lock of a row while it talks to GitHub, and a stop neither waits for GitHub nor forms a deadlock with it. So a command
+that is being posted in that very moment is not skipped. It still goes out, with this try or a later one, and the poller
+applies it when its comment is newer than the stop.
 
 A review run that finishes after the stop and before a renewal finds the lease lost still stores its verdict with
 `IRunEvidenceStore.SaveVerdictAsync` and its findings with `IFindingStore.RecordAsync`, because neither write names the
@@ -670,7 +678,7 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | Class | What it covers |
 |---|---|
 | `PostgresTaskQueueTests` | enqueue twice, the stored kind, priority, parent and dependencies, the refused feature and unknown dependency, claim order and the lease it sets, the spec read back, a dependency that is not yet merged, the three partial pull request rows that the claim refuses as stored data, a pushed commit without a pull request that starts fresh, 20 concurrent claims, renew, the fence on renew and transition, the lease kept or cleared, the order and keys of the actions, one row for a repeated action, the rollback of a failed transition, requeue below and at the limit, the requeue without a spent attempt that keeps the attempt budget after a delay, raises `max_attempt` and queues even on the last attempt and that throws for a lost lease, the reaper, retry, the `TransitionResult` of each case of retry, and the database accepting every state name, which retry reads back |
-| `PostgresTaskQueueStopTests` | a stop takes the lease and names the reason, takes a task in the queue, changes nothing for another attempt or for a state outside `OwnerStop.States`, and is `Missing` for a key that no task has |
+| `PostgresTaskQueueStopTests` | a stop takes the lease and names the reason, takes a task in the queue, changes nothing for another attempt or for a state outside `OwnerStop.States`, and is `Missing` for a key that no task has. An applied stop skips the `pending` `post_command` of its attempt only, one of another attempt changes no action, and a stop returns while another transaction holds the row of a command |
 | `PostgresIssueLedgerTests` | the `TransitionResult` of each case of close and an owner command |
 | `DeliveryDecisionTests` | the decision written with the delivery and not at all for a lease of another holder, the proposal time that is the verdict time and not the delivery time, one decision row after a second delivery of an open pull request, the rewrite of the open proposal with no pull request, with an open one and with a closed one, no decision without a proposal, the rollback for a review run without a verdict, and the reviewed commit written with the proposal and compared with the merged head, so that an owner push followed by a continuation without a `fix` command is merged after changes, a `/fix` without a new commit is merged after changes too, and a plain merge is merged as is |
 | `MergeStateTests` | a merge at the reviewed commit after a `fix` command is merged after changes, also when the command was written after the merge and applied before the merge was recorded, a merge with only `answer` and `retry` commands stays merged as is, a `fix` command of another task changes nothing, a close after a `fix` command stays closed, the `remove_labels` action of a finished pull request with its key and none for an open one or a second state, a merge at the pushed commit and after the owner's commits, a closed pull request, a merged dependency that makes its dependent claimable, a closed one after which `ParkBlockedTasksAsync` sends its queued dependents, a retried dependent and a task enqueued after the close to `needs_human`, tasks without a closed dependency that it leaves alone, an open state that changes nothing, a second state that leaves the first, the list of open deliveries, the state, the attempt and `state_since` that each delivery carries, and the `StoredDataException` of an open delivery without `pushed_sha` |
