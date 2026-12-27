@@ -292,14 +292,9 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   thing.
 - Cause: a task in a leased state belongs to the slot that holds its lease. Neither `cade retry` nor a comment of the
   owner acts on it.
-- Fix: stop that one task through the panel, see [Panel](../architecture/panel.md#commands-and-the-stop). The other agents of the worker go on.
-  `GET /api/tasks` of the panel gives the key and the attempt of each task, as `task.key` and `attempt`. The request below
-  uses the default port and answers 204.
-
-  ```bash
-  curl -i -H 'Origin: http://127.0.0.1:18080' -H 'Content-Type: application/json' -d '{"attempt": <attempt>}' \
-    http://127.0.0.1:18080/api/tasks/<key>/stop
-  ```
+- Fix: stop that one task in the [panel](../architecture/panel.md#the-stop-bar). "Stop the agent" stands at the end of
+  the page of the task and on the page of its live run. Click it and then "Yes, stop it". The other agents of the worker
+  go on.
 
   A stop of the worker ends every agent of the worker instead and queues each of their tasks again, see
   [The run ends with Cancelled](#the-run-ends-with-cancelled).

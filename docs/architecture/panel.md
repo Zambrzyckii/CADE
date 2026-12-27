@@ -115,7 +115,7 @@ installed ones, so the client loads nothing from another host.
 | Folder under `src/app/` | What it holds |
 |---|---|
 | `api/` | the types of the answers, the read and write requests, the poll and the feed |
-| `shared/` | the words, the colours of the pills, the roles, the turns, the link back, the small components and the [command box](#the-command-box) |
+| `shared/` | the words, the colours of the pills, the roles, the turns, the link back, the small components, the [command box](#the-command-box) and the [stop bar](#the-stop-bar) |
 | `now/`, `decisions/`, `agents/`, `night/`, `tasks/`, `task/`, `run/`, `statistics/` | the page and its parts |
 
 #### Routes
@@ -342,8 +342,34 @@ until the first answer. A row leads to its task, and the title is the link for t
 | Timeline | The `cade-timeline` of the attempt, between the heading of its box and the runs. An attempt with a run or a line of the checks and a `timeline` of null says "No timeline was kept for this attempt." |
 | Without an attempt | "No agent has started on this task yet." A queued task also gets "It is next in line for a free agent." |
 | The task | `spec` as plain text with its line breaks |
+| [The conversation](#the-conversation) | "You and the agents", the notes of the task and the reply box |
 
-The page does not show the `question` of an attempt, which stands on the card of [Decisions](#the-page-decisions).
+The page does not read the `question` of an attempt, which stands on the card of [Decisions](#the-page-decisions). The
+comment in which CADE asked it is a note of the conversation once it is posted.
+
+#### The conversation
+
+The page of a task ends with "You and the agents", behind the box "The task". The part is shown when the task has notes,
+when its [offer of commands](#the-offer-of-commands) takes or shows something, or when its line has `canStop`. An offer
+shows something when it has a `sent` or a `retryFrom`.
+
+`cade-thread` in `src/app/task/thread.ts` draws the [notes](#notes-and-what-can-be-stopped), one box each, in the order of
+the answer, so the newest stands at the bottom. A box names "You" or "CADE" and the time, such as "at 13:58". A note of an
+earlier day has the day in front, as "yesterday at 13:58" or "3 days ago at 13:58". A line of the owner with a command has
+its word as a chip, which is `/retry`, `/fix`, `/approve` or `/reject`. An answer has none. The text is plain with its
+line breaks, and an empty text is left out.
+
+Under the notes stands at most one reply box. The first row of the table that fits decides.
+
+| The task | What the box holds |
+|---|---|
+| Its offer takes or shows something | the title of the form and the [command box](#the-command-box) with `open` |
+| Its line has `canStop` | "An agent works on this task", or "This task waits for an agent" for a queued one, that an agent that works cannot read a message, and the [stop bar](#the-stop-bar) |
+
+The title of the form is the one of the first kind in `takes`, and the one of a rejection for a split. While the offer
+takes nothing it is the one of the kind of the sent command, and the one of a retry when the offer only holds a retry back.
+The box names "You" as its sender, with "nothing to answer" for the stop and "not sent yet" otherwise. That line is left
+out while the sent command is `waiting`, `posted` or `unanswered`.
 
 #### The page of a run
 
@@ -378,6 +404,7 @@ The notice that live events are missing shows while the run is live and `liveEve
 | Time | "Works for" with a running clock, "Finished after" with `durationMs`, or "Interrupted after" with the time to the last event that is held |
 | Bar and word | Where the task of the run stands now, from `task` of the answer. A run of the night has none |
 | Facts | The result of an ended run, the attempt and the model when known, the tools used and the cost. The tools are `toolCalls` of the row, or the calls of the feed while there is no row. The cost reads "known at the end" while the run has no row, and "not known" for a row without one |
+| Stop | The [stop bar](#the-stop-bar), while the run is live, belongs to a task and the line of that task has `canStop`. It names the attempt of that line |
 | Links | "See the whole task" or "See the night", and "Open the issue" when the task has one |
 
 #### The page Statistics
@@ -431,7 +458,8 @@ state and the kind of the task, so an epic in `running` has the planner.
 #### The command box
 
 `cade-command-box` in `src/app/shared/command-box.ts` takes the key of a task, its
-[offer of commands](#the-offer-of-commands) and `open`. From top to bottom it shows what became of the sent command, a
+[offer of commands](#the-offer-of-commands) and `open`. A card of Decisions uses it without `open` and the reply box of
+[the conversation](#the-conversation) with it. From top to bottom it shows what became of the sent command, a
 retry that is held back and what the task takes.
 
 | The offer | What the box shows |
@@ -461,6 +489,24 @@ refusal, when `sent.since` of the offer changes.
 After a send that was taken the box emits `changed`, and it shows nothing that the task takes until the next offer arrives.
 A form that a button opened stays over the polls with its text. It closes when the offer names another attempt or takes
 other kinds. When the offer took nothing for a while, the form can come back open and empty.
+
+#### The stop bar
+
+`cade-stop-bar` in `src/app/shared/stop-bar.ts` takes the key of a task, an `attempt` and `queued`. It stands in the reply
+box of [the conversation](#the-conversation) and in the side of [the page of a run](#the-page-of-a-run).
+
+It first shows one button, "Stop the agent", or "Stop the task" for a queued task. A click asks before anything is sent.
+
+| The task | The question | The answers |
+|---|---|---|
+| In a leased state | "Stop attempt N? The agent ends within half a minute, and the task then waits for you." | "Yes, stop it" and "Let it work" |
+| Queued | "Stop this task before an agent takes it? It then waits for you." | "Yes, stop it" and "Leave it" |
+
+"Yes, stop it" sends the attempt to `POST /api/tasks/{key}/stop`, see [Commands and the stop](#commands-and-the-stop). The
+buttons are disabled while the send is on its way. After a stop that was taken the question closes and the bar emits
+`changed`, on which the page calls `refresh` of its poll. A refusal of the panel stands under the buttons, and so does
+"The panel did not answer. Try again." for a send without an answer. The question stays open over the polls and closes
+when a poll brings another attempt, which also takes the refusal away.
 
 #### A text of an agent
 
@@ -932,6 +978,8 @@ and the section `Logging`, which mean what they mean for the worker, see
 | A poll of the client is answered 404 | `missing` is true and the shell shows no notice. The page of a task or a run says that there is none, and the page Statistics that there is no such period |
 | The panel refuses a command of the client with a text in `error` | The [command box](#the-command-box) shows that text, and an open form keeps what was typed |
 | A command of the client gets no answer within ten seconds, or a failed one without `error` | The box says "The panel did not answer. Try again." and the same request can go out again with its `form` id. When the first send had written the command after all, a send of that id writes nothing while the task has not moved, even with another text. A form that comes back, and "Approve the split" after another `sent.since`, send a new id |
+| The panel refuses a stop of the client with a text in `error` | The [stop bar](#the-stop-bar) shows that text under its buttons, and the question stays open |
+| A stop of the client gets no answer within ten seconds, or a failed one without `error` | The stop bar says "The panel did not answer. Try again." and the stop can be sent again |
 | The stream of a run ends before its `run-finished` | The client follows the run again after a second |
 | The events of an ended run have left the topic | Its page shows the side and the path of its record |
 | The client folder holds no `index.html` | A page request answers 503 with a line that names `dotnet publish` |
