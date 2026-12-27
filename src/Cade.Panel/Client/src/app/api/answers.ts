@@ -57,8 +57,28 @@ export interface Card {
   reviewReasons: string[];
   children: SplitChild[];
   pullRequest: number | null;
+  commands: CommandOffer | null;
 }
 export interface SplitChild { title: string; kind: string; dependsOn: number[] }
+
+export type CommandKind = 'answer' | 'retry' | 'fix' | 'approve' | 'reject';
+export type SentState = 'waiting' | 'posted' | 'unanswered' | 'failed';
+
+export interface SentCommand {
+  kind: CommandKind;
+  state: SentState;
+  since: string;
+  error: string | null;
+  url: string | null;
+}
+
+export interface CommandOffer {
+  attempt: number;
+  takes: CommandKind[];
+  number: number;
+  sent: SentCommand | null;
+  retryFrom: string | null;
+}
 
 export interface AgentsResponse { runs: RunLine[] }
 export interface RunLine {
@@ -126,9 +146,22 @@ export interface TaskLine {
   createdAt: string;
   stateSince: string;
   interrupted: boolean;
+  canStop: boolean;
 }
 
-export interface TaskResponse { line: TaskLine; spec: string; attempts: Attempt[] }
+export interface TaskResponse {
+  line: TaskLine;
+  spec: string;
+  attempts: Attempt[];
+  commands: CommandOffer | null;
+  notes: Note[];
+}
+export interface Note {
+  who: 'cade' | 'you';
+  at: string;
+  command: CommandKind | null;
+  text: string;
+}
 export interface Attempt { number: number; runs: RunLine[]; question: string | null; timeline: Timeline | null }
 
 export interface Timeline { startedAt: string; durationMs: number; bars: TimelineBar[] }

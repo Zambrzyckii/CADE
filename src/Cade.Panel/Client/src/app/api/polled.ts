@@ -11,7 +11,7 @@ export const pollError: Signal<string | null> = computed(
 );
 
 // The inner report takes undefined for a poll that does not fail, and null for one that fails without words.
-export function polled<T>(path: string): { value: Signal<T | undefined>; missing: Signal<boolean> } {
+export function polled<T>(path: string): { value: Signal<T | undefined>; missing: Signal<boolean>; refresh: () => void } {
   const destroyRef = inject(DestroyRef);
   const poll = Symbol(path);
   const value = signal<T | undefined>(undefined);
@@ -19,6 +19,7 @@ export function polled<T>(path: string): { value: Signal<T | undefined>; missing
   const stop = new AbortController();
   let timer: number | undefined;
   let asking = false;
+  let askAgain = false;
 
   const report = (words: string | null | undefined) => {
     if (failures().get(poll) === words) {
@@ -60,9 +61,21 @@ export function polled<T>(path: string): { value: Signal<T | undefined>; missing
     }
 
     asking = false;
-    if (!stop.signal.aborted && !document.hidden) {
+    if (stop.signal.aborted) {
+      return;
+    }
+
+    if (askAgain) {
+      askAgain = false;
+      void ask();
+    } else if (!document.hidden) {
       timer = window.setTimeout(ask, pauseMs);
     }
+  };
+
+  const refresh = () => {
+    askAgain = asking;
+    void ask();
   };
 
   const onVisibility = () => {
@@ -82,5 +95,5 @@ export function polled<T>(path: string): { value: Signal<T | undefined>; missing
   });
   void ask();
 
-  return { value: value.asReadonly(), missing: missing.asReadonly() };
+  return { value: value.asReadonly(), missing: missing.asReadonly(), refresh };
 }
