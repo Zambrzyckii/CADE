@@ -29,9 +29,9 @@ type exists today.
   holds the checks of a request, the headers of an answer, the index page, the answer to a request that fails and the
   text that a log gets for an exception. `Api/` holds the route table of the read API, `GitHubLinks`, which belongs to
   no page, `Timelines/`, which the task page and the Night page share, and one folder for each page, which are `Now/`,
-  `Decisions/`, `Agents/`, `Nights/`, `Tasks/` and `Runs/`. A page folder holds the handlers of its routes, the records of
-  its answers and the rules that fill them, and the hub is in `Api/Runs/`. `Client/` holds the Angular application, see
-  [The client of the panel](#the-client-of-the-panel).
+  `Decisions/`, `Agents/`, `Nights/`, `Tasks/`, `Runs/` and `Statistics/`. A page folder holds the handlers of its
+  routes, the records of its answers and the rules that fill them, and the hub is in `Api/Runs/`. `Client/` holds the
+  Angular application, see [The client of the panel](#the-client-of-the-panel).
 - Extension order in `Program.cs` is meaningful. An extension that needs another one registered first says so with a
   guard that throws with the name of the extension to call. Host reads (environment, current directory) happen inside
   factories, never at registration.

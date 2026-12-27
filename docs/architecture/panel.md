@@ -383,7 +383,8 @@ it. It writes nothing and takes no lock on a row. It is apart from the task queu
 cannot change a rule of the queue. The rows are records in `src/Cade.Application/Panel/` and hold domain types. The
 stored spans come through the second port, `ISpanQueries`, see [Reading spans](telemetry.md#reading-spans). The third
 port, `IStatisticsQueries`, gives the facts of the Statistics page, see
-[What the Statistics page reads](database.md#what-the-statistics-page-reads). No code calls it at this commit.
+[What the Statistics page reads](database.md#what-the-statistics-page-reads), and
+[the route of the Statistics page](#the-statistics-page) sums them.
 
 A read that needs more than one statement and compares their results runs them in one `REPEATABLE READ` transaction, so
 all of them see the database as it was at one moment. That is so for the nights, for what waits, for one task and for the
@@ -470,6 +471,7 @@ log in the table is the `RunEventLog`.
 | `/api/tasks` | the 500 tasks whose state changed last | `ListTasksAsync` |
 | `/api/tasks/{key}` | one task with its text and its attempts, each with its timeline, or 404 | `FindTaskAsync`, the log and `ListTracesAsync` |
 | `/api/runs/{id}` | one run with its task and what the log holds of it, or 404 | `FindRunAsync` and the log, `FindTaskAsync` or `ListTasksAsync` for the task |
+| `/api/statistics/{period}` | the numbers of a period, see [The Statistics page](#the-statistics-page), or 404 | `IStatisticsQueries.ReadAsync` |
 
 An answer is a record in a page folder under `src/Cade.Panel/Api/` whose name ends in `Dto`, made of strings, numbers,
 booleans, dates and other such records. A name is written in camelCase and a time in ISO 8601 in UTC. A state, a kind
@@ -590,6 +592,49 @@ An attempt without stored spans, such as one from before the store was on or old
 null unless it has open bars, and its runs are listed as for every attempt. A night without a stored span and without a
 live run has none either.
 
+### The Statistics page
+
+`/api/statistics/{period}` answers the numbers of a period, which is `today`, `week` or `month`, and 404 for any other
+one. No page of the client asks for it at this commit. `StatisticsEndpoints` in `src/Cade.Panel/Api/Statistics/` builds
+the `StatisticsWindow` of the period and reads the facts since its `Before`. `StatisticsSums` turns both into the answer.
+
+The query `zone` names the time zone of the browser, such as `Europe/Warsaw`. Without it, and for a name that
+`TimeZoneInfo.TryFindSystemTimeZoneById` does not find, the zone is UTC.
+
+The window of a period runs from a midnight of the zone until now. `today` starts at the last midnight, `week` six
+midnights earlier and `month` 29 earlier. The window in front has the same number of calendar days. A day starts at its
+first instant, so after the gap when the zone skips its midnight, and at the first of the two when it passes midnight
+twice. `today` has one slot for each real hour from its midnight to the next, the hours to come too, so a day on which
+the clocks move by an hour has 23 or 25 slots. `week` and `month` have one slot for each day.
+
+| Member | Holds |
+|---|---|
+| `period` | the name of the period |
+| `slots` | `from`, `costUsd`, `wentWell` and `wentWrong` of each slot, the earliest first |
+| `totals`, `before` | `costUsd`, `runs`, `wentWrong`, `pullRequests`, `toPullRequestMs`, `answerWaitMs` and `decisionWaitMs` of the window and of the window in front |
+| `roles` | `role`, `runs`, `wentWrong`, `medianMs` and `costUsd`, in the order writer, reviewer, planner, checks, sweep, triage |
+| `stages` | `state`, `times`, `medianMs` and `totalMs`, in the order running, verifying, reviewing, fixing, gated |
+| `pullRequests` | `number` and `decision`, which is `as-is`, `changed` or `closed` |
+
+The table says what each number counts. `totals` and `before` count by the same rules.
+
+| Number | Rule |
+|---|---|
+| A run | A row of `runs`, placed by its start. A check is no run |
+| Went wrong | A run whose outcome is neither a success nor `cancelled`, which is `RunOutcome.WentWrong` |
+| `runs` and `wentWrong` of the totals, `wentWell` and `wentWrong` of a slot | Counts of the runs that started in the window or in the slot. `wentWell` counts every run that did not go wrong, a cancelled one too |
+| `costUsd` | The sum of the reported costs of those runs. A run without a cost counts as nothing |
+| `pullRequests` of the totals | The pull requests whose opening lies in the window, each counted once, see [What the Statistics page reads](database.md#what-the-statistics-page-reads) |
+| `toPullRequestMs` | The median of the opening minus `tasks.created_at`, over those pull requests |
+| `answerWaitMs` | The median over the answers the owner gave in the window, each from `askedAt` of the question to `commented_at` of the answer |
+| `decisionWaitMs` | The median over the merges and splits decided in the window, each from `proposed_at` to `decided_at` |
+| `roles` | One row for each role with a run in the window, with its runs, those that went wrong, the median of their durations and their cost. One more row `checks` when a run has a report of its checks whose `verifiedAt` lies in the window. It counts those reports and, as went wrong, those that did not pass. Its cost is zero, and its median is over the spans of the stage `verifying` that started in the window, null without one |
+| `stages` | One row for each stage with a span that started in the window |
+| `pullRequests` of the answer | The last twenty decided ones, the oldest first. The period does not change them |
+
+A median is in whole milliseconds and null when nothing was counted. The median of an even count is the mean of the two
+in the middle.
+
 ### The hub
 
 `RunEventsHub` in `src/Cade.Panel/Api/Runs/RunEventsHub.cs` is mapped to `/hub/runs`. Its one method `Follow` takes a run id
@@ -669,11 +714,17 @@ row of the decision, because the payload is the split that the run recorded.
 | `TimelineAnswerTests.An_attempt_without_spans_has_no_timeline` | a task and an earlier attempt without spans have null, and the attempt that has spans does not give its bars to another |
 | `TimelineAnswerTests.A_trace_without_its_attempt_span_is_found_through_its_run` | the trace is drawn, a trace without a run of the task is not, a step without a stored run and an unknown run kind have no role, and a span of an unknown name is no bar |
 | `TimelineAnswerTests.A_night_is_found_whatever_the_case_of_its_repository` | the night span with another spelling of the repository is drawn, and those of another repository and of another date are not |
+| `StatisticsAnswerTests.The_sums_are_what_the_rows_say` | the totals of a week, its two slots with runs, the rows of the roles with their medians, the rows of the stages and the decided pull request are what the seeded rows say, and a failed check is in the row `checks` and not in the totals |
+| `StatisticsAnswerTests.A_day_ends_at_midnight_of_the_zone` | a run at 23:30 UTC belongs to the day before in UTC and to the day itself in `Europe/Warsaw` |
+| `StatisticsAnswerTests.An_unknown_zone_counts_in_utc` | a zone that does not exist gives the slots and the totals of UTC |
+| `StatisticsAnswerTests.The_route_answers_a_period_and_knows_no_other` | `week` answers 200 with no run on an empty database, and `year` answers 404 |
 
-The tests of the host and `TimelineAnswerTests` start a panel through `PanelFixture` in `tests/Cade.Tests/Support/Panel/`
-on a free port with a trial database, so they need `cade-postgres` and carry the Postgres trait. The fixture passes `urls`
-and `preferHostingUrls` that would move the listener, so every test depends on `PreferHostingUrls(false)`. The fixture
-names no broker, so no test of the panel draws a live run. No test covers an answer that has started or a request that
-the browser ends, which would need a route made for the test.
+The tests of the host, `TimelineAnswerTests` and the last of the `StatisticsAnswerTests` in the table start a panel
+through `PanelFixture` in `tests/Cade.Tests/Support/Panel/` on a free port with a trial database. The other
+`StatisticsAnswerTests` call `StatisticsEndpoints.StatisticsAsync` on a trial database with a `FixedClock`, because the
+panel runs on the clock of the system. All of them need `cade-postgres` and carry the Postgres trait. The fixture passes
+`urls` and `preferHostingUrls` that would move the listener, so every test with it depends on `PreferHostingUrls(false)`.
+The fixture names no broker, so no test of the panel draws a live run. No test covers an answer that has started or a
+request that the browser ends, which would need a route made for the test.
 
 The client has no tests. CI builds it, see [Testing](testing.md#the-client-of-the-panel).

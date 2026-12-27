@@ -501,7 +501,8 @@ that is neither a string nor a number, and a document that is JSON `null` or has
 
 `IStatisticsQueries` in `src/Cade.Application/Ports/Panel/IStatisticsQueries.cs` has the one method `ReadAsync`, and
 `PostgresStatisticsQueries` in `src/Cade.Adapters.Postgres/Panel/Statistics/` implements it. It runs the six statements
-of `StatisticsSql` in one `REPEATABLE READ` transaction and writes nothing. No code calls the port at this commit.
+of `StatisticsSql` in one `REPEATABLE READ` transaction and writes nothing. The panel sums the facts, see
+[The Statistics page](panel.md#the-statistics-page).
 
 | Facts of `StatisticsFacts` | Read from | The time that must be at or after `since` |
 |---|---|---|
