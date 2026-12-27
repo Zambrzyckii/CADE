@@ -1,0 +1,42 @@
+.mt10 { margin-top: 10px; }
+.mt12 { margin-top: 12px; }
+.mt14 { margin-top: 14px; }
+.mt20 { margin-top: 20px; }
+.mt44 { margin-top: 44px; }
+.pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ml10 { margin-left: 10px; }
+.mr10 { margin-right: 10px; }
+.ml12 { margin-left: 12px; }
+.block { display: block; }
+.wait { color: var(--wait); }
+.clip { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.fstar .clip { white-space: nowrap; }
+.joblist { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+
+::view-transition-old(root) { animation: vt-out .26s cubic-bezier(.2, .7, .2, 1) both; }
+::view-transition-new(root) { animation: vt-in .55s cubic-bezier(.2, .7, .2, 1) both; }
+@keyframes vt-out { to { opacity: 0; filter: blur(8px); } }
+@keyframes vt-in { from { opacity: 0; filter: blur(10px); transform: translateY(14px); } }
+::view-transition-group(*) { animation-duration: .6s; animation-timing-function: cubic-bezier(.2, .7, .2, 1); }
+::view-transition-old(*), ::view-transition-new(*) { height: 100%; object-fit: none; object-position: left top; }
+
+@media (max-width: 1080px) {
+  .runpage { grid-template-columns: minmax(0, 1fr); gap: 40px; }
+  .runside { position: static; }
+  .pnav { gap: 18px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
+  .pmain { padding: 40px 16px 0; }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .stat:nth-child(3) { border-left: 0; } .stat:nth-child(n + 3) { border-top: 1px solid var(--rule-soft); }
+}
+@media (max-width: 640px) {
+  .run, .run.act { grid-template-columns: 30px minmax(0, 1fr) auto; } .run .outcome { grid-column: 2; grid-row: 2; } .run > .mono:last-child { display: none; }
+  .clock { font-size: 22px; } .runside .big { font-size: 38px; }
+  .ptab { padding: 0 10px; } .pnav .logo span { display: none; }
+  .fstar b { font-size: 14px; white-space: normal; width: 120px; }
+  .window .bar span { display: none; }
+}
+/* Roles and states come last, so that they win over the default colour of a part. */
+.r-writer { --c: var(--writer); } .r-reviewer { --c: var(--reviewer); } .r-checks, .r-cade { --c: var(--checks); } .r-planner { --c: var(--planner); } .r-sweep { --c: var(--sweep); } .r-triage { --c: var(--triage); }
+.t-work { --c: var(--writer); } .t-wait { --c: var(--wait); } .t-good { --c: var(--ok); } .t-bad { --c: var(--bad); } .t-idle { --c: var(--dust); }
+.avatar.off, .agent .avatar.off { --c: var(--faint); }
+/* Set by the script when the visitor asked the system for less motion. */
+.still *, .still *::before, .still *::after { animation: none !important; transition: none !important; }

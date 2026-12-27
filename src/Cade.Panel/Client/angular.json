@@ -51,7 +51,13 @@
               }
             ],
             "styles": [
-              "src/styles.css"
+              "src/styles.css",
+              "src/now.css",
+              "src/decisions-and-night.css",
+              "src/tasks-and-runs.css",
+              "src/statistics.css",
+              "src/timeline.css",
+              "src/overrides.css"
             ],
             "outputPath": "dist/cade-panel"
           },

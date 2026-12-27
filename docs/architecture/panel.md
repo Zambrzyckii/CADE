@@ -105,8 +105,9 @@ calls `npm ci` and `npm run build` in `Client/` and publishes the files under `C
 The client uses standalone components and signals, runs without a zone and has no component library and no state
 library. `src/index.html` gives the root element the attribute `ngCspNonce="CADE_NONCE"`, so Angular puts the nonce of
 the response on every style that it inserts at run time. The build writes the name of the attribute in lower case, which
-a browser reads as the same attribute. `src/styles.css` is the one stylesheet, and `public/noise.svg` is the grain over
-the page. The fonts are installed ones, so the client loads nothing from another host.
+a browser reads as the same attribute. The global styles are `src/styles.css` and the files beside it, which the build
+joins into one stylesheet in the order of `angular.json`. `public/noise.svg` is the grain over the page. The fonts are
+installed ones, so the client loads nothing from another host.
 
 | Folder under `src/app/` | What it holds |
 |---|---|
