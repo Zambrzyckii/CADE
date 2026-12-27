@@ -33,6 +33,13 @@ internal static class CommandQuerySql
             transaction: null,
             ct);
 
+    internal static Task<string?> PayloadAsync(NpgsqlConnection connection, string key, CancellationToken ct) =>
+        connection.QuerySingleOrDefaultAsync<string>(
+            """select payload::text from outbox_actions where idempotency_key = @key""",
+            new { key },
+            transaction: null,
+            ct);
+
     internal static Task<IEnumerable<NoteRow>> NotesAsync(NpgsqlConnection connection, TaskKey task, CancellationToken ct) =>
         connection.QueryAsync<NoteRow>(
             """
@@ -58,8 +65,7 @@ internal static class CommandQuerySql
 
     internal static SentCommand ToSentCommand(SentCommandRow row)
     {
-        var payload = (PostCommandPayload)OutboxPayloadCodec.Deserialize(
-            row.IdempotencyKey, OutboxActionType.PostCommand, row.Payload);
+        var payload = ToPayload(row.IdempotencyKey, row.Payload);
         var changedAt = TaskSql.ToUtc(row.UpdatedAt);
 
         return row.Status switch
@@ -73,7 +79,12 @@ internal static class CommandQuerySql
         };
     }
 
+    internal static string ToCommandText(string key, string payload) => ToPayload(key, payload).Text;
+
     internal static TaskNote ToNote(NoteRow row) => row.Command is { } command ? ToOwnerNote(row, command) : ToCadeNote(row);
+
+    private static PostCommandPayload ToPayload(string key, string json) =>
+        (PostCommandPayload)OutboxPayloadCodec.Deserialize(key, OutboxActionType.PostCommand, json);
 
     private static SentCommand.Posted ToPosted(SentCommandRow row, PostCommandPayload payload, DateTimeOffset changedAt)
     {

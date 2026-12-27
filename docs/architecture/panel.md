@@ -523,7 +523,8 @@ stored spans come through the second port, `ISpanQueries`, see [Reading spans](t
 port, `IStatisticsQueries`, gives the facts of the Statistics page, see
 [What the Statistics page reads](database.md#what-the-statistics-page-reads), and
 [the route of the Statistics page](#the-statistics-page) sums them. The fourth port, `ICommandQueries`, gives the command
-that was sent for a task and the notes of a task, see [What is read of commands](#what-is-read-of-commands).
+that was sent for a task, the text of a sent form and the notes of a task, see
+[What is read of commands](#what-is-read-of-commands).
 
 A read that needs more than one statement and compares their results runs them in one `REPEATABLE READ` transaction, so
 all of them see the database as it was at one moment. That is so for the nights, for what waits, for one task and for the
@@ -580,10 +581,11 @@ task in another state is not listed, because a closed issue leaves such a row be
 
 ### What is read of commands
 
-`ICommandQueries` in `src/Cade.Application/Ports/Panel/ICommandQueries.cs` has two reads. `PostgresCommandQueries` in
+`ICommandQueries` in `src/Cade.Application/Ports/Panel/ICommandQueries.cs` has three reads. `PostgresCommandQueries` in
 `src/Cade.Adapters.Postgres/Panel/Commands/` implements them, and `AddPostgres` registers it. It writes nothing and takes
 no lock on a row, and each read is one statement. `GET /api/decisions` calls `LastSentAsync` once for the keys of all its
-task cards, and `GET /api/tasks/{key}` calls both reads.
+task cards, `GET /api/tasks/{key}` calls `LastSentAsync` and `ListNotesAsync`, and the
+[command route](#commands-and-the-stop) calls `LastSentAsync` and `FindCommandTextAsync`.
 
 `LastSentAsync` takes the keys of tasks and answers with at most one `SentCommand` for each of them.
 
@@ -602,6 +604,13 @@ payload, and `ChangedAt`, which is the `updated_at` of the row.
 | `failed` or `skipped` | `NotSent` | `Error`, the `last_error` of the row |
 
 `Error` is null for a row that another failed action of the attempt skipped.
+
+`FindCommandTextAsync` takes the key of a task, an attempt and the purpose of a form, which is `form-<id>`.
+
+- It answers with the `text` of the payload of the `post_command` row that has the
+  [idempotency key](outbox.md#idempotency-keys) of those three.
+- The row is read in every status.
+- Without such a row the answer is null.
 
 `ListNotesAsync` takes the key of one task and answers with the notes of every attempt, as `TaskNote` in
 `src/Cade.Application/Panel/Commands/TaskNote.cs`.
@@ -855,6 +864,7 @@ that names the filled in form, and an absent `text` counts as an empty one. Both
 | command | no attempt, a `kind` that is no stored word or a `form` that is no UUID | 400 | `This request did not come from a page of the panel.` |
 | command | no task has the key | 404 | none |
 | command | another attempt, or a kind that the task does not take now | 409 | `The task does not take this command now.` |
+| command | another form while the sent command is `waiting` or `posted` | 409 | `The task does not take this command now.` |
 | command | `CommandText.Compose` refuses the text | 400 | its reason, see [How a comment is composed](#how-a-comment-is-composed) |
 | command | the task moved on between the read and the write | 409 | `The task does not take this command now.` |
 | stop | no attempt | 400 | `This request did not come from a page of the panel.` |
@@ -863,11 +873,16 @@ that names the filled in form, and an absent `text` counts as an empty one. Both
 | both | a body that is no JSON | 400 | none, the framework answers |
 | both | a content type that is not JSON | 415 | none, the framework answers |
 
-The command route reads the task with `FindTaskAsync`, checks the attempt and the kind, composes the comment and calls
-`IOutboxStore.EnqueueForTaskAsync` with the attempt and the state that it read. The action has the type `post_command`, a
-`PostCommandPayload` and the purpose `form-<id>`, so a form that is sent again while the task has not moved writes nothing
-new. The route does not look at the command that was sent before, so a second form for the same task is written too. Before
-the write the route clears `Activity.Current`, see [Telemetry](telemetry.md#the-delivery-belongs-to-the-attempt).
+The command route reads the task with `FindTaskAsync`, checks the attempt and the kind, looks at the command that was sent
+before, composes the comment and calls `IOutboxStore.EnqueueForTaskAsync` with the attempt and the state that it read. The
+action has the type `post_command`, a `PostCommandPayload` and the purpose `form-<id>`, so a form that is sent again while
+the task has not moved writes nothing new. Before the write the route clears `Activity.Current`, see
+[Telemetry](telemetry.md#the-delivery-belongs-to-the-attempt).
+
+While the `state` of the sent command is `waiting` or `posted`, see [The offer of commands](#the-offer-of-commands), the
+route takes no other form. A form that is stored already still reaches the write. Once the state is `unanswered` or
+`failed`, a new form is taken. Two requests at the same instant with two form ids can both find nothing on its way, and both
+are written. The later one then gets no reply.
 
 #### How a comment is composed
 
@@ -1010,6 +1025,7 @@ row of the decision, because the payload is the split that the run recorded.
 | `CommandOfferTests.A_sent_command_hides_the_form_until_the_poller_had_its_time` | a `waiting` command and one posted 2 minutes 59 ago leave `takes` empty, and after 3 minutes or a failure the kinds are back |
 | `CommandOfferTests.A_fix_goes_to_the_pull_request` | the number is the pull request and the link of the comment is under `pull` |
 | `CommandEndpointTests.A_command_becomes_one_outbox_action` | a form sent twice answers 204 twice and writes one `post_command` with its key, its payload and no `traceparent` |
+| `CommandEndpointTests.Another_form_waits_while_a_command_is_on_its_way` | while a command is `waiting` or was posted two and a half minutes ago, another form gets 409 and writes nothing, and `takes` is empty. After `CommandOffer.PollerWait` another form gets 204 and writes a second action |
 | `CommandEndpointTests.A_command_the_task_does_not_take_is_refused` | an older attempt, a kind of another state and a task without an issue get 409 and write nothing |
 | `CommandEndpointTests.A_text_the_poller_would_misread_writes_nothing` | an empty answer and the answer `/retry` get 400 with their reason |
 | `CommandEndpointTests.A_request_that_no_page_sends_is_refused` | an unknown kind and a form that is no UUID get 400 |

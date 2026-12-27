@@ -334,8 +334,8 @@ action with `for update skip locked`, see [Outbox](outbox.md#dispatcher).
 
 `PostgresCommandQueries` in `src/Cade.Adapters.Postgres/Panel/Commands/` reads the table behind the port
 `ICommandQueries`, see [What is read of commands](panel.md#what-is-read-of-commands). One read takes for each task the
-newest `post_command` row of its attempt and its waiting period. The other takes the `done` `post_comment` rows of a
-task and of its issue.
+newest `post_command` row of its attempt and its waiting period. One takes the payload of one `post_command` row by its
+idempotency key. One takes the `done` `post_comment` rows of a task and of its issue.
 
 #### `decisions`
 

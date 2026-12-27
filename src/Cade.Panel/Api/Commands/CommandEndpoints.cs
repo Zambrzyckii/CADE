@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Cade.Application.Intake.Commands;
 using Cade.Application.Outbox;
 using Cade.Application.Outbox.Commands;
+using Cade.Application.Panel;
 using Cade.Application.Ports.Panel;
 using Cade.Application.Ports.Tasks;
 using Cade.Application.Queue;
@@ -18,7 +19,8 @@ internal static class CommandEndpoints
     private const string FormPurpose = "form";
 
     public static async Task<IResult> SendAsync(
-        long key, SendCommandDto body, IPanelQueries queries, IOutboxStore outbox, TimeProvider time, CancellationToken ct)
+        long key, SendCommandDto body, IPanelQueries queries, ICommandQueries commandQueries, IOutboxStore outbox,
+        TimeProvider time, CancellationToken ct)
     {
         if (body.Attempt is not { } attempt || !Guid.TryParseExact(body.Form, "D", out var form))
         {
@@ -35,8 +37,15 @@ internal static class CommandEndpoints
             return Results.NotFound();
         }
 
-        var isOffered = attempt == task.Attempt && CommandOffer.KindsOf(task, time.GetUtcNow()).Contains(kind);
+        var now = time.GetUtcNow();
+        var isOffered = attempt == task.Attempt && CommandOffer.KindsOf(task, now).Contains(kind);
         if (!isOffered || task.Issue is not { } issue)
+        {
+            return Refused(StatusCodes.Status409Conflict, NotTakenNow);
+        }
+
+        var purpose = OutboxPurpose.For(FormPurpose, form);
+        if (await WaitsForAnotherFormAsync(commandQueries, task, purpose, now, ct))
         {
             return Refused(StatusCodes.Status409Conflict, NotTakenNow);
         }
@@ -49,7 +58,7 @@ internal static class CommandEndpoints
 
         var comment = ((CommandDraft.Ready)draft).Comment;
         var payload = new PostCommandPayload(task.Repository, CommandOffer.NumberOf(task, issue), kind, comment);
-        var action = new PurposedOutboxAction(OutboxActionType.PostCommand, payload, OutboxPurpose.For(FormPurpose, form));
+        var action = new PurposedOutboxAction(OutboxActionType.PostCommand, payload, purpose);
 
         // The activity of a request is recorded by nobody, and the worker would drop a delivery under it.
         Activity.Current = null;
@@ -79,4 +88,16 @@ internal static class CommandEndpoints
     }
 
     private static IResult Refused(int status, string error) => Results.Json(new { error }, statusCode: status);
+
+    private static async Task<bool> WaitsForAnotherFormAsync(
+        ICommandQueries commandQueries, TaskRow task, OutboxPurpose purpose, DateTimeOffset now, CancellationToken ct)
+    {
+        var sent = await commandQueries.LastSentAsync([task.Key], ct);
+        if (!CommandOffer.IsOnItsWay(sent.GetValueOrDefault(task.Key), now))
+        {
+            return false;
+        }
+
+        return await commandQueries.FindCommandTextAsync(task.Key, task.Attempt, purpose, ct) is null;
+    }
 }

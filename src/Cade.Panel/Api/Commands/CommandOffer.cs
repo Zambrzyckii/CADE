@@ -40,7 +40,7 @@ internal static class CommandOffer
         }
 
         var shown = sent is null ? null : ShownOf(task.Repository, sent, now);
-        var isOnItsWay = shown?.State is WaitingState or PostedState;
+        var isOnItsWay = IsOnItsWay(sent, now);
 
         return new CommandOfferDto(
             Attempt: task.Attempt,
@@ -49,6 +49,13 @@ internal static class CommandOffer
             Sent: shown,
             RetryFrom: RetryFromOf(task, now));
     }
+
+    public static bool IsOnItsWay(SentCommand? sent, DateTimeOffset now) => sent switch
+    {
+        SentCommand.Waiting => true,
+        SentCommand.Posted posted => now - posted.ChangedAt < PollerWait,
+        _ => false,
+    };
 
     public static IssueNumber NumberOf(TaskRow task, IssueNumber issue)
     {
@@ -81,7 +88,7 @@ internal static class CommandOffer
 
     private static SentCommandDto ShownPosted(RepositoryId repository, SentCommand.Posted posted, DateTimeOffset now)
     {
-        var state = now - posted.ChangedAt < PollerWait ? PostedState : UnansweredState;
+        var state = IsOnItsWay(posted, now) ? PostedState : UnansweredState;
         var url = GitHubLinks.CommentOf(repository, posted.Kind, posted.Number, posted.Comment);
 
         return Shown(posted, state, error: null, url);

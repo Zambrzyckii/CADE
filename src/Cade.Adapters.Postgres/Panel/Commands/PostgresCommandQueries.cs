@@ -1,4 +1,5 @@
 using Cade.Adapters.Postgres.Connection;
+using Cade.Application.Outbox;
 using Cade.Application.Panel.Commands;
 using Cade.Application.Ports.Panel;
 using Cade.Domain.Tasks;
@@ -21,6 +22,15 @@ internal sealed class PostgresCommandQueries(NpgsqlDataSource db) : ICommandQuer
         var rows = await CommandQuerySql.LastSentAsync(connection, ids, ct);
 
         return rows.ToDictionary(row => new TaskKey(row.TaskId), CommandQuerySql.ToSentCommand);
+    }
+
+    public async Task<string?> FindCommandTextAsync(TaskKey task, int attempt, OutboxPurpose purpose, CancellationToken ct)
+    {
+        var key = OutboxKeys.For(task, attempt, OutboxActionType.PostCommand, purpose);
+        await using var connection = await db.OpenAsync(ct);
+        var payload = await CommandQuerySql.PayloadAsync(connection, key, ct);
+
+        return payload is null ? null : CommandQuerySql.ToCommandText(key, payload);
     }
 
     public async Task<IReadOnlyList<TaskNote>> ListNotesAsync(TaskKey task, CancellationToken ct)

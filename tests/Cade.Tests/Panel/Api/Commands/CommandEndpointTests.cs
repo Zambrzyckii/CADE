@@ -12,6 +12,7 @@ using Cade.Application.Outbox.Comments;
 using Cade.Application.Outbox.Issues;
 using Cade.Application.Queue.Leases;
 using Cade.Domain.Repositories;
+using Cade.Panel.Api.Commands;
 using Dapper;
 
 namespace Cade.Tests.Panel.Api.Commands;
@@ -20,6 +21,8 @@ namespace Cade.Tests.Panel.Api.Commands;
 public sealed class CommandEndpointTests : IAsyncLifetime
 {
     private const string Form = "7f3b2c1a-9d4e-4f6b-8a2c-1e5d9b7c3a10";
+    private const string OtherForm = "2c9a4e71-5b3d-4a8f-9e06-7d1f4b2a6c88";
+    private const string NotTakenNow = "The task does not take this command now.";
     private const string Loopback = "127.0.0.1";
     private const string Foreign = "evil.example";
     private const string OriginRefusal = "The request needs the origin of the panel.";
@@ -65,6 +68,30 @@ public sealed class CommandEndpointTests : IAsyncLifetime
         Assert.Equal(JsonValueKind.Null, action.GetProperty("traceparent").ValueKind);
     }
 
+    [Fact]
+    public async Task Another_form_waits_while_a_command_is_on_its_way()
+    {
+        var task = await TaskAsync("awaiting_answer");
+        var another = new { attempt = 1, kind = "answer", text = "Use the third file.", form = OtherForm };
+        using var first = await SendAsync(task, new { attempt = 1, kind = "answer", text = "Use the second file.", form = Form });
+
+        using var waiting = await SendAsync(task, another);
+        await PostedForAsync(CommandOffer.PollerWait - TimeSpan.FromSeconds(30));
+        using var posted = await SendAsync(task, another);
+
+        Assert.Equal(0, await OfferedKindsAsync(task));
+        await AssertRefusedAsync(waiting, HttpStatusCode.Conflict, NotTakenNow);
+        await AssertRefusedAsync(posted, HttpStatusCode.Conflict, NotTakenNow);
+        Assert.Equal(1, await ActionsAsync());
+
+        await PostedForAsync(CommandOffer.PollerWait);
+        Assert.Equal(1, await OfferedKindsAsync(task));
+        using var unanswered = await SendAsync(task, another);
+
+        Assert.Equal(HttpStatusCode.NoContent, unanswered.StatusCode);
+        Assert.Equal(2, await ActionsAsync());
+    }
+
     [Theory]
     [InlineData("awaiting_answer", true, 1, "answer")]
     [InlineData("awaiting_answer", true, 2, "retry")]
@@ -75,7 +102,7 @@ public sealed class CommandEndpointTests : IAsyncLifetime
 
         using var response = await SendAsync(task, new { attempt, kind, text = "Go on.", form = Form });
 
-        await AssertRefusedAsync(response, HttpStatusCode.Conflict, "The task does not take this command now.");
+        await AssertRefusedAsync(response, HttpStatusCode.Conflict, NotTakenNow);
         Assert.Equal(0, await ActionsAsync());
     }
 
@@ -265,6 +292,16 @@ public sealed class CommandEndpointTests : IAsyncLifetime
             payload = OutboxPayloadCodec.Serialize(payload),
             status,
         });
+
+    private Task PostedForAsync(TimeSpan age) => ExecuteAsync(
+        """update outbox_actions set status = @done, result = '{"commentId": 5}', updated_at = now() - @age""",
+        new { done = OutboxStatusNames.Done, age });
+
+    private async Task<int> OfferedKindsAsync(long task)
+    {
+        var answer = await _panel.Client.GetFromJsonAsync<JsonElement>($"/api/tasks/{task}", Ct);
+        return answer.GetProperty("commands").GetProperty("takes").GetArrayLength();
+    }
 
     private Task<int> ActionsAsync() => ScalarAsync<int>("select count(*)::int from outbox_actions");
 
