@@ -145,6 +145,29 @@ export interface TimelineBar {
   firstOutputMs: number | null;
 }
 
+export interface StatisticsResponse {
+  period: 'today' | 'week' | 'month';
+  slots: StatisticsSlot[];
+  totals: Totals;
+  before: Totals;
+  roles: RoleSum[];
+  stages: StageSum[];
+  pullRequests: DecidedPullRequest[];
+}
+export interface StatisticsSlot { from: string; costUsd: number; wentWell: number; wentWrong: number }
+export interface Totals {
+  costUsd: number;
+  runs: number;
+  wentWrong: number;
+  pullRequests: number;
+  toPullRequestMs: number | null;
+  answerWaitMs: number | null;
+  decisionWaitMs: number | null;
+}
+export interface RoleSum { role: Role; runs: number; wentWrong: number; medianMs: number | null; costUsd: number }
+export interface StageSum { state: string; times: number; medianMs: number; totalMs: number }
+export interface DecidedPullRequest { number: number; decision: 'as-is' | 'changed' | 'closed' }
+
 export interface RunResponse {
   line: RunLine;
   // Null for a run of a job, and for a run whose task the panel cannot name.

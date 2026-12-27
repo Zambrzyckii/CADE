@@ -132,7 +132,7 @@ function drawnOf(bar: TimelineBar, total: number) {
   };
 }
 
-function percentOf(part: number, whole: number): number {
+export function percentOf(part: number, whole: number): number {
   return whole > 0 ? Math.min(100, Math.max(0, (part / whole) * 100)) : 0;
 }
 

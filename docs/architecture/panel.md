@@ -8,9 +8,9 @@ the browser of the owner, reads the run events into memory and serves a read API
 read side of CADE, which is the port `IPanelQueries` in `src/Cade.Application/Ports/Panel/IPanelQueries.cs` and the ports
 `ISpanQueries` and `IStatisticsQueries` beside it, what the three return, the queries in Postgres behind them and the rule
 that says which run is live. Its client is an Angular application in `src/Cade.Panel/Client`. Its pages [Now](#the-page-now),
-[Decisions](#the-page-decisions), [Agents](#the-page-agents), [Night](#the-page-night) and [Tasks](#the-page-tasks) show
-what happens, what waits and how it went. From them the owner opens [a task](#the-page-of-a-task) and
-[a run](#the-page-of-a-run).
+[Decisions](#the-page-decisions), [Agents](#the-page-agents), [Night](#the-page-night), [Tasks](#the-page-tasks) and
+[Statistics](#the-page-statistics) show what happens, what waits and how it went. The owner opens
+[a task](#the-page-of-a-task) and [a run](#the-page-of-a-run) from the first five.
 
 ## How it works
 
@@ -112,7 +112,7 @@ the page. The fonts are installed ones, so the client loads nothing from another
 |---|---|
 | `api/` | the types of the answers, the request, the poll and the feed |
 | `shared/` | the words, the colours of the pills, the roles, the turns, the link back and the small components |
-| `now/`, `decisions/`, `agents/`, `night/`, `tasks/`, `task/`, `run/` | the page and its parts |
+| `now/`, `decisions/`, `agents/`, `night/`, `tasks/`, `task/`, `run/`, `statistics/` | the page and its parts |
 
 #### Routes
 
@@ -125,27 +125,31 @@ the page. The fonts are installed ones, so the client loads nothing from another
 | `/tasks` | Tasks |
 | `/tasks/:key` | a task |
 | `/runs/:id` | a run |
+| `/statistics/:period` | Statistics |
+| `/statistics` | redirects to `/statistics/week` |
 | `/` and every other path | redirects to `/now` |
 
 The routes use the view transitions of the router. The first page gets none. For a visitor who asked the system for less
 motion there are none at all, and the class `still` on the root element stops every animation.
 
 The router of Angular keeps a component while only a part of its address changes, as on a jump in the history from one
-run to another. `PagePerAddress` in `src/app/page-per-address.ts` turns that off, so another task or run gets a new page
-with a new poll and a new follow.
+run to another. `PagePerAddress` in `src/app/page-per-address.ts` turns that off, so another task, run or period gets a new
+page with a new poll and, for a run, a new follow.
 
-The shell in `src/app/app.ts` is the top bar with five tabs and the page below it. The tab Now carries the number of
+The shell in `src/app/app.ts` is the top bar with six tabs and the page below it. The tab Now carries the number of
 [working agents](#the-page-now) and the tab Decisions the number `waiting` of `/api/now`. A number of 0 is not drawn.
 
 A page with a tab stands under its own tab. A task or a run that was opened from such a page stands under that tab, also
 after a reload. One that was opened from another task or run leaves the marked tab as it is, whichever it is, also when
 the browser goes back to it after a click on a tab. In every other case a task stands under Tasks and a run under Now.
-That covers an address that is opened directly, and a reload of a page that was opened from a task or a run.
+That covers an address that is opened directly, and a reload of a page that was opened from a task or a run. Every address
+below `/statistics` stands under the tab Statistics, which opens the week.
 
 `fromHere` in `src/app/shared/back-link.ts` gives a link to a task or a run the address it was clicked on, as the state
 of the new history entry. `cade-back` goes one step back in the history when that state is there, so the page it returns
 to still has its own. Otherwise it leads to its `fallback`. Its words name the page it leads to. The fallback of the page
-of a task is Tasks. The one of the page of a run is its task, or Agents when the answer names none.
+of a task is Tasks. The one of the page of a run is its task, or Agents when the answer names none. A period that the panel
+does not know has the week as its fallback.
 
 #### The poll
 
@@ -158,7 +162,8 @@ The answer of a failed poll can be JSON with a text in `error`, as the 500 of [a
 is. `readAnswer` in `panel-api.ts` then throws `AnswerFailed` with that text, and `pollError` gives the text of a failing
 poll that has one. The shell shows it in place of "The panel does not answer."
 
-A 404 is no failed poll, because `/api/tasks/{key}` and `/api/runs/{id}` give it for what the panel does not have.
+A 404 is no failed poll, because `/api/tasks/{key}`, `/api/runs/{id}` and `/api/statistics/{period}` give it for what the
+panel does not have.
 `polled` returns `value` and `missing`, which is true from a 404 until the next good answer. The last good answer stays
 also then, so a page reads `missing` before it shows the value. The poll goes on.
 
@@ -187,7 +192,8 @@ message that brought them. `callsOf` gives every call in order.
 
 `src/app/shared/words.ts` turns the stored words of a state, a run, a night, a finding and a bar of the
 [timeline](#the-timeline), and the name of a tool, into what a page shows. It also writes a duration, a time of day, a
-cost and a count, and it names the six steps of the line.
+cost and a count, and it names the six steps of the line. The names of the stages serve the timeline and the
+[page Statistics](#the-page-statistics).
 `src/app/shared/tones.ts` gives the colour of the pill of a task, of a run and of a finding.
 
 #### The page Now
@@ -358,6 +364,30 @@ The notice that live events are missing shows while the run is live and `liveEve
 | Bar and word | Where the task of the run stands now, from `task` of the answer. A run of the night has none |
 | Facts | The result of an ended run, the attempt and the model when known, the tools used and the cost. The tools are `toolCalls` of the row, or the calls of the feed while there is no row. The cost reads "known at the end" while the run has no row, and "not known" for a row without one |
 | Links | "See the whole task" or "See the night", and "Open the issue" when the task has one |
+
+#### The page Statistics
+
+`StatisticsPage` in `src/app/statistics/` shows [`/api/statistics/{period}`](#the-statistics-page) and sends the time zone
+of the browser as `zone`. It draws nothing until the first answer. The period switch "Today", "7 days" and "30 days" is
+three links, to `/statistics/today`, `/statistics/week` and `/statistics/month`. For a period that the panel does not know
+the page says "No such period."
+
+| Part | What it shows |
+|---|---|
+| Tiles | "Spent", "Runs" with how many went wrong, "Pull requests opened", "Median time to a pull request", "A decision waited for you" for the answers to questions and "A merge or a split waited for you". A median that is null shows "no data" |
+| Charts | "Spent per day" and "Runs per day", or per hour for today, each a `cade-columns` |
+| "By agent" | For each role its runs, those that went wrong, the median of their durations, its share of the money and the amount. A role without a cost, such as the checks, has no meter and no amount |
+| "The last 20 pull requests" | How many were merged as they were, one mark for each, the newest on the right, and the count of each kind. A mark is no link. Before the first decided pull request the box says so |
+| "Time by stage" | For each stage how often it ran, its median, its share of the time of all stages and its total |
+
+The line under "Spent" and under "Pull requests opened" compares the window with the one in front in percent. When the
+window in front holds nothing and this one does, it says so without a number, such as "Nothing yesterday". "By agent" and
+"Time by stage" say "Nothing ran in this period." when their list is empty.
+
+`cade-columns` in `columns.ts` draws one column for each slot, with the parts of a slot stacked, three ticks and a tip with
+the name and the numbers of the slot. An hour of today is named by the clock of the browser at the start of the slot, and a
+day by the calendar of the browser. "Show the table" shows the numbers as a table in place of the chart, and the choice
+stays over the polls.
 
 #### Shared by the pages
 
@@ -606,8 +636,9 @@ live run has none either.
 ### The Statistics page
 
 `/api/statistics/{period}` answers the numbers of a period, which is `today`, `week` or `month`, and 404 for any other
-one. No page of the client asks for it at this commit. `StatisticsEndpoints` in `src/Cade.Panel/Api/Statistics/` builds
-the `StatisticsWindow` of the period and reads the facts since its `Before`. `StatisticsSums` turns both into the answer.
+one. [The page Statistics](#the-page-statistics) asks for it. `StatisticsEndpoints` in `src/Cade.Panel/Api/Statistics/`
+builds the `StatisticsWindow` of the period and reads the facts since its `Before`. `StatisticsSums` turns both into the
+answer.
 
 The query `zone` names the time zone of the browser, such as `Europe/Warsaw`. Without it, and for a name that
 `TimeZoneInfo.TryFindSystemTimeZoneById` does not find, the zone is UTC.
@@ -695,7 +726,7 @@ and the section `Logging`, which mean what they mean for the worker, see
 | A stream of the hub throws | The panel logs the redacted text and ends the stream |
 | A follower of the hub falls `RunEventLog.FollowerBacklog` events behind | Its stream ends after what was buffered for it |
 | A poll of the client fails or gets no answer within ten seconds | The shell shows its notice, with the text of the panel when the answer holds one, and the page keeps the last answer |
-| A poll of the client is answered 404 | `missing` is true and the shell shows no notice. The page of a task or a run says that there is none |
+| A poll of the client is answered 404 | `missing` is true and the shell shows no notice. The page of a task or a run says that there is none, and the page Statistics that there is no such period |
 | The stream of a run ends before its `run-finished` | The client follows the run again after a second |
 | The events of an ended run have left the topic | Its page shows the side and the path of its record |
 | The client folder holds no `index.html` | A page request answers 503 with a line that names `dotnet publish` |

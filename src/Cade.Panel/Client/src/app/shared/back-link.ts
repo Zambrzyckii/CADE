@@ -7,6 +7,7 @@ const backWords = new Map([
   ['agents', 'Back to Agents'],
   ['night', 'Back to the night'],
   ['tasks', 'Back to tasks'],
+  ['statistics', 'Back to Statistics'],
 ]);
 
 let here = { from: '' };
