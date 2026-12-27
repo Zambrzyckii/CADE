@@ -53,12 +53,13 @@ import { momentWord } from './words';
           (cancelled)="opened.set(null)" />
       } @else {
         @let approving = approvalWords(offer().number);
-        <p class="bad" role="alert" [hidden]="approval.refusal() === null">{{ approval.refusal() }}</p>
+        @let sender = approval();
+        <p class="bad" role="alert" [hidden]="sender.refusal() === null">{{ sender.refusal() }}</p>
         <div class="acts">
-          <button class="btn main small" type="button" [disabled]="approval.sending()" (click)="approve()">
+          <button class="btn main small" type="button" [disabled]="sender.sending()" (click)="approve()">
             {{ approving.send }}
           </button>
-          <button class="btn dark small" type="button" [disabled]="approval.sending()" (click)="opened.set('reject')">
+          <button class="btn dark small" type="button" [disabled]="sender.sending()" (click)="opened.set('reject')">
             {{ formWords('reject', offer().number).opener }}
           </button>
         </div>
@@ -77,7 +78,9 @@ export class CommandBox {
 
   protected readonly formWords = formWords;
   protected readonly approvalWords = approvalWords;
-  protected readonly approval = commandSender();
+
+  private readonly sentSince = computed(() => this.offer().sent?.since ?? null);
+  protected readonly approval = linkedSignal({ source: this.sentSince, computation: () => commandSender() });
 
   private readonly offered = computed(() => `${this.offer().attempt} ${this.offer().takes.join()}`);
 
@@ -102,7 +105,7 @@ export class CommandBox {
 
   protected async approve(): Promise<void> {
     const command = { attempt: this.offer().attempt, kind: 'approve', text: '' } as const;
-    if (await this.approval.send(this.task(), command)) {
+    if (await this.approval().send(this.task(), command)) {
       this.taken();
     }
   }

@@ -454,10 +454,13 @@ refusal stands under the field, or over the buttons for "Approve the split". A s
 not answer. Try again." in the same place. The buttons of a form and of a split are disabled while their send is on its way.
 
 `commandSender` in `command-form.ts` holds the `form` id, for a form and for "Approve the split". It takes a new id after
-every send that was taken. A send that threw keeps its id, so the same request can go out again and gives one comment.
+every send that was taken. A send that threw keeps its id, so the same request can go out again and gives one comment. A
+form that comes back after it went away is created anew, with a new id. "Approve the split" gets a new id, and loses its
+refusal, when `sent.since` of the offer changes.
 
 After a send that was taken the box emits `changed`, and it shows nothing that the task takes until the next offer arrives.
-A form that a button opened closes when `attempt` or `takes` change. Otherwise it stays over the polls with its text.
+A form that a button opened stays over the polls with its text. It closes when the offer names another attempt or takes
+other kinds. When the offer took nothing for a while, the form can come back open and empty.
 
 #### A text of an agent
 
@@ -928,7 +931,7 @@ and the section `Logging`, which mean what they mean for the worker, see
 | A poll of the client fails or gets no answer within ten seconds | The shell shows its notice, with the text of the panel when the answer holds one, and the page keeps the last answer |
 | A poll of the client is answered 404 | `missing` is true and the shell shows no notice. The page of a task or a run says that there is none, and the page Statistics that there is no such period |
 | The panel refuses a command of the client with a text in `error` | The [command box](#the-command-box) shows that text, and an open form keeps what was typed |
-| A command of the client gets no answer within ten seconds, or a failed one without `error` | The box says "The panel did not answer. Try again." and keeps the `form` id. When the first send had written the command after all, a second send of that id writes nothing while the task has not moved, even with another text |
+| A command of the client gets no answer within ten seconds, or a failed one without `error` | The box says "The panel did not answer. Try again." and the same request can go out again with its `form` id. When the first send had written the command after all, a send of that id writes nothing while the task has not moved, even with another text. A form that comes back, and "Approve the split" after another `sent.since`, send a new id |
 | The stream of a run ends before its `run-finished` | The client follows the run again after a second |
 | The events of an ended run have left the topic | Its page shows the side and the path of its record |
 | The client folder holds no `index.html` | A page request answers 503 with a line that names `dotnet publish` |
