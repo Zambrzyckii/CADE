@@ -181,7 +181,8 @@ exists and fails for one that is not running. The command keeps the volume `cade
 
 ## The panel
 
-The [panel](../architecture/panel.md) is a second process that only reads. It listens on `127.0.0.1:18080` and needs the
+The [panel](../architecture/panel.md) is a second process that shows the work of CADE and takes your commands and stops.
+It listens on `127.0.0.1:18080` and needs the
 database of [Start the proxy and the database](#start-the-proxy-and-the-database). Its client is built with Node and npm,
 and CI uses Node 26. Build the client from the repository root.
 

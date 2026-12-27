@@ -332,7 +332,7 @@ under that lease throw `LeaseLostException`. A second stop of the same attempt i
 
 Only a claim raises `attempt`. A task that was retried and not claimed since is `queued` with the old number, so a stop
 that names that number takes it out of the queue again. The panel calls `StopAsync` for `POST /api/tasks/{key}/stop`, see
-[Panel](panel.md). No command of the worker calls it.
+[Panel](panel.md#commands-and-the-stop). No command of the worker calls it.
 
 ### Dependencies and merges
 

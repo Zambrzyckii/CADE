@@ -292,7 +292,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   thing.
 - Cause: a task in a leased state belongs to the slot that holds its lease. Neither `cade retry` nor a comment of the
   owner acts on it.
-- Fix: stop that one task through the panel, see [Panel](../architecture/panel.md). The other agents of the worker go on.
+- Fix: stop that one task through the panel, see [Panel](../architecture/panel.md#commands-and-the-stop). The other agents of the worker go on.
   `GET /api/tasks` of the panel gives the key and the attempt of each task, as `task.key` and `attempt`. The request below
   uses the default port and answers 204.
 

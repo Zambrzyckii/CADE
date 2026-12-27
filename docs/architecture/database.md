@@ -16,7 +16,8 @@ The queries of the panel read `tasks`, `issues`, `runs`, `decisions`, `findings`
 [Panel](panel.md). The span store writes `spans` and the span queries read it, see [`spans`](#spans). The statistics
 queries read six tables and never write, see [What the Statistics page reads](#what-the-statistics-page-reads). The
 command queries read `tasks`, `issues`, `outbox_actions` and `owner_commands` and never write, see
-[What is read of commands](panel.md#what-is-read-of-commands).
+[What is read of commands](panel.md#what-is-read-of-commands). The panel itself writes only through
+`IOutboxStore.EnqueueForTaskAsync` and `ITaskQueue.StopAsync`, see [Panel](panel.md#commands-and-the-stop).
 
 ## How it works
 

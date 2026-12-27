@@ -17,7 +17,7 @@ the one of a filed finding with the verdict of the triage, see [Intake](intake.m
 [Task pipeline](task-pipeline.md#the-end-of-an-epic). The delivery ledger writes the label and the comment of an external
 review round with the move of the task, see [Task queue](task-queue.md#review-rounds). `OutboxDispatcherService` calls the dispatcher in a loop, see
 [Worker](worker.md#outbox-dispatcher).
-The panel writes the `post_command` action of a command of the owner, see [Panel](panel.md).
+The panel writes the `post_command` action of a command of the owner, see [Panel](panel.md#commands-and-the-stop).
 
 ## How it works
 
@@ -138,7 +138,8 @@ The issue poller calls `EnqueueForIssueAsync` for the comments and labels that b
 [Intake](intake.md). It calls `EnqueueForTaskAsync` for the failure report and the label repair of an issue task, see
 [Intake](intake.md#failure-reports), and the merge observer calls it for the label repair of a pull request, see
 [Worker](worker.md#merge-observer). `EpicLifecycle` calls it for the comments and the close of an epic, see
-[Task pipeline](task-pipeline.md#the-end-of-an-epic). `EnqueueForIssueAsync` returns how many rows it
+[Task pipeline](task-pipeline.md#the-end-of-an-epic). The panel calls it for a command of the owner and answers 409 on
+`TaskMovedOn`, see [Panel](panel.md#commands-and-the-stop). `EnqueueForIssueAsync` returns how many rows it
 inserted. `EnqueueForTaskAsync` returns an `OutboxWriteResult`,
 `Written` with how many rows it inserted, or `TaskMovedOn` with the current state when the task has moved on, which the
 issue poller and the label repair of the merge observer log at Debug as `OutboxWriteSkipped`. `EpicLifecycle` expects
