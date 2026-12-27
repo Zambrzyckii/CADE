@@ -1,3 +1,4 @@
+using Cade.Application.Intake.Commands;
 using Cade.Domain.Repositories;
 using Cade.Domain.Repositories.PullRequests;
 
@@ -11,4 +12,12 @@ internal static class GitHubLinks
 
     public static string? PullRequestOf(RepositoryId repository, PullRequestNumber? pullRequest) =>
         pullRequest is { } number ? $"https://github.com/{repository.Value}/pull/{number.Value}" : null;
+
+    // A comment on a pull request has its address under pull, and every other comment under issues.
+    public static string CommentOf(RepositoryId repository, OwnerCommandKind kind, IssueNumber number, long comment)
+    {
+        var page = kind == OwnerCommandKind.Fix ? "pull" : "issues";
+
+        return $"https://github.com/{repository.Value}/{page}/{number.Value}#issuecomment-{comment}";
+    }
 }
