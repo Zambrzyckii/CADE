@@ -94,6 +94,7 @@ export interface Night {
   finishedAt: string | null;
   runs: RunLine[];
   findings: Finding[];
+  timeline: Timeline | null;
 }
 export interface Finding {
   key: number;
@@ -128,7 +129,21 @@ export interface TaskLine {
 }
 
 export interface TaskResponse { line: TaskLine; spec: string; attempts: Attempt[] }
-export interface Attempt { number: number; runs: RunLine[]; question: string | null }
+export interface Attempt { number: number; runs: RunLine[]; question: string | null; timeline: Timeline | null }
+
+export interface Timeline { startedAt: string; durationMs: number; bars: TimelineBar[] }
+export interface TimelineBar {
+  lane: 'stage' | 'run' | 'step' | 'delivery' | 'night';
+  word: string;
+  role: Role | null;
+  startMs: number;
+  durationMs: number;
+  failed: boolean;
+  open: boolean;
+  run: string | null;
+  readyMs: number | null;
+  firstOutputMs: number | null;
+}
 
 export interface RunResponse {
   line: RunLine;

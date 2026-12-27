@@ -185,8 +185,9 @@ number before it, because its text can be among the lost events. A `tool-returne
 is true for a turn whose first message does not follow the number before it. A turn and a call carry the number of the
 message that brought them. `callsOf` gives every call in order.
 
-`src/app/shared/words.ts` turns the stored words of a state, a run, a night and a finding, and the name of a tool, into
-what a page shows. It also writes a duration, a time of day, a cost and a count, and it names the six steps of the line.
+`src/app/shared/words.ts` turns the stored words of a state, a run, a night, a finding and a bar of the
+[timeline](#the-timeline), and the name of a tool, into what a page shows. It also writes a duration, a time of day, a
+cost and a count, and it names the six steps of the line.
 `src/app/shared/tones.ts` gives the colour of the pill of a task, of a run and of a finding.
 
 #### The page Now
@@ -286,6 +287,7 @@ day on the page is in the time zone of the browser. The night itself is the date
 | Sky, `cade-sky` | One star for each of the first twelve findings, at the place of its order, joined by lines. The label is the first line of the text, cut off when it is long, with the word of the finding |
 | Bar under the stars | How much of the window has passed, from `windowStart` to `windowEnd`, and when the night ran or ended. The duration follows the end, unless the job has no run or its outcome is `failed` |
 | Four numbers, `cade-count` | The findings, those with an issue, `runsStarted` and the cost, which reads "open" while it is null. A number counts up when it appears, unless the visitor asked for less motion |
+| "How the night goes" or "How the night went" | The `cade-timeline` of the night, with the first heading while the job runs. A night whose `timeline` is null has no such box |
 | "What runs" or "What ran" | One `cade-run-row` for each run of the job |
 | "Found so far" or "What it found" | Every finding with its whole text and its word. A finding that was filed has the link "Open issue #N" |
 
@@ -316,6 +318,7 @@ until the first answer. A row leads to its task, and the title is the link for t
 | Track | The six steps, `cade-dots`. The mark of the step of the task is red for a task in `needs_human` or an interrupted one, moving for one that moves along the line without the owner and green otherwise |
 | Under the head | `reason`, when the task has one |
 | Attempts | One box for each entry of `attempts`, the newest first, with one `cade-run-row` for each run and each line of the checks. A box tells when its first run started. Without a run it says "No run to show yet." |
+| Timeline | The `cade-timeline` of the attempt, between the heading of its box and the runs. An attempt with a run or a line of the checks and a `timeline` of null says "No timeline was kept for this attempt." |
 | Without an attempt | "No agent has started on this task yet." A queued task also gets "It is next in line for a free agent." |
 | The task | `spec` as plain text with its line breaks |
 
@@ -362,6 +365,14 @@ The notice that live events are missing shows while the run is live and `liveEve
 role, what the run does, its result, its time and its cost, with `reason` under the result when the run went wrong. In
 place of the cost a live run has "Watch the agent" and an interrupted one "See what it did", which both lead to the run.
 The checks have neither.
+
+`cade-timeline` in `src/app/shared/timeline.ts` draws the [timeline](#the-timeline) of an attempt or of a night. Stages,
+deliveries and the night lie on the first of its three lanes, runs on the second and steps on the third. A bar is placed
+in percent of `durationMs`, and one near the end stays inside its lane. A run bar leads to the page of its run, also when
+the run has ended, and the link back returns from there. Every other bar can be focused, and the tip of a bar gives its
+name, its result, how long it took and where it starts.
+The tip of the agent step also tells when the sandbox was ready and when the first output came, and its bar shows both.
+"Show the table" shows the bars as rows in place of the lanes, and the choice stays over the polls.
 
 `cade-dots` in `src/app/shared/dots.ts` draws the six steps of a task as dots, or with `track` as a track with the name
 under each step. The steps before `step` are done, and `current` is the mark of the step itself. The caller sets the
