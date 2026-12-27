@@ -6,8 +6,9 @@ The panel is where the owner sees what CADE does. It only reads. `Cade.Panel` in
 second process beside the worker that listens on the loopback address only. It guards itself against foreign pages in
 the browser of the owner, reads the run events into memory and serves a read API and a SignalR hub. Behind them is the
 read side of CADE, which is the port `IPanelQueries` in `src/Cade.Application/Ports/Panel/IPanelQueries.cs` and the ports
-`ISpanQueries` and `IStatisticsQueries` beside it, what the three return, the queries in Postgres behind them and the rule
-that says which run is live. Its client is an Angular application in `src/Cade.Panel/Client`. Its pages [Now](#the-page-now),
+`ISpanQueries`, `IStatisticsQueries` and `ICommandQueries` beside it, what the four return, the queries in Postgres
+behind them and the rule that says which run is live. No route calls `ICommandQueries` at this commit, see
+[What is read of commands](#what-is-read-of-commands). Its client is an Angular application in `src/Cade.Panel/Client`. Its pages [Now](#the-page-now),
 [Decisions](#the-page-decisions), [Agents](#the-page-agents), [Night](#the-page-night), [Tasks](#the-page-tasks) and
 [Statistics](#the-page-statistics) show what happens, what waits and how it went. The owner opens
 [a task](#the-page-of-a-task) and [a run](#the-page-of-a-run) from the first five.
@@ -428,7 +429,8 @@ cannot change a rule of the queue. The rows are records in `src/Cade.Application
 stored spans come through the second port, `ISpanQueries`, see [Reading spans](telemetry.md#reading-spans). The third
 port, `IStatisticsQueries`, gives the facts of the Statistics page, see
 [What the Statistics page reads](database.md#what-the-statistics-page-reads), and
-[the route of the Statistics page](#the-statistics-page) sums them.
+[the route of the Statistics page](#the-statistics-page) sums them. The fourth port, `ICommandQueries`, gives the command
+that was sent for a task and the notes of a task, see [What is read of commands](#what-is-read-of-commands).
 
 A read that needs more than one statement and compares their results runs them in one `REPEATABLE READ` transaction, so
 all of them see the database as it was at one moment. That is so for the nights, for what waits, for one task and for the
@@ -482,6 +484,45 @@ separates `Split` from `HeldChange`.
 A task carries its state reason. A task without a stored question and a task without a merge decision are still listed. A
 task has been waiting since `state_since` and a finding since the `proposed_at` of its decision. An open decision of a
 task in another state is not listed, because a closed issue leaves such a row behind.
+
+### What is read of commands
+
+`ICommandQueries` in `src/Cade.Application/Ports/Panel/ICommandQueries.cs` has two reads. `PostgresCommandQueries` in
+`src/Cade.Adapters.Postgres/Panel/Commands/` implements them, and `AddPostgres` registers it. It writes nothing and takes
+no lock on a row, and each read is one statement. No route of the panel calls either of them at this commit.
+
+`LastSentAsync` takes the keys of tasks and answers with at most one `SentCommand` for each of them.
+
+- It is read from the row of `outbox_actions` with the highest `seq` among the rows of the task that count.
+- A row counts when its type is `post_command`, its `attempt` is the attempt of the task and its `created_at` is not
+  before the `state_since` of the task. So a command of an earlier attempt or waiting period is not read.
+- A task without a row that counts is not in the answer.
+
+Each case of `SentCommand` in `src/Cade.Application/Panel/Commands/SentCommand.cs` carries the kind and the number of the
+payload, and `ChangedAt`, which is the `updated_at` of the row.
+
+| `status` of the row | Case | What it carries besides |
+|---|---|---|
+| `pending` | `Waiting` | nothing |
+| `done` | `Posted` | `Comment`, the `commentId` of `result` |
+| `failed` or `skipped` | `NotSent` | `Error`, the `last_error` of the row |
+
+`Error` is null for a row that another failed action of the attempt skipped.
+
+`ListNotesAsync` takes the key of one task and answers with the notes of every attempt, as `TaskNote` in
+`src/Cade.Application/Panel/Commands/TaskNote.cs`.
+
+| Case | One for | `At` | `Text` |
+|---|---|---|---|
+| `FromCade` | each `done` `post_comment` row of `outbox_actions` whose `task_id` is the task or whose `issue_id` is the issue of the task | the `updated_at` of the row | the `body` of the payload |
+| `FromOwner`, which carries the command | each row of `owner_commands` of the task | `commented_at`, a time of GitHub | the `argument`, empty for a command without one |
+
+The notes are ordered by the clock of the database, the oldest first. That is `updated_at` for a note of CADE and
+`applied_at` for a line of the owner. So a difference between the clocks of GitHub and of the database cannot put a
+reply above its command.
+
+A payload that cannot be read, a command word that no name knows and a `done` `post_command` row without a `commentId`
+throw `StoredDataException` with the table and the key of the row.
 
 ### Which run is live
 
@@ -757,6 +798,11 @@ row of the decision, because the payload is the split that the run recorded.
 | `PanelHostTests.Every_answer_carries_the_policy` | the health answer, the page, a script, two refused requests and a failed one carry the headers, and the policy holds no `unsafe`. The page holds the nonce of its own header and never the placeholder, also under `/index.html`, a foreign host gets no script, and the failed request gets 500 with its one line |
 | `PanelCompositionTests.The_panel_starts_without_the_secrets_file` | the panel starts and answers with `Cade:Storage:SecretsFile` on a path that does not exist |
 | `PostgresPanelQueriesTests.Everything_that_waits_is_listed_once` | one task or finding of each case is listed once and in the order of its wait, and tasks in the other states, a merged task, a closed task with an open split and a decided filing are not. A held change with an open `merge` decision is not a split, and a question comes from the current attempt |
+| `PostgresCommandQueriesTests.The_sent_command_is_the_newest_of_the_attempt_and_the_waiting_period` | of two commands of the attempt and the waiting period the newer one is read, and a command of an earlier attempt and one written before `state_since` are not, although each of them has a higher `seq` |
+| `PostgresCommandQueriesTests.A_task_without_a_command_is_not_in_the_answer` | a task whose only action is a comment has no entry |
+| `PostgresCommandQueriesTests.A_failed_or_skipped_command_is_not_sent` | both statuses are read as `NotSent`, and the failed one carries its error |
+| `PostgresCommandQueriesTests.A_posted_command_carries_the_id_of_its_comment` | a `done` row is read as `Posted` with the `commentId` of its result |
+| `PostgresCommandQueriesTests.Notes_are_what_cade_posted_and_what_the_owner_sent_in_order` | a comment of the task, a command and a comment under the issue come in the order of the database clock, although the command was written before the first comment, and a pending comment is not listed |
 | `TimelineAnswerTests.An_attempt_shows_its_stages_runs_steps_and_deliveries` | the bars come by start with their offsets and lengths in milliseconds, the timeline starts with the first stage and not with the `attempt` span, a run and its steps have its role, a failed delivery, a `verifying` stage that led to `fixing` and a step that found a secret are failed, and the id of the run and the two events of the agent step are on their bars |
 | `TimelineAnswerTests.A_running_attempt_shows_its_finished_stages_and_the_open_one` | the stored bars of a task in `reviewing` are followed by one open bar of that stage, which is longer on a second read, and a `verifying` stage that led to `reviewing` is not failed. `TimelineBars` draws a live run as one open bar with its id, and only the stored bar once the span of the run is stored |
 | `TimelineAnswerTests.An_attempt_without_spans_has_no_timeline` | a task and an earlier attempt without spans have null, and the attempt that has spans does not give its bars to another |

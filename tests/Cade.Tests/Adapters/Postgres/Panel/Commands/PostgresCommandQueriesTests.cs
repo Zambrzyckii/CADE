@@ -18,6 +18,8 @@ namespace Cade.Tests.Adapters.Postgres.Panel.Commands;
 public sealed class PostgresCommandQueriesTests : IAsyncLifetime
 {
     private static readonly RepositoryId Repository = RepositoryId.Parse("test/sample");
+    private static readonly DateTimeOffset Noon =
+        new(year: 2026, month: 12, day: 27, hour: 12, minute: 0, second: 0, offset: TimeSpan.Zero);
 
     private PostgresTestDatabase _database = null!;
     private PostgresCommandQueries _queries = null!;
@@ -92,6 +94,28 @@ public sealed class PostgresCommandQueriesTests : IAsyncLifetime
         Assert.Equal(42, Assert.IsType<SentCommand.Posted>(sent.Value).Comment);
     }
 
+    [Fact]
+    public async Task Notes_are_what_cade_posted_and_what_the_owner_sent_in_order()
+    {
+        var task = await TaskAsync("asked");
+        var issue = await IssueAsync(task);
+        await CommentAsync(task, issue: null, seq: 1, "Which port?", minute: 1);
+        await OwnerCommandAsync(task, "Port 80.", commentedAt: Noon, appliedAt: Noon.AddMinutes(2));
+        await CommentAsync(task: null, issue, seq: 1, "Port 80 it is.", minute: 3);
+        await CommentAsync(
+            task: task, issue: null, seq: 2, body: "Not sent yet.", minute: 4, status: OutboxStatusNames.Pending);
+
+        var notes = await _queries.ListNotesAsync(task, Ct);
+
+        TaskNote[] expected =
+        [
+            new TaskNote.FromCade(Noon.AddMinutes(1), "Which port?"),
+            new TaskNote.FromOwner(Noon, OwnerCommandKind.Answer, "Port 80."),
+            new TaskNote.FromCade(Noon.AddMinutes(3), "Port 80 it is."),
+        ];
+        Assert.Equal(expected, notes);
+    }
+
     private Task<IReadOnlyDictionary<TaskKey, SentCommand>> SentAsync(params TaskKey[] tasks) =>
         _queries.LastSentAsync(tasks, Ct);
 
@@ -136,6 +160,43 @@ public sealed class PostgresCommandQueriesTests : IAsyncLifetime
             error,
             result,
             minutesAgo,
+        });
+
+    private Task<long> IssueAsync(TaskKey task) => Scalar<long>(
+        "insert into issues (repo, number, task_id) values ('test/sample', 1, @task) returning id", new { task = task.Value });
+
+    private Task CommentAsync(
+        TaskKey? task, long? issue, int seq, string body, int minute, string status = OutboxStatusNames.Done) => Execute(
+        """
+        insert into outbox_actions (task_id, attempt, issue_id, seq, type, idempotency_key, payload, status, updated_at)
+        values (@task, @attempt, @issue, @seq, @type, @key, @payload::jsonb, @status, @updatedAt)
+        """,
+        new
+        {
+            task = task?.Value,
+            attempt = task is null ? (int?)null : 1,
+            issue,
+            seq,
+            type = OutboxActionTypeNames.Name(OutboxActionType.PostComment),
+            key = $"comment/{minute}",
+            payload = OutboxPayloadCodec.Serialize(new PostCommentPayload(Repository, IssueTarget.Issue(1), body)),
+            status,
+            updatedAt = Noon.AddMinutes(minute),
+        });
+
+    private Task OwnerCommandAsync(
+        TaskKey task, string argument, DateTimeOffset commentedAt, DateTimeOffset appliedAt) => Execute(
+        """
+        insert into owner_commands (comment_id, task_id, attempt, command, argument, commented_at, applied_at)
+        values (7, @task, 1, @command, @argument, @commentedAt, @appliedAt)
+        """,
+        new
+        {
+            task = task.Value,
+            command = OwnerCommandKindNames.Name(OwnerCommandKind.Answer),
+            argument,
+            commentedAt,
+            appliedAt,
         });
 
     private async Task<T> Scalar<T>(string sql, object? parameters = null)

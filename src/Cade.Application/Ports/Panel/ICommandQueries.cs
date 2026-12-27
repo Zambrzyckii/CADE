@@ -6,4 +6,6 @@ namespace Cade.Application.Ports.Panel;
 public interface ICommandQueries
 {
     Task<IReadOnlyDictionary<TaskKey, SentCommand>> LastSentAsync(IReadOnlyCollection<TaskKey> tasks, CancellationToken ct);
+
+    Task<IReadOnlyList<TaskNote>> ListNotesAsync(TaskKey task, CancellationToken ct);
 }

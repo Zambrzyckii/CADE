@@ -14,7 +14,9 @@ The issue ledger sets the decision of an `approve_split` row when the owner answ
 [Task queue](task-queue.md#owner-commands).
 The queries of the panel read `tasks`, `issues`, `runs`, `decisions`, `findings` and `jobs` and never write, see
 [Panel](panel.md). The span store writes `spans` and the span queries read it, see [`spans`](#spans). The statistics
-queries read six tables and never write, see [What the Statistics page reads](#what-the-statistics-page-reads).
+queries read six tables and never write, see [What the Statistics page reads](#what-the-statistics-page-reads). The
+command queries read `tasks`, `issues`, `outbox_actions` and `owner_commands` and never write, see
+[What is read of commands](panel.md#what-is-read-of-commands).
 
 ## How it works
 
@@ -204,7 +206,9 @@ so the issue is CADE's, see [Intake](intake.md#issues-cade-creates).
 
 One row per owner comment that was applied as a command, so that a comment acts at most once. `ApplyCommandAsync` writes it
 in the transaction that applies the command, and the claim reads it to find the latest command of a task. The merge decision
-reads whether the task has a `fix` row, see [Task queue](task-queue.md#dependencies-and-merges).
+reads whether the task has a `fix` row, see [Task queue](task-queue.md#dependencies-and-merges). `PostgresCommandQueries`
+reads the rows of a task as the lines of the owner in its notes, see
+[What is read of commands](panel.md#what-is-read-of-commands).
 
 | Column | Meaning |
 |---|---|
@@ -326,6 +330,11 @@ The `check` constraint `outbox_actions_owner_check` needs exactly one of `task_i
 
 The partial index `outbox_pending` orders pending actions by `available_at` and `id`. `PostgresOutboxStore` claims a pending
 action with `for update skip locked`, see [Outbox](outbox.md#dispatcher).
+
+`PostgresCommandQueries` in `src/Cade.Adapters.Postgres/Panel/Commands/` reads the table behind the port
+`ICommandQueries`, see [What is read of commands](panel.md#what-is-read-of-commands). One read takes for each task the
+newest `post_command` row of its attempt and its waiting period. The other takes the `done` `post_comment` rows of a
+task and of its issue.
 
 #### `decisions`
 
@@ -622,7 +631,7 @@ the value.
 
 `AddPostgres` also registers `ISchemaMigrator`, `ITaskQueue`, `IDeliveryLedger`, `IIssueLedger`, `IOutboxStore`,
 `IRepositoryLock`, `IRunEvidenceStore`, `IFindingStore`, `IJobLedger`, `IPanelQueries`, `ISpanStore`, `ISpanQueries`,
-`IStatisticsQueries` and the data source.
+`IStatisticsQueries`, `ICommandQueries` and the data source.
 `Program.cs` of the Worker calls it after the other modules, and `AddPanel` of the [panel](panel.md#the-host) calls it too.
 
 The compose service reads its password file from `$XDG_CONFIG_HOME/cade/postgres.env` or
@@ -637,8 +646,8 @@ or `OutboxActionTypeNames` in `src/Cade.Application/Outbox/`. Its `Name` turns a
 its `TryParse` reads the text back, so the text matches the `check` constraints above. A reader that finds a text no
 table knows throws `StoredDataException` with the table, the key of the row and a reason that names the column and the
 text, for example `The tasks row <slug> cannot be read, its status '<text>' is unknown.` The key of a `tasks` row is its
-slug, or its id where the reader holds only the id. The key of an `outbox_actions` row is its idempotency key and the key
-of a `runs` row its run id. `OutboxPayloadCodec`
+slug, or its id where the reader holds only the id. The key of an `outbox_actions` row is its idempotency key, the key of
+an `owner_commands` row its comment id and the key of a `runs` row its run id. `OutboxPayloadCodec`
 writes the `payload` column and reads it back through the `Parse` of each value object, see [Outbox](outbox.md) and
 [Task states](task-states.md). `PostgresTaskQueue`, `PostgresDeliveryLedger` and `PostgresIssueLedger` use the name tables,
 and the codec through the insert of outbox actions they share in `TaskSql`. `PostgresFindingStore` uses a second insert
@@ -682,11 +691,12 @@ JSON `null` throws `its <what> is empty`.
 | `PostgresSpanStoreTests` | a batch becomes one row for each span that `SpanJson.Read` reads back, a number is a JSON number, a span that comes twice stays one row, and old rows go with the first batch of a day and not with the next one of that day |
 | `PostgresSpanQueriesTests` | a search by a task, by a run and by a night reads each picked trace whole and ordered by start, and an empty search reads nothing |
 | `PostgresStatisticsQueriesTests` | a pull request with several done actions is one fact at the earliest and a pending action is none, an answer is paired with the question of its own attempt and left out when that question has no `askedAt` or one later than the comment, a decided merge and a decided split are waits and an open merge and a filing are not, a decided pull request keeps the number of its own delivery, and a stage span is a fact while an `attempt` span and an unknown stage word are not |
+| `PostgresCommandQueriesTests` | the newest sent command of the attempt and the waiting period, no entry for a task without one, each status as its case, and the notes of a task in the order of the database clock, see [Panel](panel.md#tests) |
 | `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a decision before its proposal. On a database at `0004_retried_at.sql`, `0005_names_and_outcomes.sql`, `0006_stage_2_day.sql`, `0007_stage_2_night.sql`, `0008_outbox_traceparent.sql`, `0009_spans.sql` and `0010_post_command.sql` apply in this order, and the first fills `agent_cli`, `agent_version` and the `reviewed_sha` of the open decision only, keeps the decided one and makes a second open `merge` decision violate `decisions_open`, and its guard refuses an `approve_split` decision and leaves the database at `0004_retried_at.sql` |
 | `PostgresConnectionTests` | the data source connects with the password file, and the error for a wrong password does not contain it |
 
 `IntakeSchemaTests`, `StateSinceTests`, `PostgresSpanStoreTests`, `PostgresSpanQueriesTests`,
-`PostgresStatisticsQueriesTests` and the last two classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The
+`PostgresStatisticsQueriesTests`, `PostgresCommandQueriesTests` and the last two classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The
 queue and the lock have their own classes, see [Task queue](task-queue.md#tests), and the outbox store is covered by `OutboxDispatcherTests`, see [Outbox](outbox.md#tests). `PostgresRunRecordStoreTests` also
 needs `cade-postgres`, and [Run records](run-records.md#tests) lists its tests. So does `PostgresRunEvidenceStoreTests`, which
 stores a report and a verdict on a `runs` row, checks the database time of `recordedAt`, checks that a verdict keeps an

@@ -22,4 +22,12 @@ internal sealed class PostgresCommandQueries(NpgsqlDataSource db) : ICommandQuer
 
         return rows.ToDictionary(row => new TaskKey(row.TaskId), CommandQuerySql.ToSentCommand);
     }
+
+    public async Task<IReadOnlyList<TaskNote>> ListNotesAsync(TaskKey task, CancellationToken ct)
+    {
+        await using var connection = await db.OpenAsync(ct);
+        var rows = await CommandQuerySql.NotesAsync(connection, task, ct);
+
+        return [.. rows.Select(CommandQuerySql.ToNote)];
+    }
 }
