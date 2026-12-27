@@ -32,6 +32,9 @@ public interface ITaskQueue
 
     Task<TransitionResult> RetryAsync(TaskId task, CancellationToken ct);
 
+    // Takes the lease from the attempt and sends the task to needs_human. Another attempt or state ends as NotApplicable.
+    Task<TransitionResult> StopAsync(TaskKey task, int attempt, CancellationToken ct);
+
     // Throws InvalidOperationException and writes nothing when the review run has no recorded verdict.
     Task DeliverAsync(Lease lease, MergeProposal? proposal, IReadOnlyList<NewOutboxAction> actions, CancellationToken ct);
 

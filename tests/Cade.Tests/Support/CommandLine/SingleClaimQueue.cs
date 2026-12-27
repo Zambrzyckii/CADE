@@ -51,4 +51,6 @@ internal sealed class SingleClaimQueue(Claim claim) : ITaskQueue
     public Task<IReadOnlyList<ReapedTask>> ReapAsync(CancellationToken ct) => throw new NotSupportedException();
 
     public Task<TransitionResult> RetryAsync(TaskId task, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<TransitionResult> StopAsync(TaskKey task, int attempt, CancellationToken ct) => throw new NotSupportedException();
 }

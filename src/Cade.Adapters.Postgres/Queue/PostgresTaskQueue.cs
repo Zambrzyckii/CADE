@@ -201,6 +201,21 @@ internal sealed class PostgresTaskQueue(NpgsqlDataSource db) : ITaskQueue
             : new TransitionResult.Missing();
     }
 
+    public async Task<TransitionResult> StopAsync(TaskKey task, int attempt, CancellationToken ct)
+    {
+        await using var connection = await db.OpenAsync(ct);
+        var row = await StopSql.TakeLeaseAsync(connection, task, attempt, ct);
+        if (row is null)
+        {
+            return new TransitionResult.Missing();
+        }
+
+        var key = TaskSql.KeyOf(task.Value);
+        return row.Was is { } was
+            ? new TransitionResult.Applied(From: TaskSql.StoredState(key: key, status: was), To: TaskState.NeedsHuman)
+            : new TransitionResult.NotApplicable(TaskSql.StoredState(key: key, status: row.Current));
+    }
+
     private static async Task MoveAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, Lease lease, TaskState from, TaskState to, string? reason,
         CancellationToken ct)

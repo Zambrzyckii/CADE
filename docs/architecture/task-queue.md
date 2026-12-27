@@ -38,6 +38,7 @@ application, so every worker agrees on one time. A duration crosses the port as 
 | `ITaskQueue` | `RequeueAsync` | returns a leased task to the queue, or to `needs_human` at the attempt limit. With `spendsAttempt` false it spends no attempt |
 | `ITaskQueue` | `ReapAsync` | takes back every task whose lease expired |
 | `ITaskQueue` | `RetryAsync` | moves a `needs_human` task back to `queued` |
+| `ITaskQueue` | `StopAsync` | takes the lease from one attempt and moves the task to `needs_human` |
 | `IDeliveryLedger` | `OpenDeliveriesAsync` | lists the tasks whose pull request is open |
 | `IDeliveryLedger` | `RecordPullRequestStateAsync` | records that a pull request was merged or closed and writes the actions that go with it |
 | `IDeliveryLedger` | `EpicsAsync` | lists the closed epics with an approved split and no `close_issue` action, with their children that are not epics and the titles of the children that are not confirmed as opened |
@@ -311,6 +312,26 @@ failed therefore repeats that round, with the same brief and a new proposal. A `
 with the private `StateOfAsync` of `PostgresTaskQueue` and returns `NotApplicable` with it, or `Missing` when no task has the
 id. A task in any other state is left unchanged. The command `cade retry` calls it and turns the result into its three
 answers, see [Setup](../operations/setup.md#retry-a-task).
+
+### Stop
+
+`StopAsync` takes the `TaskKey` of a task and an attempt. It acts when the task is at that attempt and in one of
+`OwnerStop.States` in `src/Cade.Application/Queue/Leases/OwnerStop.cs`, which are `queued` and the five leased states.
+`StopSql` holds its one statement, which locks the row of the task before it decides.
+
+| Situation | Result | What is written |
+|---|---|---|
+| no task has the key | `Missing` | nothing |
+| the named attempt is the attempt of the task and the state is `queued` or leased | `Applied` from that state to `needs_human` | see below |
+| another attempt, or any other state | `NotApplicable` with the current state | nothing |
+
+An applied stop sets `status` to `needs_human`, `status_reason` to `stopped by the owner` (`OwnerStop.Reason`) and
+`state_since` to `now()`, and it clears `lease_owner` and `lease_expires_at`. `attempt`, `max_attempt` and `retried_at`
+stay, and no outbox action is written. The holder of the lease loses it, so its next `RenewAsync` and every other write
+under that lease throw `LeaseLostException`. A second stop of the same attempt is `NotApplicable`.
+
+Only a claim raises `attempt`. A task that was retried and not claimed since is `queued` with the old number, so a stop
+that names that number takes it out of the queue again. No command and no page calls `StopAsync` at this commit.
 
 ### Dependencies and merges
 
