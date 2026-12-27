@@ -43,7 +43,8 @@ public sealed class RunService(
             baseBranch: request.BaseBranch,
             startedAt: clock.GetUtcNow(),
             sequence: request.Sequence,
-            job: request.Job);
+            job: request.Job,
+            attempt: request.Attempt);
         var publisher = new RunEventPublisher(
             events: events, run: run.Id, redact: prepared.Secrets.Redact, clock: clock, logger: eventLogger);
         var context = new RunContext(
