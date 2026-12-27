@@ -394,6 +394,7 @@ public sealed class MergeObserverTests : IAsyncLifetime
         Assert.Equal("delivered", await Scalar("select status from tasks where slug = 'task-a'"));
         Assert.Empty(await ActionsAsync());
     }
+
     private async Task<TaskKey> DeliveredIssueTaskAsync()
     {
         var slug = IssueTaskIds.For("sample", 5);
