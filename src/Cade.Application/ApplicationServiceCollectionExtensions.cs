@@ -13,6 +13,7 @@ using Cade.Application.Night;
 using Cade.Application.Night.JobRuns;
 using Cade.Application.Night.Sweep;
 using Cade.Application.Night.Triage;
+using Cade.Application.Outbox.Commands;
 using Cade.Application.Outbox.Comments;
 using Cade.Application.Outbox.Dispatch;
 using Cade.Application.Outbox.Issues;
@@ -178,6 +179,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<IOutboxHandler, PostCommentHandler>();
         services.AddSingleton<IOutboxHandler, CreateIssueHandler>();
         services.AddSingleton<IOutboxHandler, CloseIssueHandler>();
+        services.AddSingleton<IOutboxHandler, PostCommandHandler>();
         services.AddSingleton<OutboxDispatcher>();
         return services;
     }

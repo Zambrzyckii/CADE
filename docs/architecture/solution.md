@@ -25,7 +25,9 @@ interface that an adapter project implements in its `Ports/` folder or a sub-fol
 such as `IOutboxHandler`, `IRunStep`, `ITaskStage` or `ILadderRung` in the folder of its feature. It also holds the
 queue records in `Queue/` with `LeaseLostException` in `Queue/Leases/`, `OutboxActionTypeNames` in `Outbox/` and
 `OwnerCommandKindNames` in `Intake/Commands/`, the agent runner, the sandbox session and spec, the delivery types with
-the secret scan policy and the pull request body, and the prompt template. It also holds the run flow, which is
+the secret scan policy and the pull request body, and the prompt template. The folder `Outbox/Commands/`
+holds `PostCommandHandler` with its `PostCommandPayload`, and `CommandMarker`, the marker of a command of the owner, see
+[Outbox](outbox.md#idempotency-keys). It also holds the run flow, which is
 `RunService`, `RunPreparation`, `RunPipeline`, `RunFinalizer` and `ProvenanceFactory`, the types they pass around
 (`RunRequest` with its cases `ImplementRequest`, `FixRequest`, `ContinueRequest`, `ReviewRequest`, `PlanRequest`,
 `SweepRequest` and `TriageRequest`, `PreparedRun`, `RunPreparationResult`, `RunServiceResult`, `RunContext`, `RunReport`
