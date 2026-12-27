@@ -51,6 +51,9 @@ public sealed class StatisticsAnswerTests : IAsyncLifetime
         await OpenedAsync(task, number: 7, at: At(9));
         await AnswerAsync(task, at: At(9, 40));
         await MergeAsync(task, proposedAt: At(9), decidedAt: At(11, 30));
+        var older = await TaskAsync("older", createdAt: At(-500));
+        await OpenedAsync(older, number: 8, at: At(-499));
+        await MergeAsync(older, proposedAt: At(-499), decidedAt: At(-498));
         await StoreStagesAsync(Stage("verifying", seconds: 30), Stage("running", seconds: 90));
 
         var answer = await ReadAsync("week", zone: "UTC");
@@ -76,7 +79,9 @@ public sealed class StatisticsAnswerTests : IAsyncLifetime
         var verifying = new StageSumDto(State: "verifying", Times: 1, MedianMs: 30_000, TotalMs: 30_000);
         Assert.Equal([running, verifying], answer.Stages);
 
-        Assert.Equal([new DecidedPullRequestDto(Number: 7, Decision: "as-is")], answer.PullRequests);
+        var earlier = new DecidedPullRequestDto(Number: 8, Decision: "as-is");
+        var later = new DecidedPullRequestDto(Number: 7, Decision: "as-is");
+        Assert.Equal([earlier, later], answer.PullRequests);
     }
 
     [Fact]
@@ -176,12 +181,13 @@ public sealed class StatisticsAnswerTests : IAsyncLifetime
     private Task OpenedAsync(long task, int number, DateTimeOffset at)
     {
         var pullRequest = new PullRequestRef(number, new Uri("https://example.invalid/pr"));
+        var result = OutboxResultCodec.ResultJson(pullRequest, commentId: null, issue: null);
         return ExecuteAsync(
             """
             insert into outbox_actions (task_id, attempt, seq, type, idempotency_key, payload, status, result, updated_at)
-            values (@task, 1, 1, 'open_pull_request', 'open', '{}', 'done', @result::jsonb, @at)
+            values (@task, 1, 1, 'open_pull_request', @key, '{}', 'done', @result::jsonb, @at)
             """,
-            new { task, result = OutboxResultCodec.ResultJson(pullRequest, commentId: null, issue: null), at });
+            new { task, key = $"open-{number}", result, at });
     }
 
     private Task AnswerAsync(long task, DateTimeOffset at) => ExecuteAsync(
