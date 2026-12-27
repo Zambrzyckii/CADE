@@ -64,6 +64,11 @@
           <dd [class.soft]="run.cost.soft">{{ run.cost.words }}</dd>
         </div>
       </dl>
+      @if (run.stop; as stop) {
+        <div class="mb20">
+          <cade-stop-bar [task]="stop.key" [attempt]="stop.attempt" [queued]="stop.queued" (changed)="refresh()" />
+        </div>
+      }
       <div class="links">
         @if (run.ofNight) {
           <a class="link" routerLink="/night" [state]="fromHere()">See the night</a>

@@ -9,6 +9,7 @@ import { BackLink, fromHere } from '../shared/back-link';
 import { Bar } from '../shared/bar';
 import { Notice } from '../shared/notice';
 import { Since } from '../shared/since';
+import { StopBar } from '../shared/stop-bar';
 import { Tone, runTone, stateTone } from '../shared/tones';
 import { clockWord, moneyWord, resultWord, roleWord, runName, stateWord } from '../shared/words';
 import { FeedView } from './feed';
@@ -27,7 +28,7 @@ const endedLooks: Record<Tone, { colour: string; result: string }> = {
 
 @Component({
   selector: 'cade-run-page',
-  imports: [Avatar, BackLink, Bar, FeedView, Notice, RouterLink, Since],
+  imports: [Avatar, BackLink, Bar, FeedView, Notice, RouterLink, Since, StopBar],
   templateUrl: './run-page.html',
 })
 export class RunPage {
@@ -36,6 +37,7 @@ export class RunPage {
   private readonly now = polled<NowResponse>('/api/now').value;
 
   protected readonly missing = this.run.missing;
+  protected readonly refresh = this.run.refresh;
 
   /**
    * Followed only once the panel answered with the run.
@@ -110,6 +112,7 @@ function pageOf({ line, task, repository, recordPath }: RunResponse) {
     colour: line.status === 'interrupted' ? endedLooks.bad.colour : (look?.colour ?? null),
     timeLabel: timeLabels[line.status],
     state: task ? stateOf(task) : null,
+    stop: line.status === 'live' && task?.canStop ? stopOf(task) : null,
     result: look ? { words: resultWord(line), look: look.result } : null,
     cost: costOf(line),
   };
@@ -143,6 +146,10 @@ function sentenceOf(line: RunLine, task: TaskRef | null, repository: string | nu
 
 function stateOf(task: TaskLine) {
   return { step: task.step, halted: stateTone(task) === 'bad', word: stateWord(task) };
+}
+
+function stopOf({ task, attempt, state }: TaskLine) {
+  return { key: task.key, attempt, queued: state === 'queued' };
 }
 
 function costOf(line: RunLine): { words: string; soft: boolean } {
