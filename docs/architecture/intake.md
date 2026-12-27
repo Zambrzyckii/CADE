@@ -390,11 +390,18 @@ for a task in a pass. A comment counts only when all of these hold.
 | Condition | Why |
 |---|---|
 | The author id equals the id of the owner | A comment by another user changes nothing, whatever its login. The owner is the user of CADE's own token, see [Who counts as the owner](#who-counts-as-the-owner) |
-| The body does not contain `OutboxMarker.Prefix` | CADE's own comments carry its marker, and the owner's token wrote them, so the author check alone would let CADE read itself |
+| `CommandMarker.OwnerText` gives a text for the body, the key of the task and its attempt | CADE's own comments carry its marker, and the owner's token wrote them, so the author check alone would let CADE read itself. A command that the outbox posted for him carries a marker of its own, see below |
 | `CreatedAt` is after the `state_since` of the task | A comment written before the task entered its state is no answer to it, see [Why only comments after the state began](#why-only-comments-after-the-state-began) |
 
-`OwnerComment.Parse` reads the body. The first word of the trimmed body decides, and the first word ends at the first
-white space.
+A command of the owner can also arrive as a comment that the outbox posted for him, see
+[Outbox](outbox.md#idempotency-keys). Such a comment ends with the marker `<!-- cade command=<key> -->`, and the key
+names the task and the attempt that the command was sent in. `CommandMarker.OwnerText` gives the body without the lines
+of markers when both are those of the task now, and nothing for any other comment with a marker of CADE. So the command
+is parsed and applied like a comment that the owner typed, and the text that reaches the spec holds no marker. A command
+of an earlier attempt is skipped without a reply.
+
+`OwnerComment.Parse` reads the text that `CommandMarker.OwnerText` gave. The first word of the trimmed text decides, and
+the first word ends at the first white space.
 
 | Body | Result |
 |---|---|
@@ -429,7 +436,7 @@ task that listens the poller does these steps.
 
 1. It calls `IRepositoryHost.ListCommentsAsync` once with the time `state_since` minus one minute, and keeps the comments
    that pass the three conditions above, oldest first, by creation time and then by id.
-2. For each comment it parses the body and takes the command that the table names for the state. A blank plain comment is
+2. For each comment it parses that text and takes the command that the table names for the state. A blank plain comment is
    skipped.
 3. A command that the state takes goes to `IIssueLedger.ApplyCommandAsync`, see below. The first one that returns `Applied`
    ends the comments of the task for this pass, because the task no longer listens. The issue ledger records the comment id, so
@@ -855,6 +862,8 @@ of the creation time is what the tests exercise. [Testing](testing.md) says how 
 | `Comments_are_listed_from_a_minute_before_the_waiting_state` | the `since` of the list is `state_since` minus one minute |
 | `Comment_by_another_user_is_ignored` | an author with another id and the owner's login changes nothing and gets no reply |
 | `Comment_with_the_cade_marker_is_ignored` | a comment of the owner's account that holds the marker changes nothing |
+| `A_command_of_the_panel_is_applied_without_its_marker` | a comment with the marker of a `post_command` key of the task and its attempt is applied as the answer without the line of the marker, and the spec holds no `<!-- cade` |
+| `A_command_of_an_older_attempt_is_skipped` | the same comment with a key of the attempt before applies no command and writes no reply |
 | `Retry_command_requeues_with_its_hint`, `Retry_without_a_hint_adds_nothing_to_the_spec` | `/retry` queues a `needs_human` task and appends the hint, or nothing for an empty hint |
 | `Broken_harness_still_applies_commands` | with a `policy.json` that breaks a rule, a queued task whose issue is gone is closed, the `needs_human` task gets its failure report, an `awaiting_answer` task whose issue lacks `agent:awaiting-owner` gets its `restore` label repair and `/retry` still queues the `needs_human` task, while a new ready issue gets no task and no `issues` row and the report counts one closure and nothing else |
 | `Unreadable_harness_file_skips_every_job_of_the_repository` | with the tasks, issues and `/retry` of the row above, a `policy.json` that is a dangling link makes `HarnessPreflight.Check` throw an `IOException` that is not an `InvalidInputException`, so the pass runs none of the six jobs of the repository. The report counts nothing, the new issue gets no task and no `issues` row, the task whose issue is gone stays `queued`, the `needs_human` task stays `needs_human` with no command applied, no outbox action is written, and the log holds one `Intake of test/sample failed: <message>` line and no `harness file problem` line |

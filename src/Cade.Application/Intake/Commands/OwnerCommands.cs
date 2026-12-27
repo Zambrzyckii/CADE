@@ -2,6 +2,7 @@ using Cade.Application.Intake.Failures;
 using Cade.Application.Intake.OwnerComments;
 using Cade.Application.Intake.PostedComments;
 using Cade.Application.Outbox;
+using Cade.Application.Outbox.Commands;
 using Cade.Application.Outbox.Issues;
 using Cade.Application.Outbox.Labels;
 using Cade.Application.Ports.Repositories;
@@ -42,19 +43,20 @@ public sealed class OwnerCommands(
 
     internal static OutboxPurpose CommandPurpose(string prefix, long commentId) => OutboxPurpose.For(prefix, commentId);
 
-    private static bool IsNewOwnerComment(IssueCommentSnapshot comment, HostUser owner, IssueTask task)
+    // Null for a comment that is no new one of the owner. A command of the panel comes back without the line of its marker.
+    private static IssueCommentSnapshot? OwnerCommentOf(IssueCommentSnapshot comment, HostUser owner, IssueTask task)
     {
         if (comment.Author.Id != owner.Id)
         {
-            return false;
+            return null;
         }
 
-        if (comment.Body.Contains(OutboxMarker.Prefix, StringComparison.Ordinal))
+        if (comment.CreatedAt <= task.StateSince)
         {
-            return false;
+            return null;
         }
 
-        return comment.CreatedAt > task.StateSince;
+        return CommandMarker.OwnerText(comment.Body, task.Key, task.Attempt) is { } text ? comment with { Body = text } : null;
     }
 
     /// <summary>
@@ -66,7 +68,8 @@ public sealed class OwnerCommands(
     {
         var listed = await host.ListCommentsAsync(repository, number, task.StateSince.AddMinutes(-1), loaded, ct);
         var comments = listed
-            .Where(comment => IsNewOwnerComment(comment, owner, task))
+            .Select(comment => OwnerCommentOf(comment, owner, task))
+            .OfType<IssueCommentSnapshot>()
             .OrderBy(comment => comment.CreatedAt)
             .ThenBy(comment => comment.Id);
         foreach (var comment in comments)

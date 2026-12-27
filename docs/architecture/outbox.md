@@ -209,9 +209,9 @@ the same reason.
 
 `CommandMarker.ForKey(key)` in `src/Cade.Application/Outbox/Commands/CommandMarker.cs` returns
 `<!-- cade command=<key> -->`, the marker of a command of the owner. It starts with `OutboxMarker.Prefix`, so
-`OwnerCommands` and `ReviewRounds`, which skip a comment that holds the prefix, skip a posted command too.
-`CommandMarker.OwnerText(body, task, attempt)` says which part of a comment is the text of the owner. No code calls it
-at this commit.
+`ReviewRounds`, which skips a comment that holds the prefix, skips a posted command too.
+`CommandMarker.OwnerText(body, task, attempt)` says which part of a comment is the text of the owner. `OwnerCommands`
+reads every comment of the owner through it, see [Intake](intake.md#owner-commands).
 
 | The body | The answer |
 |---|---|

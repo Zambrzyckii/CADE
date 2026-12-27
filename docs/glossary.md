@@ -54,7 +54,7 @@
 | Lease | The time until which one worker holds a task. `RenewAsync` extends it, and `ReapAsync` takes back a task whose lease ran out |
 | Lease holder | The slot that holds a lease, written `<machine>:<pid>:<slot>`, `Lease.Holder` in code and `lease_owner` in SQL |
 | Live run | A run that works now by what Postgres holds, `RunLiveness.Live`. `LiveRuns.Of` in `src/Cade.Application/Panel/LiveView/LiveRuns.cs` decides it, and an event alone makes no run live, see [Panel](architecture/panel.md#which-run-is-live) |
-| Marker | The `<!-- cade key=... -->` tag CADE leaves in its own comments, and as the first line of the issues it creates, to find them again |
+| Marker | The `<!-- cade key=... -->` tag CADE leaves in its own comments, and as the first line of the issues it creates, to find them again. A comment that CADE posts for a command of the owner carries `<!-- cade command=... -->`, which names the task and the attempt of the command |
 | Merge recommendation | The reviewer's advice in a verdict, `merge_as_is` or `needs_owner` |
 | Mirror | The orchestrator's local bare copy of a target repository, fetched from GitHub. Workspaces are cloned from it |
 | Never-alone category | One of eight fixed categories of change that always need the owner's decision, such as workflow files, dependencies or a spec task. `NeverAloneCategory.All` lists them in the order that decides which one wins. The project policy adds paths to six of them |
