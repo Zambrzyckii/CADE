@@ -187,6 +187,18 @@ public sealed class StateSinceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Stop_sets_state_since()
+    {
+        var claim = await ClaimedAsync();
+        await MakeStale();
+
+        var result = await _queue.StopAsync(claim.Lease.TaskKey, claim.Lease.Attempt, Ct);
+
+        Assert.IsType<TransitionResult.Applied>(result);
+        await AssertFresh();
+    }
+
+    [Fact]
     public async Task Outbox_completion_sets_state_since()
     {
         var claim = await ClaimedAsync();
