@@ -9,4 +9,5 @@ public enum OutboxActionType
     PostComment,
     CreateIssue,
     CloseIssue,
+    PostCommand,
 }
