@@ -11,7 +11,7 @@ type exists today.
   `Cade.Application/Ports/` or a sub-folder of it. `Ports/Tasks/` holds the ports of the task queue, of the delivery
   ledger and the issue ledger and of the outbox, `Ports/Runs/` those that one run works through, `Ports/Repositories/`
   those of a repository, its lock and its workspaces, `Ports/Night/` those of the night jobs and their findings and
-  `Ports/Panel/` those that only the panel reads, and the five that fit none of them are in `Ports/` itself. An internal
+  `Ports/Panel/` those that only the panel reads, and the six that fit none of them are in `Ports/` itself. An internal
   seam lives with its feature (`IOutboxHandler` in `Outbox/Dispatch/`, `ILadderRung` in `Verification/Ladder/`,
   `IRunStep` in `Runs/Steps/`, the task stage interface in `Tasks/Stages/`).
 - Every folder is one concern and the namespace equals the folder, in every project. The exception is `Migrations/`,
@@ -28,9 +28,10 @@ type exists today.
 - `Cade.Panel` has three folders of C# code. `Hosting/` holds the host, its options and its hosted services. `Security/`
   holds the checks of a request, the headers of an answer, the index page, the answer to a request that fails and the
   text that a log gets for an exception. `Api/` holds the route table of the read API, `GitHubLinks`, which belongs to
-  no page, and one folder for each page, which are `Now/`, `Decisions/`, `Agents/`, `Nights/`, `Tasks/` and `Runs/`. A
-  page folder holds the handlers of its routes, the records of its answers and the rules that fill them, and the hub is
-  in `Api/Runs/`. `Client/` holds the Angular application, see [The client of the panel](#the-client-of-the-panel).
+  no page, `Timelines/`, which the task page and the Night page share, and one folder for each page, which are `Now/`,
+  `Decisions/`, `Agents/`, `Nights/`, `Tasks/`, `Runs/` and `Statistics/`. A page folder holds the handlers of its
+  routes, the records of its answers and the rules that fill them, and the hub is in `Api/Runs/`. `Client/` holds the
+  Angular application, see [The client of the panel](#the-client-of-the-panel).
 - Extension order in `Program.cs` is meaningful. An extension that needs another one registered first says so with a
   guard that throws with the name of the extension to call. Host reads (environment, current directory) happen inside
   factories, never at registration.
@@ -200,8 +201,9 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
 - Lines are at most 130 characters. In a validation, the predicate and the message sit on separate lines.
 - Every enum stored in a column of its own has a `<Enum>Names` table beside it, which gives each value one name. The
   SQL in the C# code of the Postgres adapter holds no quoted state, kind, status or action word. Every such value is a
-  Dapper parameter whose value comes from its name table. The outbox statuses and the decision words have no enum, and
-  their tables are `OutboxStatusNames` and `DecisionNames` in the adapter.
+  Dapper parameter whose value comes from its name table. The outbox statuses, the action and proposal words of a
+  decision and the decision words of a split and a filing have no enum, and their tables are `OutboxStatusNames` and
+  `DecisionNames` in the adapter.
 
 ## Text and posted comments
 
@@ -243,9 +245,12 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
   gives stands in its file, as `Feed` in `run-feed.ts`.
 - A text is bound with `{{ }}` or `[textContent]`. Nothing sets HTML.
 - No template has a `style` attribute, because the content security policy forbids it. A fixed offset is a class in
-  `styles.css`, and a value that changes is a style binding such as `[style.--c]` or `[style.width.%]`.
-- `src/styles.css` is the one stylesheet. A class is used under its name and is not restyled for one page, and a component
-  has no styles of its own.
+  `overrides.css`, and a value that changes is a style binding such as `[style.--c]` or `[style.width.%]`.
+- The global styles are `src/styles.css` and the files beside it, and `angular.json` lists them in the order in which the
+  build joins them. A rule goes in the file that holds what it styles. `styles.css` holds the tokens, the elements, the
+  buttons, the chips and the frame of the panel. `overrides.css` stays last and takes what has to win over the other
+  files, such as offsets, narrow windows, roles and states.
+- A class is used under its name and is not restyled for one page, and a component has no styles of its own.
 - A button that only leads somewhere is a link with the classes of the button.
 - Nothing is loaded from another host.
 - The Angular packages, TypeScript and SignalR have exact versions in `package.json`, and `package-lock.json` pins the

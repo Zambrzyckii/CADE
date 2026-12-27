@@ -3,6 +3,7 @@ using Cade.Panel.Api.Decisions;
 using Cade.Panel.Api.Nights;
 using Cade.Panel.Api.Now;
 using Cade.Panel.Api.Runs;
+using Cade.Panel.Api.Statistics;
 using Cade.Panel.Api.Tasks;
 
 namespace Cade.Panel.Api;
@@ -18,5 +19,6 @@ internal static class PanelEndpoints
         routes.MapGet("/api/tasks", TasksEndpoints.TasksAsync);
         routes.MapGet("/api/tasks/{key:long}", TasksEndpoints.TaskAsync);
         routes.MapGet("/api/runs/{id}", RunsEndpoints.RunAsync);
+        routes.MapGet("/api/statistics/{period}", StatisticsEndpoints.StatisticsAsync);
     }
 }

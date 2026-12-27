@@ -94,6 +94,7 @@ export interface Night {
   finishedAt: string | null;
   runs: RunLine[];
   findings: Finding[];
+  timeline: Timeline | null;
 }
 export interface Finding {
   key: number;
@@ -128,7 +129,44 @@ export interface TaskLine {
 }
 
 export interface TaskResponse { line: TaskLine; spec: string; attempts: Attempt[] }
-export interface Attempt { number: number; runs: RunLine[]; question: string | null }
+export interface Attempt { number: number; runs: RunLine[]; question: string | null; timeline: Timeline | null }
+
+export interface Timeline { startedAt: string; durationMs: number; bars: TimelineBar[] }
+export interface TimelineBar {
+  lane: 'stage' | 'run' | 'step' | 'delivery' | 'night';
+  word: string;
+  role: Role | null;
+  startMs: number;
+  durationMs: number;
+  failed: boolean;
+  open: boolean;
+  run: string | null;
+  readyMs: number | null;
+  firstOutputMs: number | null;
+}
+
+export interface StatisticsResponse {
+  period: 'today' | 'week' | 'month';
+  slots: StatisticsSlot[];
+  totals: Totals;
+  before: Totals;
+  roles: RoleSum[];
+  stages: StageSum[];
+  pullRequests: DecidedPullRequest[];
+}
+export interface StatisticsSlot { from: string; costUsd: number; wentWell: number; wentWrong: number }
+export interface Totals {
+  costUsd: number;
+  runs: number;
+  wentWrong: number;
+  pullRequests: number;
+  toPullRequestMs: number | null;
+  answerWaitMs: number | null;
+  decisionWaitMs: number | null;
+}
+export interface RoleSum { role: Role; runs: number; wentWrong: number; medianMs: number | null; costUsd: number }
+export interface StageSum { state: string; times: number; medianMs: number; totalMs: number }
+export interface DecidedPullRequest { number: number; decision: 'as-is' | 'changed' | 'closed' }
 
 export interface RunResponse {
   line: RunLine;

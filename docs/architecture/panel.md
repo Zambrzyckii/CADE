@@ -5,11 +5,12 @@
 The panel is where the owner sees what CADE does. It only reads. `Cade.Panel` in `src/Cade.Panel` is its application, a
 second process beside the worker that listens on the loopback address only. It guards itself against foreign pages in
 the browser of the owner, reads the run events into memory and serves a read API and a SignalR hub. Behind them is the
-read side of CADE, which is the port `IPanelQueries` in `src/Cade.Application/Ports/Panel/IPanelQueries.cs`, the rows that the
-port returns, the queries in Postgres behind it and the rule that says which run is live. Its client is an Angular
-application in `src/Cade.Panel/Client`. Its pages [Now](#the-page-now), [Decisions](#the-page-decisions),
-[Agents](#the-page-agents), [Night](#the-page-night) and [Tasks](#the-page-tasks) show what happens, what waits and how
-it went. From them the owner opens [a task](#the-page-of-a-task) and [a run](#the-page-of-a-run).
+read side of CADE, which is the port `IPanelQueries` in `src/Cade.Application/Ports/Panel/IPanelQueries.cs` and the ports
+`ISpanQueries` and `IStatisticsQueries` beside it, what the three return, the queries in Postgres behind them and the rule
+that says which run is live. Its client is an Angular application in `src/Cade.Panel/Client`. Its pages [Now](#the-page-now),
+[Decisions](#the-page-decisions), [Agents](#the-page-agents), [Night](#the-page-night), [Tasks](#the-page-tasks) and
+[Statistics](#the-page-statistics) show what happens, what waits and how it went. The owner opens
+[a task](#the-page-of-a-task) and [a run](#the-page-of-a-run) from the first five.
 
 ## How it works
 
@@ -104,14 +105,15 @@ calls `npm ci` and `npm run build` in `Client/` and publishes the files under `C
 The client uses standalone components and signals, runs without a zone and has no component library and no state
 library. `src/index.html` gives the root element the attribute `ngCspNonce="CADE_NONCE"`, so Angular puts the nonce of
 the response on every style that it inserts at run time. The build writes the name of the attribute in lower case, which
-a browser reads as the same attribute. `src/styles.css` is the one stylesheet, and `public/noise.svg` is the grain over
-the page. The fonts are installed ones, so the client loads nothing from another host.
+a browser reads as the same attribute. The global styles are `src/styles.css` and the files beside it, which the build
+joins into one stylesheet in the order of `angular.json`. `public/noise.svg` is the grain over the page. The fonts are
+installed ones, so the client loads nothing from another host.
 
 | Folder under `src/app/` | What it holds |
 |---|---|
 | `api/` | the types of the answers, the request, the poll and the feed |
 | `shared/` | the words, the colours of the pills, the roles, the turns, the link back and the small components |
-| `now/`, `decisions/`, `agents/`, `night/`, `tasks/`, `task/`, `run/` | the page and its parts |
+| `now/`, `decisions/`, `agents/`, `night/`, `tasks/`, `task/`, `run/`, `statistics/` | the page and its parts |
 
 #### Routes
 
@@ -124,27 +126,31 @@ the page. The fonts are installed ones, so the client loads nothing from another
 | `/tasks` | Tasks |
 | `/tasks/:key` | a task |
 | `/runs/:id` | a run |
+| `/statistics/:period` | Statistics |
+| `/statistics` | redirects to `/statistics/week` |
 | `/` and every other path | redirects to `/now` |
 
 The routes use the view transitions of the router. The first page gets none. For a visitor who asked the system for less
 motion there are none at all, and the class `still` on the root element stops every animation.
 
 The router of Angular keeps a component while only a part of its address changes, as on a jump in the history from one
-run to another. `PagePerAddress` in `src/app/page-per-address.ts` turns that off, so another task or run gets a new page
-with a new poll and a new follow.
+run to another. `PagePerAddress` in `src/app/page-per-address.ts` turns that off, so another task, run or period gets a new
+page with a new poll and, for a run, a new follow.
 
-The shell in `src/app/app.ts` is the top bar with five tabs and the page below it. The tab Now carries the number of
+The shell in `src/app/app.ts` is the top bar with six tabs and the page below it. The tab Now carries the number of
 [working agents](#the-page-now) and the tab Decisions the number `waiting` of `/api/now`. A number of 0 is not drawn.
 
 A page with a tab stands under its own tab. A task or a run that was opened from such a page stands under that tab, also
 after a reload. One that was opened from another task or run leaves the marked tab as it is, whichever it is, also when
 the browser goes back to it after a click on a tab. In every other case a task stands under Tasks and a run under Now.
-That covers an address that is opened directly, and a reload of a page that was opened from a task or a run.
+That covers an address that is opened directly, and a reload of a page that was opened from a task or a run. Every address
+below `/statistics` stands under the tab Statistics, which opens the week.
 
 `fromHere` in `src/app/shared/back-link.ts` gives a link to a task or a run the address it was clicked on, as the state
 of the new history entry. `cade-back` goes one step back in the history when that state is there, so the page it returns
 to still has its own. Otherwise it leads to its `fallback`. Its words name the page it leads to. The fallback of the page
-of a task is Tasks. The one of the page of a run is its task, or Agents when the answer names none.
+of a task is Tasks. The one of the page of a run is its task, or Agents when the answer names none. A period that the panel
+does not know has the week as its fallback.
 
 #### The poll
 
@@ -157,7 +163,8 @@ The answer of a failed poll can be JSON with a text in `error`, as the 500 of [a
 is. `readAnswer` in `panel-api.ts` then throws `AnswerFailed` with that text, and `pollError` gives the text of a failing
 poll that has one. The shell shows it in place of "The panel does not answer."
 
-A 404 is no failed poll, because `/api/tasks/{key}` and `/api/runs/{id}` give it for what the panel does not have.
+A 404 is no failed poll, because `/api/tasks/{key}`, `/api/runs/{id}` and `/api/statistics/{period}` give it for what the
+panel does not have.
 `polled` returns `value` and `missing`, which is true from a 404 until the next good answer. The last good answer stays
 also then, so a page reads `missing` before it shows the value. The poll goes on.
 
@@ -184,8 +191,10 @@ number before it, because its text can be among the lost events. A `tool-returne
 is true for a turn whose first message does not follow the number before it. A turn and a call carry the number of the
 message that brought them. `callsOf` gives every call in order.
 
-`src/app/shared/words.ts` turns the stored words of a state, a run, a night and a finding, and the name of a tool, into
-what a page shows. It also writes a duration, a time of day, a cost and a count, and it names the six steps of the line.
+`src/app/shared/words.ts` turns the stored words of a state, a run, a night, a finding and a bar of the
+[timeline](#the-timeline), and the name of a tool, into what a page shows. It also writes a duration, a time of day, a
+cost and a count, and it names the six steps of the line. The names of the stages serve the timeline and the
+[page Statistics](#the-page-statistics).
 `src/app/shared/tones.ts` gives the colour of the pill of a task, of a run and of a finding.
 
 #### The page Now
@@ -285,6 +294,7 @@ day on the page is in the time zone of the browser. The night itself is the date
 | Sky, `cade-sky` | One star for each of the first twelve findings, at the place of its order, joined by lines. The label is the first line of the text, cut off when it is long, with the word of the finding |
 | Bar under the stars | How much of the window has passed, from `windowStart` to `windowEnd`, and when the night ran or ended. The duration follows the end, unless the job has no run or its outcome is `failed` |
 | Four numbers, `cade-count` | The findings, those with an issue, `runsStarted` and the cost, which reads "open" while it is null. A number counts up when it appears, unless the visitor asked for less motion |
+| "How the night goes" or "How the night went" | The `cade-timeline` of the night, with the first heading while the job runs. A night whose `timeline` is null has no such box |
 | "What runs" or "What ran" | One `cade-run-row` for each run of the job |
 | "Found so far" or "What it found" | Every finding with its whole text and its word. A finding that was filed has the link "Open issue #N" |
 
@@ -315,6 +325,7 @@ until the first answer. A row leads to its task, and the title is the link for t
 | Track | The six steps, `cade-dots`. The mark of the step of the task is red for a task in `needs_human` or an interrupted one, moving for one that moves along the line without the owner and green otherwise |
 | Under the head | `reason`, when the task has one |
 | Attempts | One box for each entry of `attempts`, the newest first, with one `cade-run-row` for each run and each line of the checks. A box tells when its first run started. Without a run it says "No run to show yet." |
+| Timeline | The `cade-timeline` of the attempt, between the heading of its box and the runs. An attempt with a run or a line of the checks and a `timeline` of null says "No timeline was kept for this attempt." |
 | Without an attempt | "No agent has started on this task yet." A queued task also gets "It is next in line for a free agent." |
 | The task | `spec` as plain text with its line breaks |
 
@@ -355,12 +366,46 @@ The notice that live events are missing shows while the run is live and `liveEve
 | Facts | The result of an ended run, the attempt and the model when known, the tools used and the cost. The tools are `toolCalls` of the row, or the calls of the feed while there is no row. The cost reads "known at the end" while the run has no row, and "not known" for a row without one |
 | Links | "See the whole task" or "See the night", and "Open the issue" when the task has one |
 
+#### The page Statistics
+
+`StatisticsPage` in `src/app/statistics/` shows [`/api/statistics/{period}`](#the-statistics-page) and sends the time zone
+of the browser as `zone`. It draws nothing until the first answer. The period switch "Today", "7 days" and "30 days" is
+three links, to `/statistics/today`, `/statistics/week` and `/statistics/month`. For a period that the panel does not know
+the page says "No such period."
+
+| Part | What it shows |
+|---|---|
+| Tiles | "Spent", "Runs" with how many went wrong, "Pull requests opened", "Median time to a pull request", "A decision waited for you" for the answers to questions and "A merge or a split waited for you". A median that is null shows "no data" |
+| Charts | "Spent per day" and "Runs per day", or per hour for today, each a `cade-columns` |
+| "By agent" | For each role its runs, those that went wrong, the median of their durations, its share of the money and the amount. A role without a cost, such as the checks, has no meter and no amount |
+| "The last 20 pull requests" | How many were merged as they were, one mark for each, the newest on the right, and the count of each kind. A mark is no link. Before the first decided pull request the box says so |
+| "Time by stage" | For each stage how often it ran, its median, its share of the time of all stages and its total |
+
+The line under "Spent" and under "Pull requests opened" compares the window with the one in front in percent. When the
+window in front holds nothing and this one does, it says so without a number, such as "Nothing yesterday". "By agent" and
+"Time by stage" say "Nothing ran in this period." when their list is empty.
+
+`cade-columns` in `columns.ts` draws one column for each slot, with the parts of a slot stacked, three ticks and a tip with
+the name and the numbers of the slot. An hour of today is named by the clock of the browser at the start of the slot, and a
+day by the calendar of the browser. "Show the table" shows the numbers as a table in place of the chart, and the choice
+stays over the polls.
+
 #### Shared by the pages
 
 `cade-run-row` in `src/app/shared/run-row.ts` is the line of one run or of the checks. It takes a `RunLine` and shows the
 role, what the run does, its result, its time and its cost, with `reason` under the result when the run went wrong. In
 place of the cost a live run has "Watch the agent" and an interrupted one "See what it did", which both lead to the run.
 The checks have neither.
+
+`cade-timeline` in `src/app/shared/timeline.ts` draws the [timeline](#the-timeline) of an attempt or of a night. Stages,
+deliveries and the night lie on the first of its three lanes, runs on the second and steps on the third. A bar is placed
+in percent of `durationMs`, and one near the end stays inside its lane. A run bar leads to the page of its run, also when
+the run has ended, and the link back returns from there. Every other bar can be focused, and the tip of a bar gives its
+name, its result, how long it took and where it starts.
+The tip of the agent step also tells when the sandbox was ready and when the first output came, and its bar shows both.
+"Show the table" shows the bars as rows in place of the lanes, and the choice stays over the polls.
+The bars of the lanes and the rows of the table are tracked by their lane, their word and the instant they start, so the
+focus stays on its bar when a poll puts another bar in front of it.
 
 `cade-dots` in `src/app/shared/dots.ts` draws the six steps of a task as dots, or with `track` as a track with the name
 under each step. The steps before `step` are done, and `current` is the mark of the step itself. The caller sets the
@@ -377,13 +422,17 @@ A text of an agent, a reason and a title reach the page through the text binding
 
 ### The read side
 
-`PostgresPanelQueries` in `src/Cade.Adapters.Postgres/Panel/` implements the port, and `AddPostgres` registers it. It
-writes nothing and takes no lock on a row. It is apart from the task queue and the ledgers, so a change of a page cannot
-change a rule of the queue. The rows are records in `src/Cade.Application/Panel/` and hold domain types.
+`PostgresPanelQueries` in `src/Cade.Adapters.Postgres/Panel/` implements `IPanelQueries`, and `AddPostgres` registers
+it. It writes nothing and takes no lock on a row. It is apart from the task queue and the ledgers, so a change of a page
+cannot change a rule of the queue. The rows are records in `src/Cade.Application/Panel/` and hold domain types. The
+stored spans come through the second port, `ISpanQueries`, see [Reading spans](telemetry.md#reading-spans). The third
+port, `IStatisticsQueries`, gives the facts of the Statistics page, see
+[What the Statistics page reads](database.md#what-the-statistics-page-reads), and
+[the route of the Statistics page](#the-statistics-page) sums them.
 
 A read that needs more than one statement and compares their results runs them in one `REPEATABLE READ` transaction, so
-all of them see the database as it was at one moment. That is so for the nights, for what waits and for one task. The
-evidence of a failed task is read after that transaction has ended.
+all of them see the database as it was at one moment. That is so for the nights, for what waits, for one task and for the
+facts of the Statistics page. The evidence of a failed task is read after that transaction has ended.
 
 ### The lists
 
@@ -462,10 +511,11 @@ log in the table is the `RunEventLog`.
 | `/api/now` | `liveEvents`, `brokerConfigured`, the tasks on the line, the number of things that wait and one line for each repository of the newest night | `ListActiveAsync`, `ListNightsAsync` of one night, `ListWaitingAsync`, the log with `EndedAmongAsync`, and `IRunEventSource.IsReachable` and `IsConfigured` |
 | `/api/decisions` | one card for each thing that waits for the owner, the longest wait first | `ListWaitingAsync` |
 | `/api/agents` | the runs of the last seven days with the lines of their checks, the live ones first and then the newest first | `ListRunsAsync`, the log with `EndedAmongAsync`, `ListActiveAsync` and `ListNightsAsync`, and `ListTasksAsync` for the task of a run without a row |
-| `/api/nights` | the last fourteen nights with their runs and findings | `ListNightsAsync` and the log |
+| `/api/nights` | the last fourteen nights with their runs, findings and timeline | `ListNightsAsync`, the log and `ListTracesAsync` |
 | `/api/tasks` | the 500 tasks whose state changed last | `ListTasksAsync` |
-| `/api/tasks/{key}` | one task with its text and its attempts, or 404 | `FindTaskAsync` and the log |
+| `/api/tasks/{key}` | one task with its text and its attempts, each with its timeline, or 404 | `FindTaskAsync`, the log and `ListTracesAsync` |
 | `/api/runs/{id}` | one run with its task and what the log holds of it, or 404 | `FindRunAsync` and the log, `FindTaskAsync` or `ListTasksAsync` for the task |
+| `/api/statistics/{period}` | the numbers of a period, see [The Statistics page](#the-statistics-page), or 404 | `IStatisticsQueries.ReadAsync` |
 
 An answer is a record in a page folder under `src/Cade.Panel/Api/` whose name ends in `Dto`, made of strings, numbers,
 booleans, dates and other such records. A name is written in camelCase and a time in ISO 8601 in UTC. A state, a kind
@@ -478,7 +528,8 @@ built by `GitHubLinks` from the repository and the number that Postgres holds.
 [the rule for a live run](#which-run-is-live). It reads the log first, then the active tasks and the nights, and
 `EndedAmongAsync` last, so a run that has ended in between is not shown as live. `/api/agents`, `/api/nights` and
 `/api/tasks/{key}` read the rows of the runs after that, and a run that has a row is shown from its row. For that
-`/api/nights` reads the nights a second time and answers from that read. `/api/runs/{id}` reads the row last.
+`/api/nights` reads the nights a second time and answers from that read. `/api/nights` and `/api/tasks/{key}` read the
+spans after those rows. `/api/runs/{id}` reads the row last.
 
 - A run without a row has the status `live` or `interrupted`, the kind and the model of its start, and `null` where only
   a row knows the value.
@@ -537,6 +588,101 @@ task left the line.
   log holds events of it without `run-finished`, which is what a broker leaves that was away until the run had ended.
   The worker publishes that event after it saved the row, so both can hold for a moment at the end of a run.
 
+### The timeline
+
+Each attempt of `/api/tasks/{key}` and each night of `/api/nights` has the member `timeline`, which is null when nothing
+can be drawn. `TimelineBars` in `src/Cade.Panel/Api/Timelines/TimelineBars.cs` shapes it from the stored spans and from
+what still runs. `/api/tasks/{key}` calls `ListTracesAsync` once, with the ids of all runs of the task and the id of the
+task. `/api/nights` calls it once, with the runs and the dates of the nights that it lists.
+
+A timeline has `startedAt`, which is the start of its earliest bar, `durationMs`, which reaches to its latest end, and
+`bars` in the order of their start.
+
+| Member of a bar | Meaning |
+|---|---|
+| `lane` | `stage`, `run`, `step`, `delivery` or `night` |
+| `word` | The stored name of the state, the kind, the step or the action, and `night` for a night |
+| `role` | The role that the bar belongs to, or null |
+| `startMs`, `durationMs` | Where the bar starts after `startedAt` and how long it is, both in milliseconds and never negative |
+| `failed` | True for a piece that failed, by the rule below |
+| `open` | True for the piece that still runs |
+| `run` | The id of the run, on a bar of the lane `run` |
+| `readyMs`, `firstOutputMs` | The events `environment-ready` and `first-output` of the agent step, counted from the start of its bar |
+
+- A span becomes a bar by its name. An `attempt` span and a span with a name that `SpanKinds` does not know become none.
+- A run has the role of its kind. A step has the role of the `run` span that is its parent, and none when that span is
+  not stored, which is so while its run works. The stage `verifying` has `checks`. Every other stage, a delivery and a
+  night have none, and neither has a word that the panel does not know.
+- A bar is failed when its span is failed. A `verifying` stage is failed too when its `cade.task.next_state` is `fixing`
+  or `needs_human`, and a step when its `cade.run.outcome` is an outcome that went wrong, which `RunOutcomes.WentWrong`
+  says. A state or an outcome that its name table does not know fails nothing.
+- A trace belongs to an attempt when it holds the `attempt` span with its number or a `run` span of one of its runs. So
+  the trace of a worker that died, which has no `attempt` span, is found once one of its runs has a row.
+- A trace belongs to a night when it holds a `night` span with its date and its repository or a `run` span of one of its
+  runs. The repository is compared without regard to case, because `jobs.repo` is in lower case and the span carries the
+  configured spelling.
+- A line of the checks is no run. Its time shows as the stage `verifying`.
+
+A span is stored with the next batch after it ends, so the piece that still runs is drawn from the rows and the log. A
+piece that has just ended is for a few seconds neither open nor stored, and the answers of that time have no bar for it.
+An open bar ends at the moment of the answer.
+
+- An attempt has open bars only when it is the current one of a task in a leased state with a live lease. One lies on
+  `stage`, is named after the state and starts at `stateSince`. One lies on `run` for each run of the attempt that has no
+  row and is `live`, from its start.
+- A night has open bars while it has no outcome and is not interrupted. One lies on `run` for each `live` run of its job,
+  and one on `night` starts with the earliest of the other bars. Without another bar there is none.
+- A run can end between two reads, so its span is stored while its line is still `live`. Only the stored bar is drawn.
+- An interrupted run without a stored span has no bar.
+
+An attempt without stored spans, such as one from before the store was on or older than the kept days, has the timeline
+null unless it has open bars, and its runs are listed as for every attempt. A night without a stored span and without a
+live run has none either.
+
+### The Statistics page
+
+`/api/statistics/{period}` answers the numbers of a period, which is `today`, `week` or `month`, and 404 for any other
+one. [The page Statistics](#the-page-statistics) asks for it. `StatisticsEndpoints` in `src/Cade.Panel/Api/Statistics/`
+builds the `StatisticsWindow` of the period and reads the facts since its `Before`. `StatisticsSums` turns both into the
+answer.
+
+The query `zone` names the time zone of the browser, such as `Europe/Warsaw`. Without it, and for a name that
+`TimeZoneInfo.TryFindSystemTimeZoneById` does not find, the zone is UTC.
+
+The window of a period runs from a midnight of the zone until now. `today` starts at the last midnight, `week` six
+midnights earlier and `month` 29 earlier. The window in front has the same number of calendar days. A day starts at its
+first instant, so after the gap when the zone skips its midnight, and at the first of the two when it passes midnight
+twice. `today` has one slot for each real hour from its midnight to the next, the hours to come too, so a day on which
+the clocks move by an hour has 23 or 25 slots. `week` and `month` have one slot for each day.
+
+| Member | Holds |
+|---|---|
+| `period` | the name of the period |
+| `slots` | `from`, `costUsd`, `wentWell` and `wentWrong` of each slot, the earliest first |
+| `totals`, `before` | `costUsd`, `runs`, `wentWrong`, `pullRequests`, `toPullRequestMs`, `answerWaitMs` and `decisionWaitMs` of the window and of the window in front |
+| `roles` | `role`, `runs`, `wentWrong`, `medianMs` and `costUsd`, in the order writer, reviewer, planner, checks, sweep, triage |
+| `stages` | `state`, `times`, `medianMs` and `totalMs`, in the order running, verifying, reviewing, fixing, gated |
+| `pullRequests` | `number` and `decision`, which is `as-is`, `changed` or `closed` |
+
+The table says what each number counts. `totals` and `before` count by the same rules.
+
+| Number | Rule |
+|---|---|
+| A run | A row of `runs`, placed by its start. A check is no run |
+| Went wrong | A run whose outcome is neither a success nor `cancelled`, which is `RunOutcome.WentWrong` |
+| `runs` and `wentWrong` of the totals, `wentWell` and `wentWrong` of a slot | Counts of the runs that started in the window or in the slot. `wentWell` counts every run that did not go wrong, a cancelled one too |
+| `costUsd` | The sum of the reported costs of those runs. A run without a cost counts as nothing |
+| `pullRequests` of the totals | The pull requests whose opening lies in the window, each counted once, see [What the Statistics page reads](database.md#what-the-statistics-page-reads) |
+| `toPullRequestMs` | The median of the opening minus `tasks.created_at`, over those pull requests |
+| `answerWaitMs` | The median over the answers the owner gave in the window, each from `askedAt` of the question to `commented_at` of the answer |
+| `decisionWaitMs` | The median over the merges and splits decided in the window, each from `proposed_at` to `decided_at` |
+| `roles` | One row for each role with a run in the window, with its runs, those that went wrong, the median of their durations and their cost. One more row `checks` when a run has a report of its checks whose `verifiedAt` lies in the window. It counts those reports and, as went wrong, those that did not pass. Its cost is zero, and its median is over the spans of the stage `verifying` that started in the window, null without one |
+| `stages` | One row for each stage with a span that started in the window |
+| `pullRequests` of the answer | The last twenty decided ones, the oldest first. The period does not change them |
+
+A median is in whole milliseconds and null when nothing was counted. The median of an even count is the mean of the two
+in the middle.
+
 ### The hub
 
 `RunEventsHub` in `src/Cade.Panel/Api/Runs/RunEventsHub.cs` is mapped to `/hub/runs`. Its one method `Follow` takes a run id
@@ -586,7 +732,7 @@ and the section `Logging`, which mean what they mean for the worker, see
 | A stream of the hub throws | The panel logs the redacted text and ends the stream |
 | A follower of the hub falls `RunEventLog.FollowerBacklog` events behind | Its stream ends after what was buffered for it |
 | A poll of the client fails or gets no answer within ten seconds | The shell shows its notice, with the text of the panel when the answer holds one, and the page keeps the last answer |
-| A poll of the client is answered 404 | `missing` is true and the shell shows no notice. The page of a task or a run says that there is none |
+| A poll of the client is answered 404 | `missing` is true and the shell shows no notice. The page of a task or a run says that there is none, and the page Statistics that there is no such period |
 | The stream of a run ends before its `run-finished` | The client follows the run again after a second |
 | The events of an ended run have left the topic | Its page shows the side and the path of its record |
 | The client folder holds no `index.html` | A page request answers 503 with a line that names `dotnet publish` |
@@ -595,7 +741,8 @@ and the section `Logging`, which mean what they mean for the worker, see
 
 A stored word that the code does not know, a time or a document that cannot be read and a value that its type refuses
 throw `StoredDataException` with the table and the key of the row. The whole list fails, not only that row, and the
-route answers 500 with the message.
+route answers 500 with the message. The words in the name of a span are the exception. A name or a word that the panel
+does not know fails no answer, see [The timeline](#the-timeline).
 
 A payload of an open split that cannot be read is reported as the table `runs` with the id of the plan run, not as the
 row of the decision, because the payload is the split that the run recorded.
@@ -610,10 +757,22 @@ row of the decision, because the payload is the split that the run recorded.
 | `PanelHostTests.Every_answer_carries_the_policy` | the health answer, the page, a script, two refused requests and a failed one carry the headers, and the policy holds no `unsafe`. The page holds the nonce of its own header and never the placeholder, also under `/index.html`, a foreign host gets no script, and the failed request gets 500 with its one line |
 | `PanelCompositionTests.The_panel_starts_without_the_secrets_file` | the panel starts and answers with `Cade:Storage:SecretsFile` on a path that does not exist |
 | `PostgresPanelQueriesTests.Everything_that_waits_is_listed_once` | one task or finding of each case is listed once and in the order of its wait, and tasks in the other states, a merged task, a closed task with an open split and a decided filing are not. A held change with an open `merge` decision is not a split, and a question comes from the current attempt |
+| `TimelineAnswerTests.An_attempt_shows_its_stages_runs_steps_and_deliveries` | the bars come by start with their offsets and lengths in milliseconds, the timeline starts with the first stage and not with the `attempt` span, a run and its steps have its role, a failed delivery, a `verifying` stage that led to `fixing` and a step that found a secret are failed, and the id of the run and the two events of the agent step are on their bars |
+| `TimelineAnswerTests.A_running_attempt_shows_its_finished_stages_and_the_open_one` | the stored bars of a task in `reviewing` are followed by one open bar of that stage, which is longer on a second read, and a `verifying` stage that led to `reviewing` is not failed. `TimelineBars` draws a live run as one open bar with its id, and only the stored bar once the span of the run is stored |
+| `TimelineAnswerTests.An_attempt_without_spans_has_no_timeline` | a task and an earlier attempt without spans have null, and the attempt that has spans does not give its bars to another |
+| `TimelineAnswerTests.A_trace_without_its_attempt_span_is_found_through_its_run` | the trace is drawn, a trace without a run of the task is not, a step without a stored run and an unknown run kind have no role, and a span of an unknown name is no bar |
+| `TimelineAnswerTests.A_night_is_found_whatever_the_case_of_its_repository` | the night span with another spelling of the repository is drawn, and those of another repository and of another date are not |
+| `StatisticsAnswerTests.The_sums_are_what_the_rows_say` | the totals of a week, its two slots with runs, the rows of the roles with their medians, the rows of the stages and the decided pull requests, the oldest first, are what the seeded rows say, and a failed check is in the row `checks` and not in the totals |
+| `StatisticsAnswerTests.A_day_ends_at_midnight_of_the_zone` | a run at 23:30 UTC belongs to the day before in UTC and to the day itself in `Europe/Warsaw` |
+| `StatisticsAnswerTests.An_unknown_zone_counts_in_utc` | a zone that does not exist gives the slots and the totals of UTC |
+| `StatisticsAnswerTests.The_route_answers_a_period_and_knows_no_other` | `week` answers 200 with no run on an empty database, and `year` answers 404 |
 
-The tests of the host start a panel through `PanelFixture` in `tests/Cade.Tests/Support/Panel/` on a free port with a
-trial database, so they need `cade-postgres` and carry the Postgres trait. The fixture passes `urls` and `preferHostingUrls`
-that would move the listener, so every test depends on `PreferHostingUrls(false)`. No test covers an answer that has
-started or a request that the browser ends, which would need a route made for the test.
+The tests of the host, `TimelineAnswerTests` and the last of the `StatisticsAnswerTests` in the table start a panel
+through `PanelFixture` in `tests/Cade.Tests/Support/Panel/` on a free port with a trial database. The other
+`StatisticsAnswerTests` call `StatisticsEndpoints.StatisticsAsync` on a trial database with a `FixedClock`, because the
+panel runs on the clock of the system. All of them need `cade-postgres` and carry the Postgres trait. The fixture passes
+`urls` and `preferHostingUrls` that would move the listener, so every test with it depends on `PreferHostingUrls(false)`.
+The fixture names no broker, so no test of the panel draws a live run. No test covers an answer that has started or a
+request that the browser ends, which would need a route made for the test.
 
 The client has no tests. CI builds it, see [Testing](testing.md#the-client-of-the-panel).

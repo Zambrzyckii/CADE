@@ -42,23 +42,6 @@ services:
       retries: 15
     labels:
       cade.role: database
-  cade-dashboard:
-    image: mcr.microsoft.com/aspire/dashboard:17.0.1
-    container_name: cade-dashboard
-    profiles: [view]
-    restart: unless-stopped
-    mem_limit: 512m
-    environment:
-      ASPIRE_DASHBOARD_APPLICATION_NAME: cade
-      ASPIRE_DASHBOARD_DATA_DIRECTORY: /home/app/dashboard-data
-      ASPIRE_DASHBOARD_PERSISTENCE_MODE: Resume
-      ASPIRE_DASHBOARD_TELEMETRY_OPTOUT: "true"
-    ports: ["127.0.0.1:18888:18888", "127.0.0.1:4317:18889"]
-    volumes:
-      - cade-dashboard-data:/home/app
-    networks: [cade-telemetry]
-    labels:
-      cade.role: telemetry
   cade-kafka:
     image: apache/kafka:4.4.0
     container_name: cade-kafka
@@ -104,10 +87,6 @@ networks:
     name: cade-db
     labels:
       cade.role: database-network
-  cade-telemetry:
-    name: cade-telemetry
-    labels:
-      cade.role: telemetry-network
   cade-events:
     name: cade-events
     labels:
@@ -121,10 +100,6 @@ volumes:
     name: cade-pgdata
     labels:
       cade.role: database-data
-  cade-dashboard-data:
-    name: cade-dashboard-data
-    labels:
-      cade.role: telemetry-data
   cade-kafka-data:
     name: cade-kafka-data
     labels:

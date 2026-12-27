@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Creates a probe run network like the ones the worker creates, and checks that it reaches only the allowlisted
-# hosts, that its bridge has no host IPv4 address and that it cannot reach the database container, nor the telemetry
-# dashboard or the run event broker when its container exists. When something listens on PANEL_PORT of deploy/cade.env, it
-# also checks that every listener of that port is bound to the loopback address.
+# hosts, that its bridge has no host IPv4 address and that it cannot reach the database container, nor the run event
+# broker when its container exists. When something listens on PANEL_PORT of deploy/cade.env, it also checks that every
+# listener of that port is bound to the loopback address.
 # Called by hand and by CI after docker compose -f deploy/compose.yaml up -d --wait.
 # Exit codes: 0 every line matched, 1 a line differed, the shared values failed, the curl image could not be pulled or the probe network could not be created, 2 wrong arguments.
 set -uo pipefail
@@ -22,9 +22,6 @@ readonly CURL_TIMEOUT_SECONDS=10
 readonly DATABASE_CONTAINER="cade-postgres"
 readonly DATABASE_NETWORK="cade-db"
 readonly DATABASE_PORT=5432
-readonly DASHBOARD_CONTAINER="cade-dashboard"
-readonly DASHBOARD_NETWORK="cade-telemetry"
-readonly DASHBOARD_PORT=18889
 readonly BROKER_CONTAINER="cade-kafka"
 readonly BROKER_NETWORK="cade-events"
 readonly BROKER_PORT=9092
@@ -176,9 +173,8 @@ main() {
   )
 
   # kind|target|expected verdict. proxied probes the target URL through the proxy and direct probes it without.
-  # bridge reads the probe network's bridge, database probes the database container, dashboard probes the dashboard
-  # container, broker probes the broker container and panel reads the listeners of the panel's port, all five with an
-  # empty target.
+  # bridge reads the probe network's bridge, database probes the database container, broker probes the broker container
+  # and panel reads the listeners of the panel's port, all four with an empty target.
   local rows=(
     "proxied|https://api.anthropic.com|allowed"
     "proxied|https://registry.npmjs.org|allowed"
@@ -188,8 +184,7 @@ main() {
     "bridge||blocked"
     "database||blocked"
   )
-  # The dashboard and the broker are optional, so a PC without a container of one gets no line for it.
-  docker container inspect -f '{{.Id}}' "$DASHBOARD_CONTAINER" >/dev/null 2>&1 && rows+=("dashboard||blocked")
+  # The broker is optional, so a PC without its container gets no line for it.
   docker container inspect -f '{{.Id}}' "$BROKER_CONTAINER" >/dev/null 2>&1 && rows+=("broker||blocked")
   # The panel is optional too. A failing ss adds the row, which then reports it.
   local panel_listeners
@@ -219,10 +214,6 @@ main() {
       database)
         label="$DATABASE_CONTAINER from the sandbox"
         result=$(container_line "$DATABASE_CONTAINER" "$DATABASE_NETWORK" "$DATABASE_PORT")
-        ;;
-      dashboard)
-        label="$DASHBOARD_CONTAINER from the sandbox"
-        result=$(container_line "$DASHBOARD_CONTAINER" "$DASHBOARD_NETWORK" "$DASHBOARD_PORT")
         ;;
       broker)
         label="$BROKER_CONTAINER from the sandbox"

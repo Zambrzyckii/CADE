@@ -44,6 +44,7 @@ export class App {
     { page: 'agents', name: 'Agents', count: 0, tone: '' },
     { page: 'night', name: 'Night', count: 0, tone: '' },
     { page: 'tasks', name: 'Tasks', count: 0, tone: '' },
+    { page: 'statistics', name: 'Statistics', count: 0, tone: '' },
   ]);
 
   protected readonly active = signal<string | null>(null);
@@ -81,7 +82,7 @@ export class App {
 
 function tabOf(address: string, previous: string | null): string {
   const [page, id] = address.split('/').filter(Boolean);
-  if (!id) {
+  if (!id || page === 'statistics') {
     return page;
   }
 

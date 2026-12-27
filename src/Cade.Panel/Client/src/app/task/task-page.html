@@ -34,6 +34,14 @@
               <span class="label">{{ attempt.started }}</span>
             }
           </h2>
+          @if (attempt.timeline; as timeline) {
+            <cade-timeline
+              [timeline]="timeline"
+              [starts]="timeWord(timeline.startedAt)"
+              words="Stages on top, their runs and steps below" />
+          } @else if (attempt.runs.length) {
+            <p class="label mt14">No timeline was kept for this attempt.</p>
+          }
           @if (attempt.runs.length) {
             <div class="runs">
               @for (run of attempt.runs; track run.role + run.id) {

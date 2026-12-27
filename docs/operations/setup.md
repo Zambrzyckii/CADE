@@ -106,8 +106,7 @@ stopped them. The check pulls `curlimages/curl:8.24.0` when it is
 missing locally, and prints `check-egress.sh: cannot pull curlimages/curl:8.24.0` on stderr and exits 1 when that fails. The check
 waits for the proxy to answer, for about 30 seconds and up to about 40 when a probe is still running at the
 deadline. It then prints one line per probe and exits 1 when a line starts with `FAIL`. Without a container of the
-[telemetry dashboard](#the-telemetry-dashboard) and of the [run event broker](#the-run-event-broker) a passing run prints
-this.
+[run event broker](#the-run-event-broker) a passing run prints this.
 
 ```
 ok https://api.anthropic.com allowed
@@ -119,10 +118,9 @@ ok host bridge blocked
 ok cade-postgres from the sandbox blocked
 ```
 
-Each of those two containers that exists adds one line at the end, first `ok cade-dashboard from the sandbox blocked` and
-then `ok cade-kafka from the sandbox blocked`. A running [panel](../architecture/panel.md) adds
-`ok cade-panel on the loopback address only blocked` after them. The line of the database is
-`FAIL cade-postgres from the sandbox: error (<reason>), expected blocked` when the database is not running,
+When the container of the broker exists, `ok cade-kafka from the sandbox blocked` is added at the end. A running
+[panel](../architecture/panel.md) adds `ok cade-panel on the loopback address only blocked` after it. The line of the
+database is `FAIL cade-postgres from the sandbox: error (<reason>), expected blocked` when the database is not running,
 because a missing container must never read as blocked.
 
 The check creates its own probe network, `cade-run-egress-check-<pid>`, attaches `cade-proxy` to it and removes it when
@@ -132,48 +130,25 @@ Leave both services running, because later steps attach `cade-proxy` to the netw
 them with `docker compose -f deploy/compose.yaml stop`. Do not use `down -v`, which deletes the access log volume and
 the database volume. What the proxy allows and how to read its log is in [Egress proxy](../architecture/egress-proxy.md).
 
-## The telemetry dashboard
+## Telemetry
 
-The Aspire dashboard shows the spans and metrics of the worker, see
-[Telemetry](../architecture/telemetry.md#the-dashboard). It is optional, and the `docker compose up` of the section above
-does not start it. Start it from the repository root.
-
-```bash
-docker compose -f deploy/compose.yaml --profile view up -d cade-dashboard
-```
-
-The first start pulls `mcr.microsoft.com/aspire/dashboard:17.0.1`. The dashboard restarts on its own after a reboot or a
-crash, unless you stopped it. The export of the worker is off by default, so the page stays empty until the worker starts
-with the endpoint in its environment.
+The worker describes its work as spans and metrics, see [Telemetry](../architecture/telemetry.md). The export over OTLP
+and the store of spans are both off by default. To switch one or both on, start the worker with their variables in its
+environment.
 
 ```bash
 export Cade__Telemetry__OtlpEndpoint=http://127.0.0.1:4317
+export Cade__Spans__RetentionDays=30
 dotnet run --project src/Cade.Worker -- worker
 ```
 
-The page asks for a token. The log of the dashboard prints a link that holds it, and this command prints the newest such
-line. Open the link in a browser. Do not paste it into a chat, an issue or a commit.
+`Cade__Telemetry__OtlpEndpoint` is the address of a backend that receives OTLP over gRPC, and the one above is an
+example. Spans and metrics are sent there. With `Cade__Spans__RetentionDays` above 0 the finished spans are kept in the
+table `spans` of Postgres, and rows older than that many days are deleted, see
+[Where a span goes](../architecture/telemetry.md#where-a-span-goes). The store needs no endpoint.
 
-```bash
-docker logs cade-dashboard 2>&1 | grep 'login?t=' | tail -n 1
-```
-
-The page listens on `127.0.0.1` only. To open it from another machine, run an SSH tunnel on that machine, leave it open
-and use the same link there. The link names `localhost:18888`, so keep that local port.
-
-```bash
-ssh -N -L 18888:127.0.0.1:18888 <user>@<host>
-```
-
-To switch the telemetry off, remove `Cade__Telemetry__OtlpEndpoint` from the environment of the worker, restart the
-worker and remove the container.
-
-```bash
-docker compose -f deploy/compose.yaml --profile view rm --stop --force cade-dashboard
-```
-
-Remove the container and do not only stop it, because `scripts/check-egress.sh` probes every `cade-dashboard` container
-that exists and fails for one that is not running. The command keeps the volume `cade-dashboard-data`.
+To switch either off, remove its variable from the environment of the worker and restart the worker. With the store off
+the rows that `spans` already holds stay.
 
 ## The run event broker
 

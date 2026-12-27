@@ -41,6 +41,7 @@ using Cade.Application.Sandbox.Session;
 using Cade.Application.Secrets;
 using Cade.Application.Tasks;
 using Cade.Application.Tasks.Stages;
+using Cade.Application.Telemetry;
 using Cade.Application.Verification.Checks;
 using Cade.Application.Verification.Ladder;
 using Cade.Application.Verification.Ladder.Rungs;
@@ -62,6 +63,7 @@ public static class ApplicationServiceCollectionExtensions
         }
 
         services.AddValidatedOptions<SandboxOptions, SandboxOptionsValidator>(configuration, SandboxOptions.SectionName);
+        services.AddValidatedOptions<SpanStoreOptions, SpanStoreOptionsValidator>(configuration, SpanStoreOptions.SectionName);
 
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IRunEvents, NoRunEvents>();

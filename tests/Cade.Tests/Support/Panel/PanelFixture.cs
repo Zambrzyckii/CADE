@@ -31,6 +31,8 @@ internal sealed class PanelFixture : IAsyncDisposable
 
     public string ClientRoot => _config.Path;
 
+    public PostgresTestDatabase Database => _database;
+
     /// <summary>
     /// The file of the entry Cade:Storage:SecretsFile does not exist, so a start that reads it fails.
     /// If the start followed the entries urls and preferHostingUrls, the listener would leave the port of <see cref="Client"/>.

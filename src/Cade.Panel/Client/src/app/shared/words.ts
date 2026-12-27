@@ -88,6 +88,50 @@ const runNames = new Map([
   ['triage', 'Sorts what was found'],
 ]);
 
+const laneWords = new Map([
+  ['stage', 'Stage'],
+  ['run', 'Run'],
+  ['step', 'Step'],
+  ['delivery', 'Delivery'],
+  ['night', 'Night'],
+]);
+
+const stageNames = new Map([
+  ['running', 'Agent'],
+  ['verifying', 'Checks'],
+  ['reviewing', 'Review'],
+  ['fixing', 'Fix'],
+  ['gated', 'Gate'],
+]);
+
+const runStepNames = new Map([
+  ['CreateWorkspaceStep', 'Workspace'],
+  ['RunAgentStep', 'Agent'],
+  ['AnswerStep', 'Agent'],
+  ['ScanCommitStep', 'Secret scan'],
+  ['CommitChangesStep', 'Commit'],
+  ['FinishCommittedStep', 'Finish'],
+  ['FinishSweptStep', 'Finish'],
+]);
+
+const deliveryNames = new Map([
+  ['push_branch', 'Push'],
+  ['open_pull_request', 'Pull request'],
+  ['add_labels', 'Labels'],
+  ['remove_labels', 'Labels'],
+  ['post_comment', 'Comment'],
+  ['create_issue', 'Issue'],
+  ['close_issue', 'Issue'],
+]);
+
+const barNames = new Map([
+  ['stage', stageNames],
+  ['run', runNames],
+  ['step', runStepNames],
+  ['delivery', deliveryNames],
+  ['night', new Map([['night', 'Night']])],
+]);
+
 // The merge state is asked before the state, because a merge closes the issue, which moves the task on to closed.
 export function stateWord(line: {
   state: string;
@@ -160,9 +204,22 @@ export function runName(run: RunLine): string {
   return run.kind === null ? 'The checks run' : (runNames.get(run.kind) ?? run.kind);
 }
 
+export function laneWord(lane: string): string {
+  return laneWords.get(lane) ?? lane;
+}
+
+export function barName(lane: string, word: string): string {
+  return barNames.get(lane)?.get(word) ?? word;
+}
+
 // Minutes and seconds, as "4:51". The minutes go past 59.
 export function clockWord(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+}
+
+export function durationWord(ms: number): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
 export function timeWord(at: string): string {

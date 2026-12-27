@@ -8,12 +8,13 @@ import { BackLink } from '../shared/back-link';
 import { Dots } from '../shared/dots';
 import { roleAtWork } from '../shared/roles';
 import { RunRow } from '../shared/run-row';
+import { TimelineView } from '../shared/timeline';
 import { Tone, stateTone } from '../shared/tones';
 import { daysAgo, stateWord, timeWord, whereWords } from '../shared/words';
 
 @Component({
   selector: 'cade-task-page',
-  imports: [Avatar, BackLink, Dots, RunRow],
+  imports: [Avatar, BackLink, Dots, RunRow, TimelineView],
   templateUrl: './task-page.html',
 })
 export class TaskPage {
@@ -21,6 +22,7 @@ export class TaskPage {
   private readonly task = polled<TaskResponse>(`/api/tasks/${encodeURIComponent(this.key)}`);
 
   protected readonly missing = this.task.missing;
+  protected readonly timeWord = timeWord;
 
   protected readonly page = computed(() => {
     const answer = this.task.value();
@@ -39,7 +41,7 @@ function pageOf({ line, spec, attempts }: TaskResponse) {
     where: whereWords(line.task.repository, line.task.issue),
     role: roleAtWork(line.state, line.kind, live?.kind),
     current: currentOf(tone),
-    attempts: attempts.map(({ number, runs }) => ({ number, runs, started: startedWords(runs) })),
+    attempts: attempts.map(({ number, runs, timeline }) => ({ number, runs, timeline, started: startedWords(runs) })),
   };
 }
 

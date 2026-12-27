@@ -33,6 +33,7 @@ public sealed class OptionsValidationTests : IDisposable
         { "Cade:Postgres:ConnectionString", "\"\"", "must not be empty" },
         { "Cade:Telemetry:OtlpEndpoint", "\"127.0.0.1:4317\"", "must be empty or an absolute http or https URL" },
         { "Cade:Kafka:BootstrapServers", "\"kafka\"", "must be empty or a list of host:port entries with commas" },
+        { "Cade:Spans:RetentionDays", "-1", "must be from 0 to 3650" },
     };
 
     public void Dispose() => _fixture.Dispose();

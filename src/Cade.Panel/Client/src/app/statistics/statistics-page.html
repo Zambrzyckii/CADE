@@ -1,0 +1,124 @@
+@if (missing()) {
+  <cade-back fallback="/statistics/week" />
+  <h1 class="ptitle">No such period.</h1>
+} @else if (page(); as stats) {
+  <h1 class="ptitle">What the factory did</h1>
+  <p class="psub">Every number here comes from the runs, the decisions and the nights that CADE keeps.</p>
+  <div class="seg" role="group" aria-label="Period">
+    @for (period of periods; track period.key) {
+      <a [routerLink]="['/statistics', period.key]" [attr.aria-current]="period.key === stats.period ? 'page' : null">
+        {{ period.tab }}
+      </a>
+    }
+  </div>
+  <div class="kpis">
+    @for (tile of stats.tiles; track tile.label) {
+      <div class="kpi">
+        <span class="label">{{ tile.label }}</span>
+        @if (tile.value === null) {
+          <b class="soft">no data</b>
+        } @else {
+          <b>{{ tile.value }}</b>
+        }
+        <span class="delta" [style.--c]="tile.colour"><i></i>{{ tile.note }}</span>
+      </div>
+    }
+  </div>
+  <div class="two mt20">
+    <cade-columns
+      [heading]="stats.spentHeading"
+      [slots]="stats.spent"
+      [parts]="costParts"
+      [format]="moneyWord"
+      unit="$" />
+    <cade-columns [heading]="stats.runsHeading" [slots]="stats.runs" [parts]="runParts" [format]="countOf" />
+  </div>
+  <div class="two mt20">
+    <section class="box">
+      <h2>By agent</h2>
+      @if (stats.roles.length) {
+        <div class="byrole">
+          <div class="row head">
+            <span>Agent</span>
+            <span class="num">Runs</span>
+            <span class="num">Went wrong</span>
+            <span class="num">Median</span>
+            <span>Spent</span>
+            <span></span>
+          </div>
+          @for (row of stats.roles; track row.role) {
+            <div class="row">
+              <span class="who"><cade-avatar [who]="row.role" mode="small" />{{ row.name }}</span>
+              <span class="num">{{ row.runs }}</span>
+              <span class="num">{{ row.wentWrong }}</span>
+              @if (row.median === null) {
+                <span class="num soft">no data</span>
+              } @else {
+                <span class="num">{{ row.median }}</span>
+              }
+              @if (row.meter; as meter) {
+                <div class="meter" role="img" [attr.aria-label]="meter.words"><i [style.width.%]="meter.width"></i></div>
+              } @else {
+                <span></span>
+              }
+              <span class="num">{{ row.spent }}</span>
+            </div>
+          }
+        </div>
+      } @else {
+        <p class="label mt14">Nothing ran in this period.</p>
+      }
+    </section>
+    <section class="box">
+      <h2>The last 20 pull requests</h2>
+      @if (stats.pulls.marks.length) {
+        <p class="mt10">{{ stats.pulls.sentence }}</p>
+        <div class="strip">
+          @for (mark of stats.pulls.marks; track $index) {
+            <span
+              class="mark"
+              tabindex="0"
+              role="img"
+              [class]="mark.shape"
+              [style.--c]="mark.colour"
+              [attr.aria-label]="mark.spoken">
+              <span class="tip"><b>#{{ mark.number }}</b>{{ mark.words }}</span>
+            </span>
+          }
+        </div>
+        <div class="legend">
+          @for (kind of stats.pulls.kinds; track kind.shape) {
+            <span><i [class]="kind.shape" [style.--c]="kind.colour"></i>{{ kind.words }}, {{ kind.count }}</span>
+          }
+        </div>
+      } @else {
+        <p class="label mt14">No pull request was decided yet.</p>
+      }
+    </section>
+  </div>
+  <section class="box mt20">
+    <h2>Time by stage</h2>
+    @if (stats.stages.length) {
+      <div class="byrole bystage">
+        <div class="row head">
+          <span>Stage</span>
+          <span class="num">Times</span>
+          <span class="num">Median</span>
+          <span>Share of the time</span>
+          <span></span>
+        </div>
+        @for (row of stats.stages; track row.state) {
+          <div class="row">
+            <span>{{ row.name }}</span>
+            <span class="num">{{ row.times }}</span>
+            <span class="num">{{ row.median }}</span>
+            <div class="meter" role="img" [attr.aria-label]="row.words"><i [style.width.%]="row.width"></i></div>
+            <span class="num">{{ row.total }}</span>
+          </div>
+        }
+      </div>
+    } @else {
+      <p class="label mt14">Nothing ran in this period.</p>
+    }
+  </section>
+}

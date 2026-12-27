@@ -1,4 +1,3 @@
-using System.Data;
 using Cade.Adapters.Postgres.Connection;
 using Cade.Adapters.Postgres.Panel.Nights;
 using Cade.Adapters.Postgres.Panel.Runs;
@@ -39,7 +38,7 @@ internal sealed class PostgresPanelQueries(NpgsqlDataSource db, IRunEvidenceStor
     public async Task<IReadOnlyList<NightRow>> ListNightsAsync(int nights, TimeSpan runLimit, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
-        await using var snapshot = await BeginSnapshotAsync(connection, ct);
+        await using var snapshot = await connection.BeginSnapshotAsync(ct);
         return await NightRowSql.ListAsync(connection, snapshot, nights, runLimit, ct);
     }
 
@@ -53,7 +52,7 @@ internal sealed class PostgresPanelQueries(NpgsqlDataSource db, IRunEvidenceStor
     public async Task<TaskDetail?> FindTaskAsync(TaskKey task, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
-        await using var snapshot = await BeginSnapshotAsync(connection, ct);
+        await using var snapshot = await connection.BeginSnapshotAsync(ct);
         var row = await TaskRowSql.FindAsync(connection, snapshot, task, ct);
         if (row is null)
         {
@@ -87,10 +86,7 @@ internal sealed class PostgresPanelQueries(NpgsqlDataSource db, IRunEvidenceStor
     private async Task<WaitingRead> ReadWaitingAsync(CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
-        await using var snapshot = await BeginSnapshotAsync(connection, ct);
+        await using var snapshot = await connection.BeginSnapshotAsync(ct);
         return await WaitingSql.ReadAsync(connection, snapshot, ct);
     }
-
-    private static ValueTask<NpgsqlTransaction> BeginSnapshotAsync(NpgsqlConnection connection, CancellationToken ct) =>
-        connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
 }

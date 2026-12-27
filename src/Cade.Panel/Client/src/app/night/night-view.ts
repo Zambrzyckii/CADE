@@ -3,6 +3,7 @@ import { Component, computed, input } from '@angular/core';
 import type { Night } from '../api/answers';
 import { Notice } from '../shared/notice';
 import { RunRow } from '../shared/run-row';
+import { TimelineView } from '../shared/timeline';
 import { findingTone } from '../shared/tones';
 import { daysAgo, findingWord, nightWord, timeWord } from '../shared/words';
 import { Count } from './count';
@@ -33,7 +34,7 @@ const minuteMs = 60_000;
 
 @Component({
   selector: 'cade-night-view',
-  imports: [Count, Notice, RunRow, Sky],
+  imports: [Count, Notice, RunRow, Sky, TimelineView],
   template: `
     @let shown = view();
     @if (older()) {
@@ -58,6 +59,15 @@ const minuteMs = 60_000;
         </div>
       }
     </div>
+    @if (night().timeline; as timeline) {
+      <section class="box mt20">
+        <h2>{{ shown.running ? 'How the night goes' : 'How the night went' }}</h2>
+        <cade-timeline
+          [timeline]="timeline"
+          [starts]="timeWord(timeline.startedAt)"
+          words="The night on top, its runs and their steps below" />
+      </section>
+    }
     <div class="two mt20">
       <section class="box">
         <h2>{{ shown.running ? 'What runs' : 'What ran' }}</h2>
@@ -94,6 +104,8 @@ const minuteMs = 60_000;
 export class NightView {
   readonly night = input.required<Night>();
   readonly older = input(false);
+
+  protected readonly timeWord = timeWord;
 
   // The time in it moves on only with the poll, which brings a new night each time.
   protected readonly view = computed(() => viewOf(this.night(), this.older()));

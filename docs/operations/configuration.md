@@ -54,6 +54,7 @@ overridden with an environment variable that has the prefix `Cade__` and one `__
 | `Cade:GitHub:ApiBaseUrl` | `https://api.github.com/` | The base address of the GitHub API that `GitHubClients` gives every Octokit client of `GitHubRepositoryHost` |
 | `Cade:Postgres:ConnectionString` | `Host=127.0.0.1;Port=55432;Database=cade;Username=cade` | The Npgsql connection string of the queue database, which the [panel](#the-panel) reads too. It holds no password, which comes from the database password file, see [Database](../architecture/database.md#configuration) |
 | `Cade:Telemetry:OtlpEndpoint` | empty | The address that spans and metrics are exported to with OTLP over gRPC. Empty turns the export off, see [Telemetry](../architecture/telemetry.md#configuration) |
+| `Cade:Spans:RetentionDays` | `0` | Above 0 the finished spans are kept in the table `spans`, and the rows that started longer ago than that many days are deleted with the first batch of a UTC day or after a start. 0 keeps no span and deletes no row that exists, see [Telemetry](../architecture/telemetry.md#where-a-span-goes) |
 | `Cade:Kafka:BootstrapServers` | empty | The Kafka brokers that run events are sent to and that the [panel](#the-panel) reads them from, a list of `host:port` entries with commas. Empty turns the publishing and the reading off, see [Run events](../architecture/run-events.md#configuration) |
 | `Cade:Queue:Concurrency` | `2` | The number of queue slots, so the number of tasks that run at once |
 | `Cade:Queue:LeaseSeconds` | `60` | How long a claim or a renewal holds a task |
@@ -113,7 +114,7 @@ Each module reads its own section, through an extension method on `IServiceColle
 
 | Extension | Project | Section |
 |---|---|---|
-| `AddCadeApplication` | `Cade.Application` | `Cade:Agent`, `Cade:Review`, `Cade:Plan`, `Cade:Sweep`, `Cade:Triage`, `Cade:Sandbox`, `Cade:Night` |
+| `AddCadeApplication` | `Cade.Application` | `Cade:Agent`, `Cade:Review`, `Cade:Plan`, `Cade:Sweep`, `Cade:Triage`, `Cade:Sandbox`, `Cade:Night`, `Cade:Spans` |
 | `AddCadeQueue` | `Cade.Application` | `Cade:Queue`, `Cade:Delivery` |
 | `AddCadeIntake` | `Cade.Application` | `Cade:Intake` |
 | `AddDockerSandbox` | `Cade.Adapters.Docker` | `Cade:Docker` |
@@ -121,7 +122,7 @@ Each module reads its own section, through an extension method on `IServiceColle
 | `AddGitHarness` | `Cade.Adapters.Local` | `Cade:Harness` |
 | `AddGitHubDelivery` | `Cade.Adapters.GitHub` | `Cade:GitHub` |
 | `AddPostgres` | `Cade.Adapters.Postgres` | `Cade:Postgres` |
-| `AddOpenTelemetryExport` | `Cade.Adapters.OpenTelemetry` | `Cade:Telemetry` |
+| `AddOpenTelemetryExport` | `Cade.Adapters.OpenTelemetry` | `Cade:Telemetry`, `Cade:Spans` |
 | `AddKafkaRunEvents` | `Cade.Adapters.Kafka` | `Cade:Kafka` |
 
 `AddClaudeCodeAgent`, `AddGitWorkspaces` and `AddMirrorLock` read no section.
@@ -207,6 +208,7 @@ the line and `Unconvertible_value_names_its_section` the whole line.
 | `Cade:Night:PollSeconds` | at least 60 |
 | `Cade:Postgres:ConnectionString` | not empty, a valid Npgsql connection string, and without a password |
 | `Cade:Telemetry:OtlpEndpoint` | empty, or an absolute `http` or `https` URL |
+| `Cade:Spans:RetentionDays` | a whole number from 0 to 3650 |
 | `Cade:Kafka:BootstrapServers` | empty, or a list with commas of `host:port` entries, each with a host, a port from 1 to 65535 and no scheme or space. An IPv6 address stands in brackets |
 
 An empty `Cade:Storage` value selects the default path, see [Paths](#paths), so only a value that is set must be
@@ -360,6 +362,6 @@ A missing file makes every `docker compose up` fail with `env file ... not found
 | `StorageOptionsTests` | the rule of `Cade:Storage`, a set path that is not absolute fails, and an empty or absolute one passes |
 | `AgentProfileOptionsTests`, `SandboxOptionsTests`, `PostgresOptionsTests`, `GitHubOptionsTests`, `DockerSandboxOptionsTests` | each validator class alone, with the exact messages of its broken rules. The messages of a profile start with its section, which is also its options name |
 | `SecretsFileStoreTests` | the file format, the failing checks, the registered keys and the mode `700`, all with files written under a temporary directory. The tests of the format rules name the step of `read_secret` that mirrors the rule in their failure message |
-| `OptionsValidationTests` | a table of bad values, which covers every rule of `Cade:Agent`, `Cade:Review`, `Cade:Sandbox`, `Cade:Docker`, `Cade:Harness` and `Cade:GitHub`, two `Cade:Queue` values below 1, an empty `Cade:Postgres:ConnectionString`, a `Cade:Telemetry:OtlpEndpoint` without a scheme and a `Cade:Kafka:BootstrapServers` without a port, each of which must exit with code 3 and name the key, the case of several bad values, and a value that cannot be converted, whose line names its section |
+| `OptionsValidationTests` | a table of bad values, which covers every rule of `Cade:Agent`, `Cade:Review`, `Cade:Sandbox`, `Cade:Docker`, `Cade:Harness` and `Cade:GitHub`, two `Cade:Queue` values below 1, an empty `Cade:Postgres:ConnectionString`, a `Cade:Telemetry:OtlpEndpoint` without a scheme, a `Cade:Kafka:BootstrapServers` without a port and a `Cade:Spans:RetentionDays` below 0, each of which must exit with code 3 and name the key, the case of several bad values, and a value that cannot be converted, whose line names its section |
 | `IntakeOptionsTests` | the three rules of `Cade:Intake`, a poll interval below 30, a repository that is not `<owner>/<name>` and a repository listed twice, each with exit code 3 |
 | `CommandLineTests` | the retired-key checks, a value that cannot be converted, a malformed or unreadable `appsettings.json`, the console scopes, printed by the real console logger under the shipped `appsettings.json`, and the two configuration sources |

@@ -1,4 +1,5 @@
 using Cade.Application.Panel.LiveView;
+using Cade.Application.Panel.Timelines;
 using Cade.Application.Ports.Panel;
 using Cade.Domain.Tasks;
 using Cade.Panel.Api.Runs;
@@ -18,7 +19,8 @@ internal static class TasksEndpoints
     }
 
     public static async Task<IResult> TaskAsync(
-        long key, IPanelQueries queries, RunEventLog log, IOptions<PanelOptions> options, CancellationToken ct)
+        long key, IPanelQueries queries, ISpanQueries spanQueries, RunEventLog log, IOptions<PanelOptions> options,
+        TimeProvider time, CancellationToken ct)
     {
         var held = await HeldRuns.ReadAsync(queries, log, HeldRuns.RunLimitOf(options), nightsListed: 1, ct);
 
@@ -31,7 +33,11 @@ internal static class TasksEndpoints
         var withRow = detail.Runs.Select(row => row.Id.Value).ToHashSet();
         var unfinished = held.LinesWithoutRow(task => task == detail.Task.Id ? reference : null)
             .Where(line => line.Task is not null && !withRow.Contains(line.Id));
-        return Results.Ok(new TaskResponseDto(
-            Line: TaskLineDto.For(detail.Task), Spec: detail.Spec, Attempts: AttemptDto.ListFor(detail, unfinished)));
+
+        var search = new SpanSearch(Runs: [.. detail.Runs.Select(row => row.Id)], Task: detail.Task.Id, Nights: []);
+        var spans = await spanQueries.ListTracesAsync(search, ct);
+
+        var attempts = AttemptDto.ListFor(detail, unfinished, spans, time.GetUtcNow());
+        return Results.Ok(new TaskResponseDto(Line: TaskLineDto.For(detail.Task), Spec: detail.Spec, Attempts: attempts));
     }
 }

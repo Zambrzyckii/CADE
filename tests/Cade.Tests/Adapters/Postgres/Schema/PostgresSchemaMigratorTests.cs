@@ -71,7 +71,7 @@ public sealed class PostgresSchemaMigratorTests : IAsyncLifetime
         Assert.Equal(
             [
                 .. MigrationsBefore0005, "0005_names_and_outcomes.sql", "0006_stage_2_day.sql", "0007_stage_2_night.sql",
-                "0008_outbox_traceparent.sql",
+                "0008_outbox_traceparent.sql", "0009_spans.sql",
             ],
             applied);
         await using var connection = await _database.DataSource.OpenConnectionAsync(TestContext.Current.CancellationToken);
@@ -79,7 +79,7 @@ public sealed class PostgresSchemaMigratorTests : IAsyncLifetime
             "select table_name from information_schema.tables where table_schema = 'public' order by table_name")).ToList();
         Assert.Equal(
             ["decisions", "findings", "issues", "jobs", "outbox_actions", "owner_commands",
-                "review_rounds", "runs", "schema_migrations", "task_dependencies", "tasks"],
+                "review_rounds", "runs", "schema_migrations", "spans", "task_dependencies", "tasks"],
             tables);
     }
 
@@ -103,7 +103,7 @@ public sealed class PostgresSchemaMigratorTests : IAsyncLifetime
         Assert.Equal(
             [
                 .. MigrationsBefore0005, "0005_names_and_outcomes.sql", "0006_stage_2_day.sql", "0007_stage_2_night.sql",
-                "0008_outbox_traceparent.sql",
+                "0008_outbox_traceparent.sql", "0009_spans.sql",
             ],
             results.SelectMany(applied => applied).ToList());
     }
@@ -188,7 +188,7 @@ public sealed class PostgresSchemaMigratorTests : IAsyncLifetime
         Assert.Equal(
             [
                 "0005_names_and_outcomes.sql", "0006_stage_2_day.sql", "0007_stage_2_night.sql",
-                "0008_outbox_traceparent.sql",
+                "0008_outbox_traceparent.sql", "0009_spans.sql",
             ],
             applied);
         Assert.Equal("Claude Code", await connection.ExecuteScalarAsync<string>("select agent_cli from runs"));
