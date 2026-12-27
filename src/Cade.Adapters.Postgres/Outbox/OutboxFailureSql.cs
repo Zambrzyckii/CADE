@@ -35,7 +35,8 @@ internal static class OutboxFailureSql
             new { id = failure.Id, error = failure.Error, failed = OutboxStatusNames.Failed },
             transaction,
             ct);
-        if (failure is { Task: { } task, Attempt: { } attempt })
+        // A command of the owner belongs to no delivery, so its failure parks no task and skips no action that waits.
+        if (failure is { Task: { } task, Attempt: { } attempt, Type: not OutboxActionType.PostCommand })
         {
             await ParkTaskAsync(connection, transaction, failure, task, attempt, ct);
         }

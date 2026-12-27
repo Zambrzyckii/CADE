@@ -449,10 +449,10 @@ A `TransientException` and any handler failure that is no `EnvironmentException`
 | 4th | 3 | stays `pending`, plus 80 s |
 | 5th | 4 | `failed` |
 
-Each failure adds one to `attempts` and keeps the error in `last_error`. A `failed` action also ends the task attempt.
-Every `pending` action of the same task and attempt becomes `skipped`, and a task in `delivering` becomes `needs_human`
-with the reason `outbox action <key name> failed: <error>` and a new `state_since`. A task in another state is not
-changed, with one exception below. A `failed` action of an issue ends nothing else. A `failed` action of a finding ends
+Each failure adds one to `attempts` and keeps the error in `last_error`. A `failed` action of a task also ends the task
+attempt, except a `post_command`. Every `pending` action of the same task and attempt becomes `skipped`, and a task in
+`delivering` becomes `needs_human` with the reason `outbox action <key name> failed: <error>` and a new `state_since`. A
+task in another state is not changed, with one exception below. A `failed` action of an issue ends nothing else. A `failed` action of a finding ends
 nothing else either. The finding keeps its verdict `file` without an issue, its decision stays open, and no code files it
 again.
 
@@ -462,6 +462,10 @@ and the poller reports it on the issue. The claim recognizes the comment by its 
 builds, and not by its type. The label of the proposal and the label repairs of the poller are task actions in
 `awaiting_decision` too, and none of them ends a decision that the owner can already read. The comment and the labels of a
 held workflow change have other keys, so that task stays in `awaiting_decision`.
+
+A command of the owner belongs to no delivery. A `failed` `post_command` therefore changes its own row only. It skips no
+action that waits and parks no task, also not one in `delivering`. A waiting `post_command` is still `skipped` when
+another action of its attempt fails for good and skips the rest.
 
 The epic of an approved split is a task in another state, because `/approve` closes it before its `create_issue`
 actions run. `EpicLifecycle` names the children of the failed and the skipped actions in one comment on the epic, see
@@ -473,7 +477,7 @@ actions run. `EpicLifecycle` names the children of the failed and the skipped ac
 | The worker dies while a handler runs | the connection closes and Postgres releases the row lock. The action is claimed again and the handler runs again |
 | There is no handler for the type | the action is `failed` at once with `no handler for <key name>` |
 | A handler throws a `StateChangedException`, an `UnavailableException` or a `StoredDataException`, such as `OutboxRefusedException` or `PushRejectedException` | the action is `failed` at once with the message and no retry, and the dispatcher logs a warning. `attempts` is one more than before. The rules for a task, an issue and a finding are the same as for the fifth failure |
-| The payload cannot be read | `ClaimNextAsync` does not return the action. In the transaction that read it, it marks the action `failed` with `could not read the payload: <message>`, skips the pending actions of the task and attempt, moves a `delivering` task or an epic that lost its proposal to `needs_human`, commits and goes on to the next eligible action. Otherwise a hand-edited row would roll back on every poll and block its task with no signal |
+| The payload cannot be read | `ClaimNextAsync` does not return the action. In the transaction that read it, it marks the action `failed` with `could not read the payload: <message>`, skips the pending actions of the task and attempt, moves a `delivering` task or an epic that lost its proposal to `needs_human`, commits and goes on to the next eligible action. Otherwise a hand-edited row would roll back on every poll and block its task with no signal. An unreadable `post_command` is marked `failed` too, and it skips and moves nothing |
 | A handler message contains a token | `SecretSet.Redact` replaces it with `***` before the message reaches `last_error`, the task reason or the log. The log gets the redacted text and never the exception object |
 | The secrets file cannot be loaded | `ISecretStore.TryRead` reports it before the handler runs. `SecretSet.Empty.Redact` replaces every token of a known format in the message of the failure with `***` before the message reaches `last_error`, the task reason or the log, and the action fails with it and retries with the backoff of `OutboxRetryPolicy`, as for a handler failure that is no `EnvironmentException`. The fifth failure fails the action for good |
 | The release of a git directory fails after the commit | the dispatcher logs it and returns `true`. The git directory stays on disk |
@@ -485,7 +489,7 @@ actions run. `EpicLifecycle` names the children of the failed and the skipped ac
 | `OutboxKeysTests` | the key with and without a purpose, the refusal of a purpose that breaks the grammar by `OutboxPurpose.For`, the key of an issue, the unchanged key of every purpose builder and fixed purpose, and the marker text |
 | `OutboxPayloadCodecTests` | the round trip of a push, a pull request, a comment and a remove labels payload, a fast forward push, a push without the flag read as `Force`, a stored `fastForwardOnly` read as its `PushMode`, an update pull request payload, a command of the kind `fix`, both pull request payloads with their stored JSON, a pull request payload without `updateOnly` read as `OpenPullRequestPayload`, a tampered branch, a missing field, a `null` document, an unknown payload type, the refusal of the label `agent` and a NUL character in a comment body written as U+FFFD |
 | `OutboxIssueActionsTests` | against `cade-postgres`. Issue actions are written once per key and run in `seq` order, task actions outside a lease need the expected state and follow the highest `seq`, concurrent writers never share a `seq`, an issue action completes without touching a task, and a failed issue action skips nothing else |
-| `PostgresOutboxStoreTests` | against `cade-postgres` with the Postgres trait. A task write for a task that moved on returns `TaskMovedOn` with the current state and writes nothing |
+| `PostgresOutboxStoreTests` | against `cade-postgres` with the Postgres trait. A task write for a task that moved on returns `TaskMovedOn` with the current state and writes nothing, and a `post_command` that fails for good leaves the label action behind it `pending` and its task `delivering` |
 | `EnumNamesTests` | the round trip and the spelling of the outbox type names |
 | `OutboxDispatcherTests` | against `cade-postgres` with the Postgres trait. A pending action runs once and is marked done, a later action waits for the earlier one, the last action delivers the task and records the pull request and the pushed sha, an update-only completion that leaves a closed `merge_state` closed, a plain completion after a close that sets it back to `open`, an action of an older attempt that changes no column of the task, the git directory is released, a failure backs off, unreadable secrets back off without running the handler, the fifth failure fails the task and skips the rest, a missing handler and an unreadable payload fail at once, an error text and the log never hold a token, a crash after the GitHub call does not repeat the side effect, two dispatchers never run the same action, a cancelled dispatch counts no attempt, a refused action and a `StateChangedException` fail without a retry, a forced push that the remote rejects fails without a retry through the real handler, a `TransientException` backs off while the other three categories fail at once, a comment id is stored in the result, `Done`, `PullRequestOpened` and `CommentPosted` each complete the claim with their result document, the workspaces in use are those of `delivering` and `needs_human` tasks, and a delivery continues a readable stored trace and still runs with a `traceparent` that cannot be read |
 | `OutboxRetryPolicyTests` | the backoff of 10, 20, 40 and 80 seconds and no retry after the fifth failure |
