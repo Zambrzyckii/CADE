@@ -95,7 +95,7 @@ Each state is left by the parts that the table names, see [Worker](worker.md).
 | `queued` | a queue slot of the worker, whose claim moves the task to `running`, and the merge observer, which on every pass moves a task to `needs_human` when a task it depends on was closed without a merge, with or without a pull request, see [Task queue](task-queue.md#dependencies-and-merges). That includes a task that `cade retry` queued again or that was enqueued after the close |
 | `running`, `verifying`, `reviewing`, `fixing`, `gated` | `TaskPipeline` in the slot that holds the lease. It moves the task along the path to `delivering`, to `needs_human` or back to `queued`. `RunningStage` moves a `running` issue task to `awaiting_answer` when the agent asks a question, and a `running` epic task to `awaiting_decision` when the planner proposes a split. It moves a `running` task to `delivered` when an external review round changed nothing |
 | any leased state | the reaper, when the lease has expired. It moves the task to `queued`, or to `needs_human` at the attempt limit |
-| `queued` and any leased state | `ITaskQueue.StopAsync`, which moves the task to `needs_human` with the reason `stopped by the owner` when the caller names the attempt of the task, see [Task queue](task-queue.md#stop). No command and no page calls it at this commit |
+| `queued` and any leased state | `ITaskQueue.StopAsync`, which moves the task to `needs_human` with the reason `stopped by the owner` when the caller names the attempt of the task, see [Task queue](task-queue.md#stop). The panel calls it for `POST /api/tasks/{key}/stop`, see [Panel](panel.md) |
 | `delivering` | the outbox dispatcher. The last action done moves the task to `delivered`, and an action other than a `post_command` that fails for good moves it to `needs_human` |
 | `needs_human` | the command `cade retry`, which moves the task back to `queued` through `ITaskQueue.RetryAsync` |
 | `awaiting_answer`, `needs_human`, `delivered` | the issue poller of an issue task, which moves the task back to `queued` through `IIssueLedger.ApplyCommandAsync` when the owner answers, writes `/retry` or writes `/fix`, see [Intake](intake.md#owner-commands) |
@@ -111,7 +111,8 @@ both. The issue poller and the merge observer also read the state of a task for 
 by that. They write label and comment actions of the task through
 `IOutboxStore.EnqueueForTaskAsync`, which writes nothing for a task that is no longer in the state they read, see
 [Intake](intake.md#label-repair). So the owner moves a task out of `awaiting_answer`, `needs_human` and `delivered` with a
-comment that the poller applies, and an epic out of `awaiting_decision` the same way, the operator moves a task out of
+comment that the poller applies, and an epic out of `awaiting_decision` the same way, he stops a `queued` or leased task
+through the panel, the operator moves a task out of
 `needs_human` with `cade retry`, the poller closes the task of a closed issue, the merge observer starts the one external
 review round of a `delivered` task, and the outbox dispatcher parks an epic whose split proposal was lost. Nothing else moves a task out of `awaiting_decision`. A held workflow change leaves it only when its issue is closed. `VerifyingStage` and `ReviewingStage` put a task in `fixing` when a rung fails or the reviewer asks for changes, and `FixingStage` moves it back to `verifying`. The reaper moves a task in `fixing` like any other leased state.
 

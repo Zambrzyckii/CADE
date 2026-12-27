@@ -292,9 +292,17 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   thing.
 - Cause: a task in a leased state belongs to the slot that holds its lease. Neither `cade retry` nor a comment of the
   owner acts on it.
-- Fix: `ITaskQueue.StopAsync` stops one task, see [Task queue](../architecture/task-queue.md#stop). No command and no
-  page calls it at this commit. To end an agent today, stop the worker. That ends every agent of the worker and queues
-  each of their tasks again, see [The run ends with Cancelled](#the-run-ends-with-cancelled).
+- Fix: stop that one task through the panel, see [Panel](../architecture/panel.md). The other agents of the worker go on.
+  `GET /api/tasks` of the panel gives the key and the attempt of each task, as `task.key` and `attempt`. The request below
+  uses the default port and answers 204.
+
+  ```bash
+  curl -i -H 'Origin: http://127.0.0.1:18080' -H 'Content-Type: application/json' -d '{"attempt": <attempt>}' \
+    http://127.0.0.1:18080/api/tasks/<key>/stop
+  ```
+
+  A stop of the worker ends every agent of the worker instead and queues each of their tasks again, see
+  [The run ends with Cancelled](#the-run-ends-with-cancelled).
 - What a stop of one task leaves: the task is in `needs_human` with `stopped by the owner`. The worker finds the lease
   lost at its next renewal, which comes within `Cade:Queue:RenewSeconds`, 20 seconds by default. A run under way ends
   `Cancelled`, its sandbox is removed and its workspace is archived to `<DataRoot>/kept/<runId>.tar`. A commit that was

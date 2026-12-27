@@ -4,6 +4,7 @@ using Cade.Application.Outbox;
 using Cade.Application.Outbox.Commands;
 using Cade.Application.Ports.Panel;
 using Cade.Application.Ports.Tasks;
+using Cade.Application.Queue;
 using Cade.Domain.Tasks;
 
 namespace Cade.Panel.Api.Commands;
@@ -12,6 +13,8 @@ internal static class CommandEndpoints
 {
     private const string NotFromPage = "This request did not come from a page of the panel.";
     private const string NotTakenNow = "The task does not take this command now.";
+    private const string NothingToStop =
+        "There is nothing to stop. The task is no longer in work, or it is in a newer attempt.";
     private const string FormPurpose = "form";
 
     public static async Task<IResult> SendAsync(
@@ -55,6 +58,24 @@ internal static class CommandEndpoints
         return written is OutboxWriteResult.TaskMovedOn
             ? Refused(StatusCodes.Status409Conflict, NotTakenNow)
             : Results.NoContent();
+    }
+
+    public static async Task<IResult> StopAsync(long key, StopRequestDto body, ITaskQueue queue, CancellationToken ct)
+    {
+        if (body.Attempt is not { } attempt)
+        {
+            return Refused(StatusCodes.Status400BadRequest, NotFromPage);
+        }
+
+        var stopped = await queue.StopAsync(new TaskKey(key), attempt, ct);
+
+        return stopped switch
+        {
+            TransitionResult.Applied => Results.NoContent(),
+            TransitionResult.Missing => Results.NotFound(),
+            TransitionResult.NotApplicable => Refused(StatusCodes.Status409Conflict, NothingToStop),
+            _ => throw new InvalidOperationException($"A stop cannot end as {stopped}."),
+        };
     }
 
     private static IResult Refused(int status, string error) => Results.Json(new { error }, statusCode: status);

@@ -331,7 +331,8 @@ stay, and no outbox action is written. The holder of the lease loses it, so its 
 under that lease throw `LeaseLostException`. A second stop of the same attempt is `NotApplicable`.
 
 Only a claim raises `attempt`. A task that was retried and not claimed since is `queued` with the old number, so a stop
-that names that number takes it out of the queue again. No command and no page calls `StopAsync` at this commit.
+that names that number takes it out of the queue again. The panel calls `StopAsync` for `POST /api/tasks/{key}/stop`, see
+[Panel](panel.md). No command of the worker calls it.
 
 ### Dependencies and merges
 

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using Cade.Adapters.Postgres.Outbox;
 using Cade.Adapters.Postgres.Outbox.Payloads;
@@ -9,6 +10,7 @@ using Cade.Application.Outbox;
 using Cade.Application.Outbox.Commands;
 using Cade.Application.Outbox.Comments;
 using Cade.Application.Outbox.Issues;
+using Cade.Application.Queue.Leases;
 using Cade.Domain.Repositories;
 using Dapper;
 
@@ -18,6 +20,10 @@ namespace Cade.Tests.Panel.Api.Commands;
 public sealed class CommandEndpointTests : IAsyncLifetime
 {
     private const string Form = "7f3b2c1a-9d4e-4f6b-8a2c-1e5d9b7c3a10";
+    private const string Loopback = "127.0.0.1";
+    private const string Foreign = "evil.example";
+    private const string OriginRefusal = "The request needs the origin of the panel.";
+    private const string HostRefusal = "The panel answers to 127.0.0.1, localhost and [::1] only.";
 
     private static readonly RepositoryId Repository = RepositoryId.Parse("test/sample");
 
@@ -100,6 +106,81 @@ public sealed class CommandEndpointTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_stop_parks_the_task_once()
+    {
+        var task = await TaskAsync("running");
+
+        using var first = await StopAsync(task, attempt: 1);
+        using var second = await StopAsync(task, attempt: 1);
+
+        Assert.Equal(HttpStatusCode.NoContent, first.StatusCode);
+        await AssertRefusedAsync(
+            second, HttpStatusCode.Conflict,
+            "There is nothing to stop. The task is no longer in work, or it is in a newer attempt.");
+        Assert.Equal("needs_human", await ScalarAsync<string>("select status from tasks"));
+        Assert.Equal(OwnerStop.Reason, await ScalarAsync<string>("select status_reason from tasks"));
+    }
+
+    [Fact]
+    public async Task A_stop_of_another_attempt_changes_nothing()
+    {
+        var task = await TaskAsync("running", attempt: 2);
+        var before = await TaskRowAsync();
+
+        using var response = await StopAsync(task, attempt: 1);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(before, await TaskRowAsync());
+    }
+
+    [Theory]
+    [InlineData("commands", Loopback, Foreign, OriginRefusal)]
+    [InlineData("commands", Loopback, null, OriginRefusal)]
+    [InlineData("commands", Foreign, Foreign, HostRefusal)]
+    [InlineData("stop", Loopback, Foreign, OriginRefusal)]
+    [InlineData("stop", Loopback, null, OriginRefusal)]
+    [InlineData("stop", Foreign, Foreign, HostRefusal)]
+    public async Task A_write_needs_the_own_origin_and_host(string route, string host, string? origin, string refusal)
+    {
+        var task = await TaskAsync(route == "stop" ? "queued" : "awaiting_answer");
+        var before = await TaskRowAsync();
+        var path = $"/api/tasks/{task}/{route}";
+        var body = new { attempt = 1, kind = "answer", text = "Go on.", form = Form };
+
+        using var refused = await PostAsync(path, JsonContent.Create(body), host, origin);
+
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.Equal(refusal, await refused.Content.ReadAsStringAsync(Ct));
+        Assert.Equal(0, await ActionsAsync());
+        Assert.Equal(before, await TaskRowAsync());
+
+        using var taken = await PostAsync(path, JsonContent.Create(body));
+        Assert.Equal(HttpStatusCode.NoContent, taken.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_body_that_is_no_json_or_names_no_attempt_answers_400()
+    {
+        var task = await TaskAsync("queued", attempt: 0);
+        var before = await TaskRowAsync();
+
+        foreach (var route in new[] { "commands", "stop" })
+        {
+            foreach (var body in new[] { "stop", "{}" })
+            {
+                var content = new StringContent(body, Encoding.UTF8, "application/json");
+
+                using var response = await PostAsync($"/api/tasks/{task}/{route}", content);
+
+                Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            }
+        }
+
+        Assert.Equal(0, await ActionsAsync());
+        Assert.Equal(before, await TaskRowAsync());
+    }
+
+    [Fact]
     public async Task The_answers_carry_the_offer_and_the_notes()
     {
         var task = await TaskAsync("awaiting_answer");
@@ -135,12 +216,23 @@ public sealed class CommandEndpointTests : IAsyncLifetime
     private Task<HttpResponseMessage> SendAsync(long task, object body) =>
         PostAsync($"/api/tasks/{task}/commands", JsonContent.Create(body));
 
-    private async Task<HttpResponseMessage> PostAsync(string path, HttpContent content)
+    private Task<HttpResponseMessage> StopAsync(long task, int attempt) =>
+        PostAsync($"/api/tasks/{task}/stop", JsonContent.Create(new { attempt }));
+
+    private async Task<HttpResponseMessage> PostAsync(
+        string path, HttpContent content, string host = Loopback, string? origin = Loopback)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = content };
-        request.Headers.Add("Origin", string.Create(CultureInfo.InvariantCulture, $"http://127.0.0.1:{_panel.Port}"));
+        request.Headers.Host = AddressOf(host);
+        if (origin is not null)
+        {
+            request.Headers.Add("Origin", $"http://{AddressOf(origin)}");
+        }
+
         return await _panel.Client.SendAsync(request, Ct);
     }
+
+    private string AddressOf(string host) => string.Create(CultureInfo.InvariantCulture, $"{host}:{_panel.Port}");
 
     private async Task<long> TaskAsync(string status, int attempt = 1, bool hasIssue = true)
     {
@@ -175,6 +267,8 @@ public sealed class CommandEndpointTests : IAsyncLifetime
         });
 
     private Task<int> ActionsAsync() => ScalarAsync<int>("select count(*)::int from outbox_actions");
+
+    private Task<string> TaskRowAsync() => ScalarAsync<string>("select to_jsonb(t)::text from tasks t");
 
     private async Task<T> ScalarAsync<T>(string sql)
     {
