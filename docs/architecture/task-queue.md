@@ -330,6 +330,11 @@ An applied stop sets `status` to `needs_human`, `status_reason` to `stopped by t
 stay, and no outbox action is written. The holder of the lease loses it, so its next `RenewAsync` and every other write
 under that lease throw `LeaseLostException`. A second stop of the same attempt is `NotApplicable`.
 
+A review run that finishes after the stop and before a renewal finds the lease lost still stores its verdict with
+`IRunEvidenceStore.SaveVerdictAsync` and its findings with `IFindingStore.RecordAsync`, because neither write names the
+lease. The night triage takes the findings of a repository that no triage has judged, whatever the state of their task,
+so a later triage can file these too.
+
 Only a claim raises `attempt`. A task that was retried and not claimed since is `queued` with the old number, so a stop
 that names that number takes it out of the queue again. The panel calls `StopAsync` for `POST /api/tasks/{key}/stop`, see
 [Panel](panel.md#commands-and-the-stop). No command of the worker calls it.
