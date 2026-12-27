@@ -151,8 +151,9 @@ blocked tasks (step 6).
    `reason redacted because the secrets could not be loaded` instead. Any other exception of this step, such as an
    `InvalidOperationException` for a bug or an Npgsql error of a query, ends the pass.
 5. It calls `ReviewRounds.ObserveAsync` once. That asks `IDeliveryLedger.ClosedReviewWindowsAsync` for the delivered tasks
-   whose window for external review ended and was not read yet. For each one it reads `externalReviewers` of the project
-   policy. Without a reviewer it does nothing. Otherwise it reads the comments of the pull request, and when a `/fix` of
+   whose window for external review ended and was not read yet. A task whose attempt has a `post_command` action that is
+   `pending` is not among them. For each one it reads `externalReviewers` of the project policy. Without a reviewer it does
+   nothing. Otherwise it reads the comments of the pull request, and when a `/fix` of
    the owner waits there it logs one line and leaves the window for a later pass. Else it reads the reviews and the review
    comments too, records the round, which may queue the task again, and logs one line, see
    [Task pipeline](task-pipeline.md#the-external-review-round). It runs after step 3, so a pull request that this pass
@@ -437,6 +438,9 @@ others need nothing. [Testing](testing.md) says how to run them.
 | `Pull_request_of_a_task_in_a_leased_state_or_delivering_is_left_alone` | the five leased states and `delivering` get no action |
 | `Restore_follows_a_new_waiting_period` | a new `state_since` gives a second restore |
 | `Unlisted_or_late_review_text_starts_no_round` | a comment, a review with changes requested and a review comment on a pull request delivered 20 minutes ago, with a window of 15 minutes. Written inside the window by an account the policy does not list, or by a listed account after the window, they give a round that did not start and holds no text, the task stays `delivered` and no action is written |
+| `A_typed_fix_holds_the_window` | a `/fix` of the owner on the pull request of a delivered issue task whose window ended gives no round and one line that a `/fix` waits |
+| `A_fix_of_the_panel_holds_the_window` | the same `/fix` with the marker of a `post_command` key of the task and its attempt does the same |
+| `A_command_that_is_not_posted_yet_holds_the_window` | without a comment, a `pending` `post_command` of the attempt gives no round, and once the action is `failed` the next pass records it |
 
 `WorkerHostTests` builds a host on the services of `PipelineFixture` and adds `AddCadeQueue`, `AddWorkerLoops` and
 `AddMirrorLock` through its configure hook, with a configuration that lists no intake repository. No test calls `RemoveAllAsync` of `DockerSandboxRuntime`, because it would

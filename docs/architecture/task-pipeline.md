@@ -576,7 +576,7 @@ calls it on every pass, see [Worker](worker.md#merge-observer).
 
 ```mermaid
 flowchart TD
-    A[task in delivered, pull request open] --> B{window ended and no round yet}
+    A[task in delivered, pull request open] --> B{window ended, no round yet and no command waits}
     B -- no --> A
     B -- yes --> C{policy lists reviewers}
     C -- no --> A
@@ -598,7 +598,7 @@ by default. CADE reads it once, on the first pass after its end. A text counts o
 | Its time is after `state_since` and at or before the end of the window | The time is the creation of a comment or a review comment and the submit of a review. A later text is left to the owner |
 | Its body is not blank | An approval without a text asks for nothing. An approval with a text counts |
 | It is not a review in the state `Pending` | Its author has not submitted it |
-| It is not a comment with `OutboxMarker.Prefix` | CADE wrote it, so a policy that lists the account of CADE's own token cannot make CADE answer itself |
+| It is not a comment with `OutboxMarker.Prefix` | CADE posted it, as its own words or as a command of the owner. So a policy that lists the account of CADE's own token cannot make CADE answer itself |
 
 The window is read after it ended, so a comment that a bot posted inside it as a placeholder and edited later counts with
 the text it has then. The two times come from different clocks. GitHub dates the texts and the database sets `state_since`,
@@ -632,13 +632,21 @@ the comment, because the merge observer reads a finished pull request no more an
 
 The owner's `/fix` goes before the round. A round moves `state_since`, and the issue poller never applies a comment that is
 older than that. So `ReviewRounds` first looks at the comments it listed for a `/fix` that waits. It is a comment of the
-user of CADE's token, without a CADE marker, created after `state_since`, that `OwnerComment.Parse` reads as a `FixComment`.
-One written after the end of the window counts too. When there is one, the window stays unread in this pass, with no row and
-one log line. The poller applies the `/fix` on its next pass, and the window opens again at the next delivery. This holds
-for an issue task only, because the poller reads no comments of a file task. `ReviewWindow.ListensToOwner` says which it is.
-The host is asked for the user of the token only when a comment is a `/fix`. Two gaps remain. A `/fix` written between that
-read and the start of the round is older than the new `state_since` and gets no reply. And while the poller does not read
-the repository, for example because `Cade:Intake:Repositories` no longer lists it, a waiting `/fix` keeps the window unread.
+user of CADE's token, created after `state_since`, whose text `CommandMarker.OwnerText` gives and `OwnerComment.Parse`
+reads as a `FixComment`. That is a `/fix` that the owner typed, or one that the outbox posted for him in the attempt of the
+task, see [Outbox](outbox.md#idempotency-keys). One written after the end of the window counts too. When there is one, the
+window stays unread in this pass, with no row and one log line. The poller applies the `/fix` on its next pass, and the
+window opens again at the next delivery. This holds for an issue task only, because the poller reads no comments of a file
+task. `ReviewWindow.ListensToOwner` says which it is. The host is asked for the user of the token only when a comment is a
+`/fix`.
+
+A command that still waits in the outbox may not be on GitHub yet, so `ReviewRounds` could miss it. `ClosedReviewWindowsAsync`
+therefore lists no window while a `post_command` action of the task's attempt is `pending`, whatever the command says.
+
+Three gaps remain. A `/fix` written between the read of the comments and the start of the round is older than the new
+`state_since` and gets no reply. A command that is written to the outbox after the windows were listed, and is not among
+the comments read, is not applied either. And while the poller does not read the repository, for example because
+`Cade:Intake:Repositories` no longer lists it, a waiting `/fix` keeps the window unread.
 
 A pull request gets one round at most, whatever its window held, because `review_rounds` has one row per task and pull
 request.
@@ -765,6 +773,7 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | The external review of one pull request cannot be read, for example GitHub answers 403 or the policy file is invalid | the merge observer logs a warning with the redacted message, writes no row and reads the window again on the next pass |
 | A continuation with the source `ExternalReview` has no request | `RunningStage` throws `InvalidOperationException` before the run, and the task is requeued like any error before the agent. The claim gives that source only with the request of a started round, so this is a bug and not a state of the data |
 | The owner's `/fix` waits when a review window ended | the merge observer leaves the window unread, writes no row and logs one line, and the poller applies the `/fix` |
+| A command of the owner is not posted yet when a review window ends | the window is not listed until the action is no longer `pending` |
 | The remote branch of a continuation gained a commit during the run | the fast-forward push is refused, the action fails at once and the task goes to `needs_human` with the failure report, see [Outbox](outbox.md#retries-and-failure) |
 | A stage result for `queued` or `delivering` carries actions | `InvalidOperationException`, handled like any other stage error. Nothing is written for the result |
 | The policy file or the verification file is invalid at the gate | `needs_human` with `orchestrator error before the policy gate: <message>`, and no action. An issue task reaches the gate without the checks of `cade enqueue`, so a broken file shows here |

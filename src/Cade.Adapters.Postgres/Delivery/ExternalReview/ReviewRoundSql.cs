@@ -1,6 +1,8 @@
 using Cade.Adapters.Postgres.Connection;
+using Cade.Adapters.Postgres.Outbox;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Delivery.ExternalReview;
+using Cade.Application.Outbox;
 using Cade.Application.Queue;
 using Cade.Domain.Repositories;
 using Cade.Domain.Repositories.PullRequests;
@@ -17,13 +19,16 @@ internal static class ReviewRoundSql
     {
         var rows = await connection.QueryAsync<ReviewWindowRow>(
             """
-            select t.id, t.slug, t.repo, t.pull_request_number, t.state_since,
+            select t.id, t.slug, t.attempt, t.repo, t.pull_request_number, t.state_since,
                 exists (select 1 from issues i where i.task_id = t.id) as listens_to_owner
             from tasks t
             where t.status = @delivered and t.merge_state = @open and t.state_since < @closedBefore
               and not exists (
                   select 1 from review_rounds r
                   where r.task_id = t.id and r.pull_request_number = t.pull_request_number)
+              and not exists (
+                  select 1 from outbox_actions a
+                  where a.task_id = t.id and a.attempt = t.attempt and a.type = @postCommand and a.status = @pending)
             order by t.id
             """,
             new
@@ -31,12 +36,15 @@ internal static class ReviewRoundSql
                 delivered = TaskStateNames.Name(TaskState.Delivered),
                 open = PullRequestStateNames.Name(PullRequestState.Open),
                 closedBefore = closedBefore.ToUniversalTime(),
+                postCommand = OutboxActionTypeNames.Name(OutboxActionType.PostCommand),
+                pending = OutboxStatusNames.Pending,
             },
             transaction: null,
             ct);
         return [.. rows.Select(row => new ReviewWindow(
             TaskKey: new TaskKey(row.Id),
             Task: TaskSql.StoredSlug(row.Slug),
+            Attempt: row.Attempt,
             Repository: TaskSql.Stored(key: row.Slug, column: "repo", parse: () => RepositoryId.Parse(row.Repo)),
             PullRequestNumber: new PullRequestNumber(row.PullRequestNumber),
             StateSince: TaskSql.ToUtc(row.StateSince),

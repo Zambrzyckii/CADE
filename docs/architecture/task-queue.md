@@ -543,9 +543,10 @@ later, so its end is `state_since` plus that time. `ReviewRounds` reads a window
 [Task pipeline](task-pipeline.md#the-external-review-round). Two operations of `IDeliveryLedger` serve it.
 
 `ClosedReviewWindowsAsync` takes the time `closedBefore`, which is now minus the length of the window. It returns one
-`ReviewWindow` for each task in `delivered` whose `merge_state` is `open`, whose `state_since` is before `closedBefore`
-and that has no `review_rounds` row for its `pull_request_number`, by task id. `ListensToOwner` of the window is true when
-an `issues` row names the task.
+`ReviewWindow` for each task in `delivered` whose `merge_state` is `open`, whose `state_since` is before `closedBefore`,
+that has no `review_rounds` row for its `pull_request_number` and no `post_command` action of its attempt with the status
+`pending`, by task id. `Attempt` of the window is the attempt of the task, and `ListensToOwner` is true when an `issues`
+row names the task.
 
 `RecordReviewRoundAsync` takes the `ReviewRound`, the appendix for the spec and the actions. It runs in one transaction.
 
