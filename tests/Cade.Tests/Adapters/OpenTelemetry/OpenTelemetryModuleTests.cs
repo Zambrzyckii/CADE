@@ -15,12 +15,17 @@ public sealed class OpenTelemetryModuleTests
 {
     [Theory]
     [InlineData("", "0", false)]
-    [InlineData("http://127.0.0.1:4317", "0", true)]
+    [InlineData("http://127.0.0.1:1", "0", true)]
     [InlineData("", "1", true)]
-    [InlineData("http://127.0.0.1:4317", "1", true)]
+    [InlineData("http://127.0.0.1:1", "1", true)]
     public void The_sdk_is_registered_for_an_endpoint_or_a_store(string endpoint, string days, bool registered)
     {
-        var services = new ServiceCollection().AddOpenTelemetryExport(Configuration(endpoint, days));
+        var store = new ScriptedSpanStore((_, _) => Task.CompletedTask);
+        var services = new ServiceCollection()
+            .AddLogging()
+            .AddSingleton(TimeProvider.System)
+            .AddSingleton<ISpanStore>(store)
+            .AddOpenTelemetryExport(Configuration(endpoint, days));
 
         Assert.Equal(registered, services.Any(descriptor => descriptor.ServiceType == typeof(TracerProvider)));
         Assert.Equal(endpoint.Length > 0, services.Any(descriptor => descriptor.ServiceType == typeof(MeterProvider)));
@@ -28,6 +33,16 @@ public sealed class OpenTelemetryModuleTests
         {
             Assert.DoesNotContain(services, descriptor => descriptor.ServiceType == typeof(IHostedService));
         }
+
+        var provider = services.BuildServiceProvider();
+        provider.GetService<TracerProvider>();
+        using (Spans.StartStage(TaskState.Running))
+        {
+        }
+
+        provider.Dispose();
+
+        Assert.Equal(days == "1", store.Batches.Count > 0);
     }
 
     [Fact]
