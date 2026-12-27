@@ -87,9 +87,7 @@
           @if (reply.offer; as offer) {
             <cade-command-box [task]="task.line.task.key" [offer]="offer" [open]="true" (changed)="refresh()" />
           } @else if (reply.stop; as stop) {
-            <p class="soft">
-              An agent that works cannot read a message. You can stop it and then tell it what to do with a retry.
-            </p>
+            <p class="soft">{{ stop.hint }}</p>
             <cade-stop-bar
               [task]="task.line.task.key"
               [attempt]="stop.attempt"

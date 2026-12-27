@@ -364,7 +364,7 @@ Under the notes stands at most one reply box. The first row of the table that fi
 | The task | What the box holds |
 |---|---|
 | Its offer takes or shows something | the title of the form and the [command box](#the-command-box) with `open` |
-| Its line has `canStop` | "An agent works on this task", or "This task waits for an agent" for a queued one, that an agent that works cannot read a message, and the [stop bar](#the-stop-bar) |
+| Its line has `canStop` | "An agent works on this task", or "This task waits for an agent" for a queued one, that an agent that works cannot read a message and that you can stop it, and the [stop bar](#the-stop-bar). With `commands` the words add that a retry can then tell it what to do |
 
 The title of the form is the one of the first kind in `takes`, and the one of a rejection for a split. While the offer
 takes nothing it is the one of the kind of the sent command, and the one of a retry when the offer only holds a retry back.

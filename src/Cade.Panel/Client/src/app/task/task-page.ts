@@ -16,6 +16,11 @@ import { Tone, stateTone } from '../shared/tones';
 import { daysAgo, stateWord, timeWord, whereWords } from '../shared/words';
 import { Thread } from './thread';
 
+const stopHintWords = 'An agent that works cannot read a message. You can stop it.';
+
+const retryHintWords =
+  'An agent that works cannot read a message. You can stop it and then tell it what to do with a retry.';
+
 @Component({
   selector: 'cade-task-page',
   imports: [Avatar, BackLink, CommandBox, Dots, RunRow, StopBar, Thread, TimelineView],
@@ -61,7 +66,7 @@ function replyOf(line: TaskLine, offer: CommandOffer | null) {
     return commandReplyOf(offer);
   }
 
-  return line.canStop ? stopReplyOf(line) : null;
+  return line.canStop ? stopReplyOf(line, offer !== null) : null;
 }
 
 function commandReplyOf(offer: CommandOffer) {
@@ -75,13 +80,13 @@ function commandReplyOf(offer: CommandOffer) {
   };
 }
 
-function stopReplyOf({ state, attempt }: TaskLine) {
+function stopReplyOf({ state, attempt }: TaskLine, takesCommands: boolean) {
   const queued = state === 'queued';
   return {
     title: queued ? 'This task waits for an agent' : 'An agent works on this task',
     small: 'nothing to answer',
     offer: null,
-    stop: { attempt, queued },
+    stop: { attempt, queued, hint: takesCommands ? retryHintWords : stopHintWords },
   };
 }
 
