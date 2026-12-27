@@ -9,7 +9,7 @@ import type { Role } from '../api/answers';
 })
 export class Avatar {
   // Not named role, because the attribute of that name means something to a screen reader.
-  readonly who = input.required<Role | 'cade'>();
+  readonly who = input.required<Role | 'cade' | 'you'>();
   readonly mode = input('');
 
   protected readonly classes = computed(() => `avatar r-${this.who()} ${this.mode()}`);
