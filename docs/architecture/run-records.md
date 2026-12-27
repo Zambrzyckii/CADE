@@ -285,7 +285,7 @@ of its own. It is derived from `agent_cli`, `agent_version` and `model` of each 
 | `TimedOut` | The agent did not finish within `TimeoutSeconds` and was stopped |
 | `OrchestratorError` | The worker itself failed, and the agent did not |
 | `SecretDetected` | The commit holds a secret value or an `sk-ant-` string, so nothing was pushed. `Error` names the label of the secret and never its value |
-| `Cancelled` | The cancellation token was cancelled by Ctrl+C, SIGTERM or SIGQUIT after the run id existed. No later step started and `Error` is `null` unless the workspace could not be archived or its git directory deleted |
+| `Cancelled` | The cancellation token was cancelled after the run id existed, by Ctrl+C, SIGTERM or SIGQUIT or because the worker lost the lease of the task. No later step started and `Error` is `null` unless the workspace could not be archived or its git directory deleted |
 | `Reviewed` | A review run finished and has a verdict to report. It is a success that keeps nothing, because a review run has no changes of its own. `AnswerStep` of `ReviewKind` writes it |
 | `Planned` | A plan run finished with a split, accepted or refused. It is a success that keeps nothing. `AnswerStep` of `PlanKind` writes it |
 | `Swept` | The agent of a sweep run finished cleanly, with or without findings. It is a success that keeps nothing. `FinishSweptStep` writes it |

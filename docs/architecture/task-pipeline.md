@@ -726,8 +726,14 @@ shuts down or when the keeper finds the lease lost.
   outcome the run already settled is written even when the stop arrives after the run finished, so such a run is never
   requeued by a stop. Only the stage itself observes the token.
 - A `LeaseLostException` from any write ends the attempt. The pipeline returns `null` and writes nothing more, so a
-  worker that paused past its lease changes neither the task nor the outbox. The task belongs to the worker that holds
-  the newer lease.
+  worker that paused past its lease changes neither the task nor the outbox. After a newer claim the task belongs to
+  that lease, and after a stop of the task it waits in `needs_human`.
+- `ITaskQueue.StopAsync` takes the lease of one attempt on purpose, see [Task queue](task-queue.md#stop). The keeper
+  finds the lease lost and cancels the token. A run under way ends as `Cancelled` and its workspace is archived, and the
+  hand-back that follows throws `LeaseLostException`.
+- A stopped attempt keeps no commit that was not delivered. A stop during the checks, the review or the gate ends an
+  attempt whose change is committed, and the pipeline releases the git directory that holds it, see [Cleanup](#cleanup).
+  A retry writes the change again.
 
 ### The error handler
 

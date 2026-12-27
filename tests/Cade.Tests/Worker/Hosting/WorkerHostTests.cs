@@ -1,7 +1,11 @@
 using System.Runtime.Versioning;
 using Cade.Adapters.OpenTelemetry;
 using Cade.Application;
+using Cade.Application.Queue;
+using Cade.Application.Queue.Leases;
 using Cade.Application.Telemetry;
+using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 using Cade.Worker.Hosting;
 using LibGit2Sharp;
 using Microsoft.Extensions.Configuration;
@@ -16,6 +20,7 @@ namespace Cade.Tests.Worker.Hosting;
 public sealed class WorkerHostTests
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan StopDeadline = TimeSpan.FromSeconds(15);
 
     internal static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -62,15 +67,16 @@ public sealed class WorkerHostTests
         return new RunningWorker(host);
     }
 
-    private static async Task WaitUntilAsync(Func<Task<bool>> condition, string what)
+    private static async Task WaitUntilAsync(Func<Task<bool>> condition, string what, TimeSpan? within = null)
     {
+        var limit = within ?? Deadline;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        deadline.CancelAfter(Deadline);
+        deadline.CancelAfter(limit);
         while (!await condition())
         {
             if (deadline.IsCancellationRequested)
             {
-                Assert.Fail($"{what} did not happen within {Deadline.TotalSeconds} seconds.");
+                Assert.Fail($"{what} did not happen within {limit.TotalSeconds} seconds.");
             }
 
             await Task.Delay(100, Ct);
@@ -133,6 +139,36 @@ public sealed class WorkerHostTests
         Assert.Equal("queued", await fixture.Scalar<string>("select status from tasks"));
         Assert.Equal(1, await fixture.Scalar<int>("select attempt from tasks"));
         Assert.Equal(fixture.Scenario.Sandbox.Started, fixture.Scenario.Sandbox.Removed);
+    }
+
+    [Fact]
+    public async Task A_stopped_task_ends_its_run_and_stays_stopped()
+    {
+        await using var fixture = await CreateAsync(RunScenario.InProcess().AgentNeverFinishes(timeoutSeconds: 60));
+        await fixture.EnqueueAsync("worker-told-to-stop");
+        await using var worker = await StartAsync(fixture);
+        var sandbox = fixture.Scenario.Sandbox!;
+        await sandbox.FirstLineSent.WaitAsync(Deadline, Ct);
+        var task = new TaskKey(await fixture.Scalar<long>("select id from tasks"));
+
+        var result = await fixture.Queue.StopAsync(task, 1, Ct);
+        var stoppedAt = await fixture.Scalar<DateTime>("select state_since from tasks");
+
+        async Task<bool> HasRunEnded()
+        {
+            var records = await fixture.Scalar<int>("select count(*) from runs where outcome = 'cancelled'");
+            var isReleased = sandbox.Removed.Count == sandbox.Started.Count;
+            return records == 1 && isReleased;
+        }
+
+        await WaitUntilAsync(HasRunEnded, "The end of the stopped run", StopDeadline);
+        Assert.Equal(sandbox.Started, sandbox.Removed);
+        await worker.StopAsync();
+
+        Assert.Equal(new TransitionResult.Applied(From: TaskState.Running, To: TaskState.NeedsHuman), result);
+        Assert.Equal("needs_human", await fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal(OwnerStop.Reason, await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Equal(stoppedAt, await fixture.Scalar<DateTime>("select state_since from tasks"));
     }
 
     [Fact]
