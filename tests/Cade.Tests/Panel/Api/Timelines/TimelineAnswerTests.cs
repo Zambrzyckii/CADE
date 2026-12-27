@@ -2,6 +2,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Cade.Adapters.Postgres.Telemetry;
 using Cade.Application.Telemetry;
+using Cade.Panel.Api.Runs;
+using Cade.Panel.Api.Timelines;
 using Dapper;
 using Microsoft.Extensions.Options;
 
@@ -111,6 +113,17 @@ public sealed class TimelineAnswerTests : IAsyncLifetime
         Assert.Equal("stage", open.GetProperty("lane").GetString());
         Assert.Equal(300000, open.GetProperty("startMs").GetInt64());
         Assert.True(second[3].GetProperty("durationMs").GetInt64() > open.GetProperty("durationMs").GetInt64());
+
+        var work = new OpenWork(Lane: "stage", Word: "reviewing", Since: start.AddMinutes(5), LiveRuns: [LiveLine(run, start)]);
+        var span = Run(
+            trace: "t", id: "run", kind: "implement", run: run, startMs: 1000, durationMs: 90000, parent: "running",
+            since: start);
+
+        var live = Assert.Single(RunBarsOf(TimelineBars.Of([], work, now)));
+        var stored = Assert.Single(RunBarsOf(TimelineBars.Of([span], work, now)));
+
+        Assert.Equal((run, true), (live.Run, live.Open));
+        Assert.Equal((run, false), (stored.Run, stored.Open));
     }
 
     [Fact]
@@ -210,6 +223,14 @@ public sealed class TimelineAnswerTests : IAsyncLifetime
         {
             Texts = new Dictionary<string, string> { ["cade.night"] = night, ["cade.repository"] = repository },
         };
+
+    private static RunLineDto LiveLine(string run, DateTimeOffset since) => new(
+        Id: run, Role: "writer", Kind: "implement", Task: null, Job: null, Attempt: 1, Model: null, StartedAt: since,
+        DurationMs: null, CostUsd: null, Turns: null, ToolCalls: null, Status: "live", Outcome: null, Verdict: null,
+        WentWrong: false, Reason: null, Asked: false, ProposedSplit: false);
+
+    private static IEnumerable<TimelineBarDto> RunBarsOf(TimelineDto? timeline) =>
+        timeline!.Bars.Where(bar => bar.Lane == "run");
 
     private static JsonElement[] BarsOf(JsonElement timeline) => [.. timeline.GetProperty("bars").EnumerateArray()];
 
