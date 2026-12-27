@@ -1,6 +1,9 @@
 using Cade.Application.Panel;
+using Cade.Application.Panel.Commands;
 using Cade.Domain.Repositories.PullRequests;
+using Cade.Domain.Tasks;
 using Cade.Domain.Tasks.Lifecycle;
+using Cade.Panel.Api.Commands;
 using Cade.Panel.Api.Runs;
 using Cade.Panel.Api.Tasks;
 
@@ -15,7 +18,29 @@ internal static class WaitingCards
     public const string HeldChangeKind = "held-change";
     private const string FindingKind = "finding";
 
-    public static CardDto For(WaitingItem item) => item switch
+    public static CardDto For(WaitingItem item, IReadOnlyDictionary<TaskKey, SentCommand> sent, DateTimeOffset now)
+    {
+        var card = CardOf(item);
+        if (TaskOf(item) is not { } task)
+        {
+            return card;
+        }
+
+        return card with { Commands = CommandOffer.Of(task, sent.GetValueOrDefault(task.Key), now) };
+    }
+
+    public static TaskRow? TaskOf(WaitingItem item) => item switch
+    {
+        WaitingItem.Question question => question.Task,
+        WaitingItem.Failure failure => failure.Task,
+        WaitingItem.Merge merge => merge.Task,
+        WaitingItem.Split split => split.Task,
+        WaitingItem.HeldChange held => held.Task,
+        WaitingItem.Finding => null,
+        _ => throw new ArgumentOutOfRangeException(nameof(item), item, "Unknown waiting item."),
+    };
+
+    private static CardDto CardOf(WaitingItem item) => item switch
     {
         WaitingItem.Question question => ForTask(
             QuestionKind, question.Since, question.Task,
@@ -51,7 +76,8 @@ internal static class WaitingCards
             FailedRungs: [],
             ReviewReasons: [],
             Children: [],
-            PullRequest: null),
+            PullRequest: null,
+            Commands: null),
         _ => throw new ArgumentOutOfRangeException(nameof(item), item, "Unknown waiting item."),
     };
 
@@ -68,7 +94,8 @@ internal static class WaitingCards
         FailedRungs: [],
         ReviewReasons: [],
         Children: [],
-        PullRequest: task.PullRequest?.Value);
+        PullRequest: task.PullRequest?.Value,
+        Commands: null);
 
     // The cases must stay the same as the rules by which the port lists what waits for the owner.
     public static string? WaitsForOf(TaskRow task) => task.State switch

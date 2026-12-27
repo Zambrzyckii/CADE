@@ -7,11 +7,10 @@ second process beside the worker that listens on the loopback address only. It g
 the browser of the owner, reads the run events into memory and serves a read API and a SignalR hub. Behind them is the
 read side of CADE, which is the port `IPanelQueries` in `src/Cade.Application/Ports/Panel/IPanelQueries.cs` and the ports
 `ISpanQueries`, `IStatisticsQueries` and `ICommandQueries` beside it, what the four return, the queries in Postgres
-behind them and the rule that says which run is live. No route calls `ICommandQueries` at this commit, see
-[What is read of commands](#what-is-read-of-commands). Its client is an Angular application in `src/Cade.Panel/Client`. Its pages [Now](#the-page-now),
-[Decisions](#the-page-decisions), [Agents](#the-page-agents), [Night](#the-page-night), [Tasks](#the-page-tasks) and
-[Statistics](#the-page-statistics) show what happens, what waits and how it went. The owner opens
-[a task](#the-page-of-a-task) and [a run](#the-page-of-a-run) from the first five.
+behind them and the rule that says which run is live. Its client is an Angular application in `src/Cade.Panel/Client`.
+Its pages [Now](#the-page-now), [Decisions](#the-page-decisions), [Agents](#the-page-agents), [Night](#the-page-night),
+[Tasks](#the-page-tasks) and [Statistics](#the-page-statistics) show what happens, what waits and how it went. The owner
+opens [a task](#the-page-of-a-task) and [a run](#the-page-of-a-run) from the first five.
 
 ## How it works
 
@@ -489,7 +488,8 @@ task in another state is not listed, because a closed issue leaves such a row be
 
 `ICommandQueries` in `src/Cade.Application/Ports/Panel/ICommandQueries.cs` has two reads. `PostgresCommandQueries` in
 `src/Cade.Adapters.Postgres/Panel/Commands/` implements them, and `AddPostgres` registers it. It writes nothing and takes
-no lock on a row, and each read is one statement. No route of the panel calls either of them at this commit.
+no lock on a row, and each read is one statement. `GET /api/decisions` calls `LastSentAsync` once for the keys of all its
+task cards, and `GET /api/tasks/{key}` calls both reads.
 
 `LastSentAsync` takes the keys of tasks and answers with at most one `SentCommand` for each of them.
 

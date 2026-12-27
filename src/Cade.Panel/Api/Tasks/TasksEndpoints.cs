@@ -2,6 +2,7 @@ using Cade.Application.Panel.LiveView;
 using Cade.Application.Panel.Timelines;
 using Cade.Application.Ports.Panel;
 using Cade.Domain.Tasks;
+using Cade.Panel.Api.Commands;
 using Cade.Panel.Api.Runs;
 using Cade.Panel.Hosting;
 using Microsoft.Extensions.Options;
@@ -19,8 +20,8 @@ internal static class TasksEndpoints
     }
 
     public static async Task<IResult> TaskAsync(
-        long key, IPanelQueries queries, ISpanQueries spanQueries, RunEventLog log, IOptions<PanelOptions> options,
-        TimeProvider time, CancellationToken ct)
+        long key, IPanelQueries queries, ISpanQueries spanQueries, ICommandQueries commandQueries, RunEventLog log,
+        IOptions<PanelOptions> options, TimeProvider time, CancellationToken ct)
     {
         var held = await HeldRuns.ReadAsync(queries, log, HeldRuns.RunLimitOf(options), nightsListed: 1, ct);
 
@@ -37,7 +38,16 @@ internal static class TasksEndpoints
         var search = new SpanSearch(Runs: [.. detail.Runs.Select(row => row.Id)], Task: detail.Task.Id, Nights: []);
         var spans = await spanQueries.ListTracesAsync(search, ct);
 
-        var attempts = AttemptDto.ListFor(detail, unfinished, spans, time.GetUtcNow());
-        return Results.Ok(new TaskResponseDto(Line: TaskLineDto.For(detail.Task), Spec: detail.Spec, Attempts: attempts));
+        var sent = await commandQueries.LastSentAsync([detail.Task.Key], ct);
+        var notes = await commandQueries.ListNotesAsync(detail.Task.Key, ct);
+        var now = time.GetUtcNow();
+
+        var answer = new TaskResponseDto(
+            Line: TaskLineDto.For(detail.Task),
+            Spec: detail.Spec,
+            Attempts: AttemptDto.ListFor(detail, unfinished, spans, now),
+            Commands: CommandOffer.Of(detail.Task, sent.GetValueOrDefault(detail.Task.Key), now),
+            Notes: [.. notes.Select(NoteDto.For)]);
+        return Results.Ok(answer);
     }
 }
