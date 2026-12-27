@@ -283,6 +283,7 @@ own lines, so a trial writes that line into the text of the issue.
 |---|---|
 | `success` | Prints `success.jsonl`, writes one line that names the branch to `/workspace/fake-change.txt` and exits 0 |
 | `nochange` | Prints `success.jsonl` and exits 0 |
+| `question` | Prints `success.jsonl`, writes a question of two lines to `/handoff/question.md` and exits 0. It changes nothing in the workspace and asks again in every later run |
 | `many` | Prints `success.jsonl`, writes one line that names the branch and the run kind to each of the seven files `/workspace/fake-change-1.txt` to `/workspace/fake-change-7.txt` and exits 0. The seven files break a size limit of six production files, the limit of the sample project and of Claushh, and the limit of five of the playground |
 | `leak` | Writes the value of `$CLAUDE_CODE_OAUTH_TOKEN` to `/workspace/leak.txt`, prints `success.jsonl` and exits 0. It makes the secret scan find a token in the commit |
 | `fail` | Prints `failure.jsonl` and exits 1 |
@@ -391,8 +392,8 @@ The line of the prompt that picks a scenario is no scenario either and has no ca
 
 To add a scenario, add a method to `RunScenario` that changes one thing of the world, write the test in
 `RunScenarioTests` with the usual three parts and name it as a sentence. A scenario that needs a new agent behavior
-needs a case in `fake-claude.sh` and in `ScriptedSandboxRuntime`. `RunScenarioDockerTests` runs four of the same cases and a review run
-against the real container.
+needs a case in `fake-claude.sh` and in `ScriptedSandboxRuntime`. `RunScenarioDockerTests` runs four of the same cases, a review run
+and a run whose task picks the scenario `question` against the real container.
 
 ### Task pipeline
 

@@ -58,6 +58,10 @@ case "$scenario" in
   nochange)
     cat /opt/fake-claude/success.jsonl
     ;;
+  question)
+    cat /opt/fake-claude/success.jsonl
+    printf 'Which database should the report read from?\nThe task names two.\n' > /handoff/question.md
+    ;;
   many)
     cat /opt/fake-claude/success.jsonl
     for i in 1 2 3 4 5 6 7; do
