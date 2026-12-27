@@ -604,8 +604,8 @@ The window is read after it ended, so a comment that a bot posted inside it as a
 the text it has then. The two times come from different clocks. GitHub dates the texts and the database sets `state_since`,
 so the database server runs with NTP time.
 
-When a text counts, `IDeliveryLedger.RecordReviewRoundAsync` writes these things in one transaction, see
-[Task queue](task-queue.md#review-rounds).
+When a text counts and no fix of the page waits, `IDeliveryLedger.RecordReviewRoundAsync` writes these things in one
+transaction, see [Task queue](task-queue.md#review-rounds).
 
 | What | Content |
 |---|---|
@@ -643,9 +643,14 @@ task. `ReviewWindow.ListensToOwner` says which it is. The host is asked for the 
 A command that still waits in the outbox may not be on GitHub yet, so `ReviewRounds` could miss it. `ClosedReviewWindowsAsync`
 therefore lists no window while a `post_command` action of the task's attempt is `pending`, whatever the command says.
 
-Three gaps remain. A `/fix` written between the read of the comments and the start of the round is older than the new
-`state_since` and gets no reply. A command that is written to the outbox after the windows were listed, and is not among
-the comments read, is not applied either. And while the poller does not read the repository, for example because
+A fix from the page can also be written after the windows were listed. So `RecordReviewRoundAsync` locks the row of the
+task and looks again before it writes. A `post_command` of the kind `fix` of the task's attempt, written at or after
+`state_since` and `pending` or `done`, makes it write nothing and answer `FixWaits`. `ReviewRounds` then logs the line of a
+window that is left, and a later pass reads the window again.
+
+Three gaps remain. A `/fix` that the owner types on GitHub between the read of the comments and the start of the round is
+older than the new `state_since` and gets no reply. A fix from the page that was posted and that the poller never applies
+keeps the window unread. And while the poller does not read the repository, for example because
 `Cade:Intake:Repositories` no longer lists it, a waiting `/fix` keeps the window unread.
 
 A pull request gets one round at most, whatever its window held, because `review_rounds` has one row per task and pull

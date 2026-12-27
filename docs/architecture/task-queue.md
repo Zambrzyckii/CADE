@@ -577,16 +577,21 @@ row names the task.
 
 `RecordReviewRoundAsync` takes the `ReviewRound`, the appendix for the spec and the actions. It runs in one transaction.
 
-1. It inserts the `review_rounds` row with `on conflict (task_id, pull_request_number) do nothing`. When the pull request
+1. It locks the row of the task with `for update`. `EnqueueForTaskAsync` takes the same lock, so a command of the page is
+   either stored before the next step looks, or is checked against the task as this transaction leaves it.
+2. It looks for a `post_command` row of the task and its attempt whose payload has the kind `fix`, whose `status` is
+   `pending` or `done` and whose `created_at` is not before `state_since`. When there is one, it writes nothing, not even a
+   `review_rounds` row, and the result is `FixWaits`.
+3. It inserts the `review_rounds` row with `on conflict (task_id, pull_request_number) do nothing`. When the pull request
    already has a row, it returns `Recorded` and changes nothing.
-2. A round without a text ends here. The row is kept with `started` false, and the result is `Recorded`.
-3. One update moves the task from `delivered` to `queued` when its `merge_state` is `open` and its `pull_request_number` is
+4. A round without a text ends here. The row is kept with `started` false, and the result is `Recorded`.
+5. One update moves the task from `delivered` to `queued` when its `merge_state` is `open` and its `pull_request_number` is
    the one of the round. It appends the appendix to `spec`, sets `state_since` and `available_at` to `now()`, clears
    `status_reason`, sets `continuation_source` to `external_review` and sets `max_attempt` to `attempt` plus 3 with the
-   constant `RetryGrant`. The check and the move are one statement, so an owner command that locked the row first wins.
-4. When the update matched no row, the task has moved on. The row gets `started` false, no action is written, and the
+   constant `RetryGrant`. An owner command that locked the row before step 1 has moved the task by now, so it wins.
+6. When the update matched no row, the task has moved on. The row gets `started` false, no action is written, and the
    result is `TaskMovedOn`.
-5. Otherwise it writes the actions with the attempt of the task, with the same insert as `TransitionAsync`, and the result
+7. Otherwise it writes the actions with the attempt of the task, with the same insert as `TransitionAsync`, and the result
    is `Started`.
 
 `owner_commands` holds no row for a round, because it holds the owner's words alone.
@@ -646,6 +651,7 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | The task has an open merge decision and the attempt makes no proposal | `DeliverAsync` delivers and leaves the row as it is |
 | The task moved on between the read of its review window and the record of the round | `RecordReviewRoundAsync` returns `TaskMovedOn`, the row stays with `started` false, no action is written, and the pull request gets no other round |
 | A pull request already has a `review_rounds` row | `RecordReviewRoundAsync` returns `Recorded` and changes nothing |
+| A fix of the page is `pending` or `done` for the attempt when its round is recorded | `RecordReviewRoundAsync` returns `FixWaits` and writes nothing, so a later pass reads the window again |
 | The plan run of a split has no recorded split | `ProposeSplitAsync` throws `InvalidOperationException`, the task stays `running` and nothing is written |
 | The id of a new task is already used by a task with another source or external id | `InvalidInputException` with `Task <id> already exists for another issue or file.`, and nothing is inserted |
 | A file task has the id of an issue task | `InvalidInputException`, and nothing is inserted |

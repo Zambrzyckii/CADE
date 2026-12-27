@@ -442,16 +442,77 @@ public sealed class MergeObserverTests : IAsyncLifetime
         await AssertWindowLeftForAFixAsync();
     }
 
+    [Theory]
+    [InlineData("pending", true)]
+    [InlineData("done", false)]
+    public async Task A_fix_written_after_the_comments_were_listed_holds_the_window(string status, bool reviewed)
+    {
+        var task = await DeliveredIssueTaskAsync();
+        if (reviewed)
+        {
+            var reviewer = new HostUser(ListedReviewer, "reviewer");
+            _host.AddComment(1, new IssueCommentSnapshot(1, reviewer, "Rename it.", DateTimeOffset.UtcNow.AddMinutes(-10)));
+        }
+
+        var outbox = new PostgresOutboxStore(_database.DataSource);
+        _host.BeforeListComments = async () =>
+        {
+            await outbox.EnqueueForTaskAsync(task, 2, TaskState.Delivered, [FixOfThePage()], Ct);
+            await Scalar("update outbox_actions set status = @status", new { status });
+        };
+
+        await _observer.ObserveOnceAsync(Ct);
+
+        await AssertWindowLeftForAFixAsync();
+        Assert.Equal("delivered", await Scalar("select status from tasks"));
+    }
+
+    [Fact]
+    public async Task A_round_waits_for_a_fix_that_is_being_written()
+    {
+        var task = await DeliveredIssueTaskAsync();
+        await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
+        await using var writing = await connection.BeginTransactionAsync(Ct);
+        await connection.ExecuteAsync("select id from tasks for update", transaction: writing);
+        await connection.ExecuteAsync(
+            """
+            insert into outbox_actions (task_id, attempt, seq, type, idempotency_key, payload)
+            values (@task, 2, 1, @type, 'first', @payload::jsonb)
+            """,
+            new
+            {
+                task = task.Value,
+                type = OutboxActionTypeNames.Name(OutboxActionType.PostCommand),
+                payload = OutboxPayloadCodec.Serialize(FixOfThePage().Payload),
+            },
+            writing);
+        var round = new ReviewRound(task, new PullRequestNumber(1), DateTimeOffset.UtcNow, [], "");
+
+        var recording = _deliveries.RecordReviewRoundAsync(round, "", [], Ct);
+        const string Waiting =
+            "select count(*)::text from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'";
+        while (!recording.IsCompleted && await Scalar(Waiting) == "0")
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(20), Ct);
+        }
+
+        await writing.CommitAsync(Ct);
+
+        Assert.Equal(ReviewRoundResult.FixWaits, await recording);
+        Assert.Equal("0", await RoundsAsync());
+    }
+
+    private static PurposedOutboxAction FixOfThePage() => new(
+        OutboxActionType.PostCommand,
+        new PostCommandPayload(Repository, new IssueNumber(1), OwnerCommandKind.Fix, "/fix rename the field"),
+        OutboxPurpose.For("form", "first"));
+
     [Fact]
     public async Task A_command_that_is_not_posted_yet_holds_the_window()
     {
         var task = await DeliveredIssueTaskAsync();
-        var command = new PurposedOutboxAction(
-            OutboxActionType.PostCommand,
-            new PostCommandPayload(Repository, new IssueNumber(1), OwnerCommandKind.Fix, "/fix rename the field"),
-            OutboxPurpose.For("form", "first"));
         var outbox = new PostgresOutboxStore(_database.DataSource);
-        var written = await outbox.EnqueueForTaskAsync(task, 2, TaskState.Delivered, [command], Ct);
+        var written = await outbox.EnqueueForTaskAsync(task, 2, TaskState.Delivered, [FixOfThePage()], Ct);
         Assert.Equal(new OutboxWriteResult.Written(1), written);
 
         await _observer.ObserveOnceAsync(Ct);

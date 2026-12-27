@@ -161,7 +161,8 @@ blocked tasks (step 6).
    `pending` is not among them. For each one it reads `externalReviewers` of the project policy. Without a reviewer it does
    nothing. Otherwise it reads the comments of the pull request, and when a `/fix` of
    the owner waits there it logs one line and leaves the window for a later pass. Else it reads the reviews and the review
-   comments too, records the round, which may queue the task again, and logs one line, see
+   comments too, records the round, which may queue the task again, and logs one line. A record that answers `FixWaits`
+   writes nothing and logs the line of a window that is left, see
    [Task pipeline](task-pipeline.md#the-external-review-round). It runs after step 3, so a pull request that this pass
    recorded as merged or closed gets no round. A failure for one window is logged as a warning with the secrets redacted,
    and the pass goes on with the next window. Whether a window ended is decided with the `TimeProvider` of the
@@ -449,6 +450,8 @@ others need nothing. [Testing](testing.md) says how to run them.
 | `A_typed_fix_holds_the_window` | a `/fix` of the owner on the pull request of a delivered issue task whose window ended gives no round and one line that a `/fix` waits |
 | `A_fix_of_the_panel_holds_the_window` | the same `/fix` with the marker of a `post_command` key of the task and its attempt does the same |
 | `A_command_that_is_not_posted_yet_holds_the_window` | without a comment, a `pending` `post_command` of the attempt gives no round, and once the action is `failed` the next pass records it |
+| `A_fix_written_after_the_comments_were_listed_holds_the_window` | a fix of the page that is written while the comments are listed, `pending` for a round that would start and `done` for one that would only be recorded, leaves no `review_rounds` row and the task `delivered`, with the line that a `/fix` waits |
+| `A_round_waits_for_a_fix_that_is_being_written` | a record that meets an open transaction which holds the row of the task and writes a fix waits for it and answers `FixWaits` |
 
 `WorkerHostTests` builds a host on the services of `PipelineFixture` and adds `AddCadeQueue`, `AddWorkerLoops` and
 `AddMirrorLock` through its configure hook, with a configuration that lists no intake repository. No test calls `RemoveAllAsync` of `DockerSandboxRuntime`, because it would

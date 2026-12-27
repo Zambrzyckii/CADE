@@ -78,6 +78,12 @@ public sealed class ReviewRounds(
             Request: FixBriefs.ForExternalReview(texts));
         var result = await ledger.RecordReviewRoundAsync(
             round, SpecAppendix.ForExternalReview(texts), round.Started ? StartedActionsFor(window) : [], ct);
+        if (result == ReviewRoundResult.FixWaits)
+        {
+            Log.ReviewWindowLeft(logger, window.PullRequestNumber.Value, window.Task.Value);
+            return;
+        }
+
         Log.ReviewWindowRead(logger, window.PullRequestNumber.Value, window.Task.Value, texts.Count, result);
     }
 

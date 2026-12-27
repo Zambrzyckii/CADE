@@ -361,9 +361,9 @@ decision of each action.
 #### `review_rounds`
 
 One row per task and pull request whose window for external review was read. `RecordReviewRoundAsync` of the delivery
-ledger writes it, whether or not the window held a text. `ClosedReviewWindowsAsync` leaves out a task that has a row for its
-pull request, so each pull request gets one round at most. The claim reads `request`, see
-[Task queue](task-queue.md#review-rounds).
+ledger writes it, whether or not the window held a text, and writes none while a fix of the page waits.
+`ClosedReviewWindowsAsync` leaves out a task that has a row for its pull request, so each pull request gets one round at
+most. The claim reads `request`, see [Task queue](task-queue.md#review-rounds).
 
 | Column | Meaning |
 |---|---|

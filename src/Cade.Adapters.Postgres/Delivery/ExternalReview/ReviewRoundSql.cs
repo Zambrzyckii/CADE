@@ -2,6 +2,7 @@ using Cade.Adapters.Postgres.Connection;
 using Cade.Adapters.Postgres.Outbox;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Delivery.ExternalReview;
+using Cade.Application.Intake.Commands;
 using Cade.Application.Outbox;
 using Cade.Application.Queue;
 using Cade.Domain.Repositories;
@@ -14,6 +15,8 @@ namespace Cade.Adapters.Postgres.Delivery.ExternalReview;
 
 internal static class ReviewRoundSql
 {
+    private static readonly string[] WrittenNames = [OutboxStatusNames.Pending, OutboxStatusNames.Done];
+
     internal static async Task<IReadOnlyList<ReviewWindow>> ClosedWindowsAsync(
         NpgsqlConnection connection, DateTimeOffset closedBefore, CancellationToken ct)
     {
@@ -49,6 +52,34 @@ internal static class ReviewRoundSql
             PullRequestNumber: new PullRequestNumber(row.PullRequestNumber),
             StateSince: TaskSql.ToUtc(row.StateSince),
             ListensToOwner: row.ListensToOwner))];
+    }
+
+    internal static async Task LockTaskAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, TaskKey task, CancellationToken ct)
+    {
+        await connection.ExecuteAsync(
+            """select id from tasks where id = @taskId for update""", new { taskId = task }, transaction, ct);
+    }
+
+    internal static async Task<bool> HasWrittenFixAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, TaskKey task, CancellationToken ct)
+    {
+        return await connection.QuerySingleAsync<bool>(
+            """
+            select exists (
+                select 1 from outbox_actions a join tasks t on t.id = a.task_id and t.attempt = a.attempt
+                where t.id = @taskId and a.type = @postCommand and a.payload ->> 'kind' = @fix
+                  and a.status = any(@written) and a.created_at >= t.state_since)
+            """,
+            new
+            {
+                taskId = task,
+                postCommand = OutboxActionTypeNames.Name(OutboxActionType.PostCommand),
+                fix = OwnerCommandKindNames.Name(OwnerCommandKind.Fix),
+                written = WrittenNames,
+            },
+            transaction,
+            ct);
     }
 
     internal static async Task<bool> InsertRoundAsync(
