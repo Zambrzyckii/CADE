@@ -122,8 +122,8 @@ failed span has the status `Error` and no description. The reason stays where CA
 lead there. For a delivery this holds only in part, see
 [The delivery belongs to the attempt](#the-delivery-belongs-to-the-attempt).
 
-With an endpoint or with kept days, `HttpClient` adds a `traceparent` header to a request that `GitHubRepositoryHost`
-sends while a span is current. The header holds a trace id and a span id and no secret, and CADE does not suppress it.
+With an endpoint or with kept days, `HttpClient` adds a `traceparent` header to a request that `GitHubRepositoryHost` or
+`GitHubItemHost` sends while a span is current. The header holds a trace id and a span id and no secret, and CADE does not suppress it.
 
 ### The export
 

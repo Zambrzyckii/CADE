@@ -37,7 +37,8 @@ queue records in `Queue/` with `LeaseLostException` in `Queue/Leases/`, `OutboxA
 the secret scan policy and the pull request body, and the prompt template. The folder `Outbox/Commands/`
 holds `PostCommandHandler` with its `PostCommandPayload`, and `CommandMarker`, the marker of a command of the owner, see
 [Outbox](outbox.md#idempotency-keys). The folder `RepositoryCopy/` holds `WatchedRepository`, `RepositoryReading`,
-`CopyState`, `ChecksDue` and `CopyIntervals`, see [Repository copy](repository-copy.md). It also holds the run flow,
+`CopyState`, `ChecksDue`, `CopyIntervals`, `RepositoryCopyOptions`, `RepositoryCopier` and `CopyReport`, see
+[Repository copy](repository-copy.md). It also holds the run flow,
 which is
 `RunService`, `RunPreparation`, `RunPipeline`, `RunFinalizer` and `ProvenanceFactory`, the types they pass around
 (`RunRequest` with its cases `ImplementRequest`, `FixRequest`, `ContinueRequest`, `ReviewRequest`, `PlanRequest`,
@@ -118,7 +119,7 @@ exception, their classes are in their `Hosting` namespace.
 
 | Project | Class | Extension methods |
 |---|---|---|
-| `Cade.Application` | `ApplicationServiceCollectionExtensions` | `AddCadeApplication`, `AddCadeQueue`, `AddCadeIntake`, `AddCadePanel`, `AddMirrorLock`, `AddRequiredSecret` |
+| `Cade.Application` | `ApplicationServiceCollectionExtensions` | `AddCadeApplication`, `AddCadeQueue`, `AddCadeIntake`, `AddCadeRepositoryCopy`, `AddCadePanel`, `AddMirrorLock`, `AddRequiredSecret` |
 | `Cade.Adapters.ClaudeCode` | `ClaudeCodeServiceCollectionExtensions` | `AddClaudeCodeAgent` |
 | `Cade.Adapters.Docker` | `DockerServiceCollectionExtensions` | `AddDockerSandbox` |
 | `Cade.Adapters.Local` | `LocalServiceCollectionExtensions` | `AddFileStorage`, `AddGitWorkspaces`, `AddGitHarness` |

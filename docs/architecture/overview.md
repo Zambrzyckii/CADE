@@ -11,7 +11,8 @@ the process, the three commands, the task file and the exit codes, and then foll
 `src/Cade.Application/Runs/RunService.cs`, which runs one task from a prepared input to a saved record. The command line
 and the composition root are in `src/Cade.Worker`. A run ends after the secret scan with the outcome `Committed`, and the
 push and the pull request are outbox actions that `TaskPipeline` writes, see [Task pipeline](task-pipeline.md). Before delivery, the pipeline verifies the commit, asks a reviewer and starts at most two fix runs, see [Verification ladder](verification-ladder.md#how-the-stages-drive-the-ladder). Then the policy gate puts the change in a category, labels the pull request and holds a workflow change, see [Trust ladder](trust-ladder.md). The
-projects of the solution and the rules between them are in [Solution](solution.md).
+projects of the solution and the rules between them are in [Solution](solution.md). The worker can also keep a
+[repository copy](repository-copy.md), the issues, pull requests and labels of each watched repository in the database.
 
 ## How it works
 
@@ -31,6 +32,7 @@ flowchart LR
         IP[Issue poller]
         NL[Night loop]
         NL --> RS
+        RC[Repository copier]
     end
     QS -->|claim, transition| T
     RP -->|take back expired leases| T
@@ -38,6 +40,7 @@ flowchart LR
     OB -->|push, pull request| G[GitHub]
     OB -->|claim actions| T
     MO -->|read pull request state| G
+    RC -->|read items, labels and checks| G
     MO -->|record merged or closed| T
     IP -->|read the owner's issues| G
     IP -->|enqueue, close| T
@@ -57,7 +60,7 @@ writes a command or a stop of the owner to the database, see [Panel](panel.md#co
 
 | Command | What it does |
 |---|---|
-| `cade worker` | Applies the database migrations, starts the startup sweep, the queue slots, the reaper, the outbox dispatcher and the merge observer, and the issue poller and the night loop when `Cade:Intake:Repositories` lists a repository. It runs until Ctrl+C or SIGTERM |
+| `cade worker` | Applies the database migrations, starts the startup sweep, the queue slots, the reaper, the outbox dispatcher and the merge observer, and the issue poller and the night loop when `Cade:Intake:Repositories` lists a repository, with the repository copier beside them when `Cade:RepositoryCopy:PollSeconds` is above 0. It runs until Ctrl+C or SIGTERM |
 | `cade enqueue --repo <owner/name> --task <file> --base <branch> [--priority <n>]` | Checks the task file, the repository, the base branch and the harness files, and inserts the task. It prints `task <id> (<row id>): queued`, or `task <id> (<row id>): already exists, <state>` when the id is known |
 | `cade retry <task>` | Moves a task from `needs_human` back to `queued` with three more attempts. It prints `task <id>: queued again`, `no task <id>` or `task <id> is <state>, only needs_human can be retried` |
 
@@ -200,8 +203,8 @@ in the owner and `_` in the owner.
 keys that `AddClaudeCodeAgent` and `AddGitHubDelivery` register with `AddRequiredSecret` from a file that only the owner can access and returns them
 as a `SecretSet`. `RunPreparation` loads the set, `RunAgentStep` hands it to `AgentRunner`, and
 `ClaudeCodeCli.BuildCommand` takes the Claude token from it with `ClaudeCodeSecretKeys.OAuthToken`.
-`GitHubRepositoryHost` takes the GitHub token with `GitHubSecretKeys.Token`. The Claude token goes into the sandbox
-environment, the GitHub token is used by the orchestrator only. `ISecretStore.TryRead` is the one entry point for a
+`GitHubRepositoryHost` and `GitHubItemHost` take the GitHub token with `GitHubSecretKeys.Token`. The Claude token goes into
+the sandbox environment, the GitHub token is used by the orchestrator only. `ISecretStore.TryRead` is the one entry point for a
 caller with a fallback. Those callers are `SecretRedaction.For`, `GatedStage`, `OutboxDispatcher` and `FailureText` of
 the [panel](panel.md#a-request-that-fails).
 `SecretsFileStore.TryRead` returns false with the message of a file that is missing, that group or others can access or
@@ -273,7 +276,7 @@ then archives the leftover workspace like any other. The task goes on as usual.
 
 | Extension | Project |
 |---|---|
-| `AddCadeApplication`, `AddCadeQueue`, `AddCadeIntake` | `Cade.Application` |
+| `AddCadeApplication`, `AddCadeQueue`, `AddCadeIntake`, `AddCadeRepositoryCopy` | `Cade.Application` |
 | `AddClaudeCodeAgent` | `Cade.Adapters.ClaudeCode` |
 | `AddDockerSandbox` | `Cade.Adapters.Docker` |
 | `AddFileStorage`, `AddGitWorkspaces` | `Cade.Adapters.Local` |
@@ -285,7 +288,7 @@ then archives the leftover workspace like any other. The task goes on as usual.
 | `AddKafkaRunEvents` | `Cade.Adapters.Kafka` |
 
 `AddCommand` registers `AddWorkerLoops`, the four hosted services of the worker and two more, for intake and for the night, when a
-repository is configured, only for `cade worker`, so `enqueue` and `retry` start no loop. `RunCommandAsync` then runs the command on the built host. The adapter types are `internal`, so the
+repository is configured, and one for the repository copy when its poll time is above 0 too, only for `cade worker`, so `enqueue` and `retry` start no loop. `RunCommandAsync` then runs the command on the built host. The adapter types are `internal`, so the
 Worker can reach them only through these extensions. Each extension binds and validates its own section of the
 configuration, see [Configuration](../operations/configuration.md).
 

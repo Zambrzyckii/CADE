@@ -2,12 +2,42 @@
 
 ## Purpose
 
-The repository copy holds the issues, pull requests and labels of a repository in CADE's own database. The port
-`IRepositoryCopyStore` in `src/Cade.Application/Ports/Repositories/IRepositoryCopyStore.cs` writes it. `AddPostgres`
-registers the port, and nothing calls it yet. `IItemHost` reads the items from the repository host, see
-[Items of a repository](git-delivery.md#items-of-a-repository).
+The repository copy holds the issues, pull requests and labels of each watched repository in CADE's own database. The
+watched repositories are those of `Cade:Intake:Repositories`. `RepositoryCopier` in
+`src/Cade.Application/RepositoryCopy/RepositoryCopier.cs` reads them through `IItemHost`, see
+[Items of a repository](git-delivery.md#items-of-a-repository), and writes them through the port `IRepositoryCopyStore`
+in `src/Cade.Application/Ports/Repositories/IRepositoryCopyStore.cs`. The worker runs it in a loop once
+`Cade:RepositoryCopy:PollSeconds` is above 0.
 
 ## How it works
+
+### The pass
+
+`RepositoryCopier.CopyOnceAsync(ct)` makes one pass and returns a `CopyReport`. It reads the secrets once and asks
+`IRepositoryHost.IdentityAsync` for the owner. It removes the copies of repositories that are not watched. Then it takes
+the watched repositories one after another, and takes the time once for each.
+
+1. It reads the state of the copy with `FindStateAsync`. The reading is full when the copy was never read in full, or when
+   at least `FullEvery` has passed since `full_read_at`.
+2. A full reading asks `ListOpenItemsAsync`, `ListChangedItemsAsync` from `ClosedFor` ago, `ListOpenPullRequestsAsync`
+   and `ListLabelsAsync`. It keeps every open item and every other item that was closed within `ClosedFor`. An item
+   without a close time counts from its last change. It records them with `RecordFullReadingAsync`.
+3. Any other reading asks `ListChangedItemsAsync` from `Overlap` before `read_at`, and then `ListOpenPullRequestsAsync`.
+   It keeps everything and records it with `RecordReadingAsync`.
+4. Where two lists hold the same number, the later list wins. The pull request list is the last, so a pull request is
+   stored with its detail.
+5. It asks `ListChecksDueAsync`, reads each due check with `ChecksOfAsync` and records it with `RecordChecksAsync`. A read
+   that throws `UnavailableException` is recorded as not read and logged.
+
+Any other failure of one repository is recorded with `RecordFailureAsync` and logged, and the next repository is read.
+The secrets are redacted from its message. A cancellation ends the pass.
+
+| `CopyReport` | What it counts |
+|---|---|
+| `Repositories` | the repositories that were read without a failure |
+| `Items` | the snapshots that were recorded, also those of a repository whose checks failed afterwards |
+| `ChecksRead` | the check readings that answered |
+| `Failed` | the repositories that failed |
 
 ### Tables
 
@@ -37,7 +67,7 @@ The records of the port are in `src/Cade.Application/RepositoryCopy/`.
 | `ChecksDue` | an item and the head commit whose checks are to be read |
 | `CopyIntervals` | `FullEvery` of one hour, `Overlap` of two minutes, `ClosedFor` of thirty days and `ChecksEvery` of ten minutes |
 
-The store uses `ChecksEvery`. Nothing reads the other three intervals yet.
+The store uses `ChecksEvery` and the copier uses the other three.
 
 ### The contract of the port
 
@@ -114,12 +144,41 @@ hold too.
 - `changed_at` is less than `ChecksEvery` behind `now`.
 - `checks_read_at` is at least `ChecksEvery` behind `now`.
 
+### What it costs
+
+| Reading | Requests for one repository |
+|---|---|
+| A pass between two full readings | 2, or more when a list has more than 100 rows |
+| A full reading | 4, or more when a list has more than 100 rows |
+| The checks of one pull request | 2, or more when the commit has more than 100 check runs |
+
+With `PollSeconds` at 60 a repository costs about 122 requests an hour for its lists and labels while each list fits in
+one page of 100, which is 59 passes of 2 and one full reading of 4. The checks of an open pull request of the owner are read on every pass while one of
+them runs and for ten minutes after the pull request changed, which is 120 requests an hour. Otherwise they cost 12 an
+hour. The user of the token is asked once for each token in the life of the process.
+
+## Configuration
+
+`RepositoryCopyOptions` binds the section `Cade:RepositoryCopy`. `AddCadeRepositoryCopy` registers it with
+`RepositoryCopier` and validates it when the host starts.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `PollSeconds` | 0 | How long the copier loop waits after each pass. 0 starts no copier. Otherwise from 30 to 3600 |
+
+A value outside that rule gives `Cade:RepositoryCopy:PollSeconds must be 0 or from 30 to 3600.` The loop also needs an
+entry in `Cade:Intake:Repositories`. While the loop does not run, also after that list is emptied, the copy stays as it
+is.
+
 ## Failure modes
 
 | Situation | What happens |
 |---|---|
-| The database cannot be reached | The store throws `TransientException`, see [Database](database.md#failure-modes) |
-| A stored `head_sha` of a due pull request is no commit id | `ListChecksDueAsync` throws `StoredDataException` with the table `repository_items` and the key `<owner>/<name>#<number>` |
+| The database cannot be reached | The store throws `TransientException`, see [Database](database.md#failure-modes). The pass ends and the loop logs `The repository copier loop failed and goes on` |
+| The secrets or the user of the token cannot be read | The pass ends before the first repository, the loop logs it and the copy stays |
+| A list or the labels of one repository cannot be read | The failure is stored with the repository and logged as `Copy of <repository> failed: <message>`. The items stay and the next repository is read |
+| The checks of one commit cannot be read | `checks` is null with its time, `Checks of pull request <number> of <repository> not read: <message>` is logged and the repository does not fail |
+| A stored `head_sha` of a due pull request is no commit id | `ListChecksDueAsync` throws `StoredDataException` with the table `repository_items` and the key `<owner>/<name>#<number>`, and the repository fails |
 
 ## Tests
 
@@ -139,3 +198,20 @@ and carries the Postgres trait.
 | `Checks_are_due_while_they_can_change` | each of the five conditions makes a pull request due, and one that meets none is not |
 | `Checks_of_another_account_or_a_closed_pull_request_are_never_due` | those and a pull request without a head are never due |
 | `A_check_reading_without_a_status_is_stored_as_not_read` | `checks` is null while the commit and the time are stored |
+
+`RepositoryCopierTests` in `tests/Cade.Tests/Application/RepositoryCopy/` runs the copier on
+`PostgresRepositoryCopyStore`, `FakeItemHost` and `FakeRepositoryHost` and carries the Postgres trait.
+
+| Test | What it proves |
+|---|---|
+| `The_first_pass_is_a_full_reading` | the items and the labels are stored |
+| `A_later_pass_asks_only_for_what_changed` | the changed list is asked from two minutes before the first reading, and the open list and the labels are not asked again |
+| `A_full_reading_comes_again_after_an_hour` | the open list and the labels are asked again after 61 minutes |
+| `An_item_closed_long_ago_is_not_kept` | an item closed 31 days ago gets no row |
+| `The_pull_request_list_wins_over_the_issue_list` | the row has the head and both branches |
+| `A_failing_repository_is_recorded_and_the_next_one_is_read` | the failure is stored without the token and the second repository has its items |
+| `Checks_that_cannot_be_read_are_stored_as_not_read` | `checks` is null with its time and the repository does not fail |
+| `A_repository_that_left_the_settings_loses_its_copy` | its copy is gone after the pass |
+
+`RepositoryCopyOptionsTests` in the same folder needs nothing. `Zero_and_thirty_to_an_hour_are_valid` and
+`Any_other_number_is_refused` prove the rule of `PollSeconds`.

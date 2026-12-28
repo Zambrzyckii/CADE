@@ -759,16 +759,22 @@ requests or 80 waiting tasks. A task whose issue lost its label costs 60 as well
 The filed issues that wait with `agent:proposed` cost 60 together for each repository, and an open one without both labels
 costs 60 of its own.
 
+The [repository copy](repository-copy.md#what-it-costs) draws on the same limit, and the formula and the numbers above leave
+it out. With `Cade:RepositoryCopy:PollSeconds` at 60, one repository costs about 122 requests an hour for its lists and
+labels while each list fits in one page of 100, and each open pull request of the owner 12 for its checks, or 120 while one of them runs or for ten minutes
+after the pull request changed. With one repository and 10 such pull requests that is about 242 more requests an hour, and
+1322 while all of them are read on every pass.
+
 ## Configuration
 
 `IntakeOptions` binds the section `Cade:Intake`. `AddCadeIntake` validates it when the host starts. The default has no
-repository, and then neither the issue poller nor the night loop is registered. The night loop goes through the same list,
-see [Worker](worker.md#night-loop).
+repository, and then the issue poller, the night loop and the repository copier are not registered. The night loop goes
+through the same list, see [Worker](worker.md#night-loop), and so does the copier, see [Repository copy](repository-copy.md).
 
 | Key | Default | Meaning |
 |---|---|---|
 | `PollSeconds` | 60 | How often `IssuePollerService` runs a pass. It must be at least 30 |
-| `Repositories` | empty | The repositories to read, and to sweep in the night. Each entry has a `Repository` as `<owner>/<name>` and a `BaseBranch`, which is `main` by default |
+| `Repositories` | empty | The repositories to read, to sweep in the night and, when `Cade:RepositoryCopy:PollSeconds` is above 0, to copy. Each entry has a `Repository` as `<owner>/<name>` and a `BaseBranch`, which is `main` by default |
 
 An environment variable enables a repository, for example `Cade__Intake__Repositories__0__Repository=Zambrzyckii/Claushh`.
 [Setup](../operations/setup.md#enable-intake-for-a-repository) has the steps.
