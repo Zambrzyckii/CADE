@@ -6,7 +6,7 @@ namespace Cade.Tests.Domain.Runs.Record;
 public sealed class RunResultTests
 {
     private static RunResult With(params string[] errors) =>
-        new(RunOutcome.OrchestratorError, errors, DateTimeOffset.UnixEpoch, TimeSpan.Zero);
+        new(RunOutcome.OrchestratorError, errors, DateTimeOffset.UnixEpoch, TimeSpan.Zero, null);
 
     [Fact]
     public void No_errors_give_null() => Assert.Null(With().Error);

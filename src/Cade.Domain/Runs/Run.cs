@@ -1,6 +1,7 @@
 using Cade.Domain.Agents;
 using Cade.Domain.Jobs;
 using Cade.Domain.Repositories;
+using Cade.Domain.Runs.AgentDocuments;
 using Cade.Domain.Runs.Record;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
@@ -52,6 +53,8 @@ public sealed class Run
 
     public RunOutcome? Outcome { get; private set; }
 
+    public AgentDocumentOutcome? Document { get; private set; }
+
     public IReadOnlyList<string> Errors => _errors;
 
     public RunIdentity Identity =>
@@ -80,6 +83,9 @@ public sealed class Run
     public void RecordTelemetry(AgentTelemetry agent) => Telemetry = Once(Telemetry, agent, "agent result");
 
     public void RecordCommit(CommitId commit) => Commit = Once(Commit, commit, "commit");
+
+    public void RecordDocument(AgentDocumentOutcome document) =>
+        Document = Document is null ? document : throw AlreadyRecorded("document");
 
     public void Finish(RunOutcome outcome, string? error = null)
     {
