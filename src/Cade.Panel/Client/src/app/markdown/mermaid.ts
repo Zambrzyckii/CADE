@@ -1,26 +1,62 @@
-const kinds = [
-  { id: 'flowchart', loader: () => import('@mermaid-js/diagram-flowchart') },
-  { id: 'sequence', loader: () => import('@mermaid-js/diagram-sequence') },
-  { id: 'state', loader: () => import('@mermaid-js/diagram-state') },
-  { id: 'class', loader: () => import('@mermaid-js/diagram-class') },
-  { id: 'er', loader: () => import('@mermaid-js/diagram-er') },
-];
+const drawingMs = 5000;
+const queueMs = 20000;
 
-let loading: ReturnType<typeof load> | undefined;
-let drawings = 0;
+let worker: Worker | undefined;
+let last: Promise<unknown> = Promise.resolve();
+let waiting = 0;
+let spentMs = 0;
 
-export async function draw(text: string): Promise<string> {
-  loading ??= load();
-  const mermaid = await loading;
-
-  drawings++;
-  const { svg } = await mermaid.render(`cade-diagram-${drawings}`, text);
-  return svg;
+export function draw(text: string, replaced: AbortSignal): Promise<string> {
+  waiting++;
+  const drawn = drawInTurn(last, text, replaced);
+  last = drawn.catch(() => undefined);
+  return drawn;
 }
 
-async function load() {
-  const { default: mermaid } = await import('@mermaid-js/mermaid-base');
-  mermaid.initialize({ securityLevel: 'stricter', theme: 'dark', output: { cssVariables: false } });
-  await mermaid.registerPlugins(kinds);
-  return mermaid;
+async function drawInTurn(before: Promise<unknown>, text: string, replaced: AbortSignal): Promise<string> {
+  try {
+    await before;
+
+    const limitMs = Math.min(drawingMs, queueMs - spentMs);
+    if (replaced.aborted || limitMs <= 0) {
+      throw new Error('The diagram is not drawn');
+    }
+
+    const started = performance.now();
+    try {
+      return await drawInWorker(text, limitMs);
+    } finally {
+      spentMs += performance.now() - started;
+    }
+  } finally {
+    waiting--;
+    if (waiting === 0) {
+      spentMs = 0;
+    }
+  }
+}
+
+function drawInWorker(text: string, limitMs: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const drawer = (worker ??= new Worker(new URL('./drawing', import.meta.url), { type: 'module' }));
+    const fail = () => {
+      clearTimeout(timer);
+      drawer.terminate();
+      worker = undefined;
+      reject(new Error('The diagram was not drawn'));
+    };
+    const timer = setTimeout(fail, limitMs);
+
+    drawer.onerror = fail;
+    drawer.onmessage = ({ data }: MessageEvent<string | null>) => {
+      if (data === null) {
+        fail();
+        return;
+      }
+
+      clearTimeout(timer);
+      resolve(data);
+    };
+    drawer.postMessage(text);
+  });
 }

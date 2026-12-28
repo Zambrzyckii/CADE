@@ -45,7 +45,7 @@ export class Diagram {
     this.failed.set(false);
 
     try {
-      const drawing = await draw(text);
+      const drawing = await draw(text, replaced);
       if (replaced.aborted) {
         return;
       }

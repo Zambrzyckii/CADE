@@ -584,11 +584,19 @@ no picture.
 #### Diagrams
 
 `cade-diagram` in `src/app/markdown/diagram.ts` shows a block of the language `mermaid`, and `draw` in `mermaid.ts`
-draws it with Mermaid 13. It draws flowcharts, sequence diagrams, state diagrams, class diagrams and entity relationship
-diagrams. The package of the flowchart also draws a text that starts with `swimlane`. Any other kind fails.
+hands its text to a Web Worker that runs `drawing.ts`. Mermaid 13 runs in that worker only, and the page imports nothing
+of it. It draws flowcharts, sequence diagrams, state diagrams, class diagrams and entity relationship diagrams. The
+package of the flowchart also draws a text that starts with `swimlane`. Any other kind fails.
 
-The code of Mermaid is no part of the first bundle. The first call of `draw` loads `@mermaid-js/mermaid-base`, calls
-`initialize` once and registers the five kinds, each with a loader of its package. `initialize` gets three settings.
+The code of Mermaid is in the files of the worker, so none of it is in the first bundle. The first text of a worker
+makes it load `@mermaid-js/mermaid-base`, call `initialize` once and register the five kinds, each with a loader of its
+package. The policy allows the worker, because `script-src` is `'self'`, and the worker runs under the policy of the
+answer that carries its script.
+
+The builder of Angular bundles the worker, and `tsconfig.app.json` leaves `drawing.ts` out. `npm run build` checks that
+file first with `tsc -p tsconfig.worker.json`, which gives it the types of a worker and gives them to no other file.
+
+`initialize` gets three settings.
 
 | Setting | What it does |
 |---|---|
@@ -596,24 +604,36 @@ The code of Mermaid is no part of the first bundle. The first call of `draw` loa
 | `theme: 'dark'` | The dark colours, unless the text chooses another theme |
 | `output: { cssVariables: false }` | The colours are written into the drawing itself |
 
-The drawing is shown as a picture. `render` of Mermaid gives it as a string of SVG and adds nothing to the page. The
-component makes a `Blob` of the type `image/svg+xml` from the string and shows an `img` with a `blob:` address of it. A
-browser runs no script inside a picture and lets it load nothing, and no markup of the drawing enters the page. The
-component revokes the address when the block gets another text and when the component goes.
+The worker draws one text at a time, in the order of the calls. One drawing has 5 seconds from the moment the worker
+gets the text, which includes the start of the worker and the loading of Mermaid. All drawings that wait in one go share
+20 seconds. The sum counts the time spent drawing and starts again at zero when no drawing is left. A drawing never has
+more than what is left of the 20 seconds, and when they are used up, every text that still waits is rejected without
+being drawn. A text whose block is gone or has another text by its turn is not drawn either. A drawing that has started
+runs to its end or to its limit.
+
+A worker that has drawn a text is kept for the next one. A drawing that gives no picture ends its worker, and the next
+text gets a new one. That holds for a text that Mermaid refuses, for a drawing over its time and for a worker that
+cannot start or reports an error.
+
+The drawing is shown as a picture. `render` of Mermaid gives it as a string of SVG, which the worker sends to the page.
+The component makes a `Blob` of the type `image/svg+xml` from the string and shows an `img` with a `blob:` address of
+it. A browser runs no script inside a picture and lets it load nothing, and no markup of the drawing enters the page.
+The component revokes the address when the block gets another text and when the component goes.
 
 While a drawing is on its way, the page shows the text of the block as code. A block that cannot be drawn keeps that
 text, with the sentence "The diagram could not be drawn, so its text is shown." above it. That happens for a text with a
-mistake, for another kind, for a text over a limit and for a drawing that the browser cannot show.
+mistake, for another kind, for a text over a limit, for a drawing over its time, for a text that the 20 seconds leave
+undrawn and for a drawing that the browser cannot show.
 
-The files of Mermaid are loaded when a diagram first needs them. A new publish of the panel gives them new names, so a
-page that stayed open over it cannot load a file that it does not have yet. A diagram that needs such a file shows its
-text with that sentence until the page is loaded again.
+The worker and the files of Mermaid are loaded when a diagram first needs them. A new publish of the panel gives them
+new names, so a page that stayed open over it cannot load a file that it does not have yet. A diagram that needs such a
+file shows its text with that sentence until the page is loaded again.
 
 Mermaid refuses a text of more than 50,000 characters, of more than 5,000 edges, 10,000 nodes or 100 levels of nesting,
 and a drawing of more than 4,000,000 characters. A text cannot raise these limits or change the security level, but it
-can choose its theme, its font and its layout. The limits do not bound the time. A drawing holds the page while it is
-made, and the drawings of one page follow each other, so their times add up. Some short texts that pass every limit hold
-the page for many seconds, such as a dense graph with the layout `swimlane`.
+can choose its theme, its font and its layout. The limits of Mermaid do not bound the time, and some short texts that
+pass every one of them take many seconds, such as a dense graph with the layout `swimlane`. The two times above bound
+it, and the page stays usable while the worker draws.
 
 ### The read side
 
