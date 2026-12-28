@@ -2,12 +2,13 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, input } from '@angular/core';
 
 import { lostPictureWords } from '../shared/document-words';
+import { Diagram } from './diagram';
 import { MarkdownInline } from './inline';
 import type { Block } from './nodes';
 
 @Component({
   selector: 'cade-md-blocks',
-  imports: [MarkdownInline, NgTemplateOutlet],
+  imports: [Diagram, MarkdownInline, NgTemplateOutlet],
   template: `
     @for (block of blocks(); track $index) {
       @switch (block.kind) {
@@ -38,6 +39,9 @@ import type { Block } from './nodes';
         }
         @case ('lost') {
           <p class="soft">{{ lostPictureWords }} {{ block.text }}</p>
+        }
+        @case ('diagram') {
+          <cade-diagram [text]="block.text" />
         }
         @case ('quote') {
           <blockquote><cade-md-blocks class="contents" [blocks]="block.blocks" /></blockquote>

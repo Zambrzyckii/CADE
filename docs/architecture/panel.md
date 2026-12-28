@@ -524,9 +524,10 @@ when a poll brings another attempt, which also takes the refusal away.
 #### A text of an agent
 
 A text of an agent, a reason and a title reach the page through the text binding of Angular only, which is `{{ }}` or
-`[textContent]`. That holds for a text that is shown as [Markdown](#markdown) too. Nothing in the client sets HTML. CI
-fails when the sources name `innerHTML`, `outerHTML`, `insertAdjacentHTML` or `bypassSecurityTrust`. It also fails when
-they name `DOMParser`, `createContextualFragment`, `srcdoc`, `document.write`, `new Function` or `eval(`.
+`[textContent]`. That holds for a text that is shown as [Markdown](#markdown) too, with one exception. A block of the
+language `mermaid` is drawn as a picture, see [Diagrams](#diagrams). Nothing in the client sets HTML. CI fails when the
+sources name `innerHTML`, `outerHTML`, `insertAdjacentHTML` or `bypassSecurityTrust`. It also fails when they name
+`DOMParser`, `createContextualFragment`, `srcdoc`, `document.write`, `new Function` or `eval(`.
 
 #### Markdown
 
@@ -543,7 +544,7 @@ input `breaks` of `cade-markdown` turns that off.
 | `heading` | `h3` for depth 1, `h4` for depth 2 and `h5` for every deeper one |
 | `paragraph` | `p`. A paragraph that holds one picture and nothing else is drawn as that picture alone |
 | `text` in a block, as in an item of a tight list | its content, with no element around it |
-| `code` | `pre` with `code`, also for a block of the language `mermaid` |
+| `code` | `pre` with `code`. A block of the language `mermaid` is a [diagram](#diagrams) |
 | `blockquote` | `blockquote` |
 | `list` | `ol` or `ul`. An item of a task list has a tick, which a screen reader reads as "Done" or "Open" |
 | `table` | a `table` in a box that scrolls sideways, each cell with the side of its column |
@@ -579,6 +580,40 @@ hostile texts still pass these checks. Thousands of nested marks can hold the pa
 got, with or without a leading `pictures/`. The address of the picture is then `/api/runs/<id>/pictures/<name>`. Any
 other picture is a sentence that says it is not shown, with its words. The spec and a comment have no run, so they show
 no picture.
+
+#### Diagrams
+
+`cade-diagram` in `src/app/markdown/diagram.ts` shows a block of the language `mermaid`, and `draw` in `mermaid.ts`
+draws it with Mermaid 13. It draws flowcharts, sequence diagrams, state diagrams, class diagrams and entity relationship
+diagrams. The package of the flowchart also draws a text that starts with `swimlane`. Any other kind fails.
+
+The code of Mermaid is no part of the first bundle. The first call of `draw` loads `@mermaid-js/mermaid-base`, calls
+`initialize` once and registers the five kinds, each with a loader of its package. `initialize` gets three settings.
+
+| Setting | What it does |
+|---|---|
+| `securityLevel: 'stricter'` | A link or a picture address with a scheme or to another host is taken out of the drawing. A relative address and a raster `data:` picture stay |
+| `theme: 'dark'` | The dark colours, unless the text chooses another theme |
+| `output: { cssVariables: false }` | The colours are written into the drawing itself |
+
+The drawing is shown as a picture. `render` of Mermaid gives it as a string of SVG and adds nothing to the page. The
+component makes a `Blob` of the type `image/svg+xml` from the string and shows an `img` with a `blob:` address of it. A
+browser runs no script inside a picture and lets it load nothing, and no markup of the drawing enters the page. The
+component revokes the address when the block gets another text and when the component goes.
+
+While a drawing is on its way, the page shows the text of the block as code. A block that cannot be drawn keeps that
+text, with the sentence "The diagram could not be drawn, so its text is shown." above it. That happens for a text with a
+mistake, for another kind, for a text over a limit and for a drawing that the browser cannot show.
+
+The files of Mermaid are loaded when a diagram first needs them. A new publish of the panel gives them new names, so a
+page that stayed open over it cannot load a file that it does not have yet. A diagram that needs such a file shows its
+text with that sentence until the page is loaded again.
+
+Mermaid refuses a text of more than 50,000 characters, of more than 5,000 edges, 10,000 nodes or 100 levels of nesting,
+and a drawing of more than 4,000,000 characters. A text cannot raise these limits or change the security level, but it
+can choose its theme, its font and its layout. The limits do not bound the time. A drawing holds the page while it is
+made, and the drawings of one page follow each other, so their times add up. Some short texts that pass every limit hold
+the page for many seconds, such as a dense graph with the layout `swimlane`.
 
 ### The read side
 
