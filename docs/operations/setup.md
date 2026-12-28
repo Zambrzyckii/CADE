@@ -525,7 +525,10 @@ Any other exception, such as a Docker daemon that is down, also exits with 3, pr
 
 Every attempt that reaches the sandbox leaves a run directory `<DataRoot>/runs/<runId>/`, by default
 `~/.local/share/cade/runs/<runId>/`. It holds `record.json`, `transcript.jsonl` and `stderr.log`, described in
-[Run records](../architecture/run-records.md). The record of an agent run is missing only when
+[Run records](../architecture/run-records.md). The folder `handoff/`, when the run had one, holds what the agent wrote
+at `/handoff`, neither checked nor redacted, so read it with a plain viewer. The folder `document/` holds the checked
+and redacted copy of [a document of the agent](../architecture/run-records.md#the-document-of-an-agent) when one was
+kept. The record of an agent run is missing only when
 `IRunRecordStore.SaveAsync` itself fails. The task then goes to `needs_human` with the reason
 `could not save the run record: <message>`. A verifier run has a folder of its own,
 `<taskId>-<yyyyMMddHHmmss>-verify-<n>`, with the check output in `transcript.jsonl` and `stderr.log` and never a

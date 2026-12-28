@@ -2,6 +2,7 @@ using System.Collections;
 using Cade.Adapters.Local.Harness;
 using Cade.Adapters.Local.PackageLocks;
 using Cade.Adapters.Local.Runs;
+using Cade.Adapters.Local.Runs.AgentDocuments;
 using Cade.Adapters.Local.Secrets;
 using Cade.Adapters.Local.Storage;
 using Cade.Adapters.Local.WorkspaceGit;
@@ -39,6 +40,7 @@ public static class LocalServiceCollectionExtensions
         services.AddSingleton<IRunOutputStore, FileRunOutputStore>();
         services.AddSingleton<IRunRecordStore, FileRunRecordStore>();
         services.AddSingleton<IHandoffStore, FileHandoffStore>();
+        services.AddSingleton<IAgentDocumentStore, FileAgentDocumentStore>();
         return services;
     }
 

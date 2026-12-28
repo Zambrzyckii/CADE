@@ -108,7 +108,8 @@ internal static class SampleRun
         outcome,
         errors,
         new DateTimeOffset(2026, 12, 10, 8, 9, 10, TimeSpan.Zero),
-        TimeSpan.FromSeconds(95));
+        TimeSpan.FromSeconds(95),
+        null);
 
     public static RunRecord Record(RunOutcome outcome = RunOutcome.Committed, params string[] errors) =>
         new(Identity(), Provenance(), Agent(), Result(outcome, errors));

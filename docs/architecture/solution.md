@@ -12,15 +12,18 @@ of review alone.
 the new finding of a run, the commit author, the pull request draft, the workspace, its location and the result of
 archiving it, the task spec parser, the secret types, the agent events with the agent telemetry and the agent version,
 the harness version, the domain exceptions, `EnumNames<T>` with the name tables beside their enums (`TaskStateNames`,
-`TaskKindNames`, `TaskSourceNames`, `RunKindNames`, `RunOutcomeNames`, `PullRequestStateNames`, `MergeDecisionNames`,
-`MergeRecommendationNames`, `ReviewApprovalNames`, `FindingSourceNames`, `FindingVerdictNames`, `JobOutcomeNames` and
-`JobProgressNames`), and the run outcome with its rules. The run record is also there, with its four parts
-`RunIdentity`, `RunProvenance`, `AgentTelemetry` and `RunResult`, and so is the `Run` entity that collects the facts of
-one run. `Cade.Application` holds the ports `IAgentCli`, `IRunEvents`, `IRunEventSource`, `IRunOutput`,
+`TaskKindNames`, `TaskSourceNames`, `RunKindNames`, `RunOutcomeNames`, `AgentDocumentOutcomeNames`,
+`PullRequestStateNames`, `MergeDecisionNames`, `MergeRecommendationNames`, `ReviewApprovalNames`, `FindingSourceNames`,
+`FindingVerdictNames`, `JobOutcomeNames` and `JobProgressNames`), and the run outcome with its rules. The run record is
+also there, with its four parts `RunIdentity`, `RunProvenance`, `AgentTelemetry` and `RunResult`, and so is the `Run`
+entity that collects the facts of one run. The folder `Runs/AgentDocuments/` holds `AgentDocumentOutcome`,
+`AgentDocumentLimits`, `PictureName`, `PictureFormat` and `PictureFormats`. `Cade.Application` holds the ports
+`IAgentCli`, `IRunEvents`, `IRunEventSource`, `IRunOutput`,
 `IRunOutputStore`, `IRunRecordStore`, `IRunEvidenceStore`, `IFindingStore`, `IPanelQueries`, `ISpanQueries`,
 `IStatisticsQueries`, `ICommandQueries`, `ISandboxRuntime`, `ISecretStore`, `IWorkspaceStore`, `IWorkspaceGit`, `IPackageLockReader`,
 `IHarness`, `ICommitAuthorSource`, `IRepositoryHost`, `ISchemaMigrator`, `ITaskQueue`, `IDeliveryLedger`, `IIssueLedger`,
-`IRepositoryLock`, `IAutonomyPolicy`, `IHandoffStore`, `IOutboxClaim`, `IOutboxStore` and `ISpanStore`. `Cade.Application` keeps every
+`IRepositoryLock`, `IAutonomyPolicy`, `IHandoffStore`, `IAgentDocumentStore`, `IOutboxClaim`, `IOutboxStore` and
+`ISpanStore`. `Cade.Application` keeps every
 interface that an adapter project implements in its `Ports/` folder or a sub-folder of it, and it keeps an internal seam
 such as `IOutboxHandler`, `IRunStep`, `ITaskStage` or `ILadderRung` in the folder of its feature. It also holds the
 queue records in `Queue/` with `LeaseLostException` in `Queue/Leases/`, `OutboxActionTypeNames` in `Outbox/` and
@@ -31,14 +34,16 @@ holds `PostCommandHandler` with its `PostCommandPayload`, and `CommandMarker`, t
 `RunService`, `RunPreparation`, `RunPipeline`, `RunFinalizer` and `ProvenanceFactory`, the types they pass around
 (`RunRequest` with its cases `ImplementRequest`, `FixRequest`, `ContinueRequest`, `ReviewRequest`, `PlanRequest`,
 `SweepRequest` and `TriageRequest`, `PreparedRun`, `RunPreparationResult`, `RunServiceResult`, `RunContext`, `RunReport`
-and `StepResult`), and the seven steps that implement `IRunStep`. The folder `Runs/Events/` holds what turns a run into
+and `StepResult`), and the eight steps that implement `IRunStep`. The folder `Runs/Events/` holds what turns a run into
 [run events](run-events.md). The folder `Panel/LiveView/` holds `RunEventLog` with its `RunSummary`, which keeps the run
 events of the newest runs in memory, and `NoRunEventSource`, see [Run events](run-events.md#reading-the-stream). It also
 holds `LiveRuns`, and the folder `Panel/` holds the rows of `IPanelQueries`, see [Panel](panel.md). The folder
 `Panel/Timelines/` holds `SpanSearch`, with which `ISpanQueries` is asked, and `SpanKind`, `SpanKinds` and
 `SpanAttributes`, the names a reader of spans needs, see [Telemetry](telemetry.md#reading-spans). The folder
 `Panel/Statistics/` holds `StatisticsFacts` and the records of its facts, which `IStatisticsQueries` returns, see
-[Database](database.md#what-the-statistics-page-reads). The folder
+[Database](database.md#what-the-statistics-page-reads). The folder `Panel/AgentDocuments/` holds `AgentDocumentCopy` and
+`AgentPicture`, which `IAgentDocumentStore` returns, see
+[Run records](run-records.md#the-document-of-an-agent). The folder
 `Panel/Commands/` holds `SentCommand` and `TaskNote`, which `ICommandQueries` returns, see
 [Panel](panel.md#what-is-read-of-commands). The folder
 `Runs/Kinds/` holds `RunKindDefinition`, `RunKindShape`, `SkillNeed` and one sub-folder for each kind, where its
@@ -75,7 +80,7 @@ wrap `IWorkspaceStore`, see [Task queue](task-queue.md#mirror-lock). The adapter
 |---|---|
 | `Cade.Adapters.ClaudeCode` | `ClaudeCodeCli` behind `IAgentCli`, the stream parser in the folder `StreamJson`, the schemas and readers of the structured answers in the folder `Answers`, and the secret key of the Claude token |
 | `Cade.Adapters.Docker` | `DockerSandboxRuntime` behind `ISandboxRuntime`, with its container factory, output reader, proxy environment and `DockerSandboxOptions` |
-| `Cade.Adapters.Local` | `SecretsFileStore` behind `ISecretStore`, `FileRunOutputStore` behind `IRunOutputStore`, `FileRunRecordStore` behind `IRunRecordStore`, `FileHandoffStore` behind `IHandoffStore`, `GitWorkspaceStore` behind `IWorkspaceStore`, `LibGit2WorkspaceGit` behind `IWorkspaceGit`, `NpmPackageLockReader` behind `IPackageLockReader`, `GitHarness` behind `IHarness`, `HarnessAutonomyPolicy` behind `IAutonomyPolicy` and `GitConfigCommitAuthor` behind `ICommitAuthorSource`, and a second `SecretsFileStore` for the database password file, registered under the service key `SecretStores.Postgres` |
+| `Cade.Adapters.Local` | `SecretsFileStore` behind `ISecretStore`, `FileRunOutputStore` behind `IRunOutputStore`, `FileRunRecordStore` behind `IRunRecordStore`, `FileHandoffStore` behind `IHandoffStore`, `FileAgentDocumentStore` behind `IAgentDocumentStore` in the folder `Runs/AgentDocuments`, `GitWorkspaceStore` behind `IWorkspaceStore`, `LibGit2WorkspaceGit` behind `IWorkspaceGit`, `NpmPackageLockReader` behind `IPackageLockReader`, `GitHarness` behind `IHarness`, `HarnessAutonomyPolicy` behind `IAutonomyPolicy` and `GitConfigCommitAuthor` behind `ICommitAuthorSource`, and a second `SecretsFileStore` for the database password file, registered under the service key `SecretStores.Postgres` |
 | `Cade.Adapters.GitHub` | `GitHubRepositoryHost` behind `IRepositoryHost` with its parts `GitHubPullRequests`, `GitHubIssues`, `GitHubIssueComments`, `GitHubIdentities` and `GitHubClients`, its `GitHubOptions`, and the secret key of the GitHub token |
 | `Cade.Adapters.Postgres` | `PostgresSchemaMigrator` behind `ISchemaMigrator` in the folder `Schema`, `PostgresTaskQueue` behind `ITaskQueue` in the folder `Queue`, `PostgresDeliveryLedger` behind `IDeliveryLedger` in the folder `Delivery`, `PostgresIssueLedger` behind `IIssueLedger` in the folder `Intake`, the three sharing the SQL helpers of `TaskSql` in `Queue`, `PostgresOutboxStore` and `PostgresOutboxClaim` behind `IOutboxStore` and `IOutboxClaim`, `PostgresRepositoryLock` behind `IRepositoryLock` in the folder `Workspaces`, `PostgresRunEvidenceStore` behind `IRunEvidenceStore`, `PostgresFindingStore` behind `IFindingStore` in the folder `Findings`, `PostgresJobLedger` behind `IJobLedger` in the folder `Night`, `PostgresPanelQueries` behind `IPanelQueries` in the folder `Panel`, `PostgresSpanStore` behind `ISpanStore` in the folder `Telemetry`, `PostgresSpanQueries` behind `ISpanQueries` in the folder `Panel/Timelines`, `PostgresStatisticsQueries` behind `IStatisticsQueries` in the folder `Panel/Statistics`, `PostgresCommandQueries` behind `ICommandQueries` in the folder `Panel/Commands`, `PostgresRunRecordStore`, which decorates `IRunRecordStore`, the data source factory, `PostgresOptions` and the secret key of the database password in the folder `Connection`, the migrations, `OutboxPayloadCodec` and `RunEvidenceCodec`, the two sharing the JSON options of `Json` in the folder `Jsonb` with `SpanJson`. The name tables it uses live beside their enums in `Cade.Domain` and `Cade.Application`, see [Database](database.md), [Task queue](task-queue.md), [Task states](task-states.md) and [Outbox](outbox.md) |
 | `Cade.Adapters.OpenTelemetry` | The export of the spans and metrics of the core over OTLP, `SpanStoreExporter` in the folder `SpanExport`, which hands finished spans to `ISpanStore`, and its `TelemetryOptions`. It implements no port, see [Telemetry](telemetry.md) |
@@ -211,8 +216,10 @@ the table above, and each rule lists three things.
 `ProjectRules.Allows` accepts an assembly that equals an allowed name or starts with it followed by a dot. That is how
 `Docker.DotNet` covers `Docker.DotNet.Handler.Abstractions` and the Worker's `Microsoft.Extensions` covers every
 hosting assembly. `ProjectRules.Abstractions` lists the seven assemblies that `Cade.Application` may reach through its
-two packages. The row of `Cade.Panel` allows `Microsoft.AspNetCore` and `Microsoft.Extensions`, because the check counts
-only the folder of `Microsoft.NETCore.App` as the framework.
+two packages. The row of `Cade.Panel` allows `Microsoft.AspNetCore`, `Microsoft.Extensions` and
+`Microsoft.Net.Http.Headers`, because the check counts only the folder of `Microsoft.NETCore.App` as the framework.
+`Microsoft.Net.Http.Headers` is an assembly of the ASP.NET Core shared framework whose name neither prefix covers, and
+`Results.Bytes` has a parameter of one of its types.
 
 | Test class | Test | What it checks |
 |---|---|---|

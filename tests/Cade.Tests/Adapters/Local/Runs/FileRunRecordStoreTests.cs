@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cade.Adapters.Local.Runs;
 using Cade.Domain.Runs;
+using Cade.Domain.Runs.AgentDocuments;
 using Cade.Domain.Runs.Record;
 
 namespace Cade.Tests.Adapters.Local.Runs;
@@ -12,7 +13,7 @@ public sealed class FileRunRecordStoreTests : IDisposable
     [
         "runId", "kind", "taskId", "repo", "baseBranch", "baseCommit", "repoCommit", "repoDirty", "harnessTree",
         "harnessDirty", "agentCli", "agentVersion", "model", "imageId", "runtime", "sessionId", "subtype", "isError", "numTurns",
-        "totalCostUsd", "toolCalls", "exitCode", "startedAt", "duration", "outcome", "error", "jobId"
+        "totalCostUsd", "toolCalls", "exitCode", "startedAt", "duration", "outcome", "error", "jobId", "document"
     ];
 
     private readonly TempDir _runs = new();
@@ -144,6 +145,24 @@ public sealed class FileRunRecordStoreTests : IDisposable
         Assert.Equal("Claude Code", document.AgentCli);
         Assert.Equal("2.1.340", document.AgentVersion);
         Assert.Equal(RunRecordDocument.From(record), document);
+    }
+
+    [Fact]
+    public async Task The_record_file_carries_the_document()
+    {
+        var record = SampleRun.Record();
+        record = record with { Result = record.Result with { Document = AgentDocumentOutcome.Linked } };
+
+        var path = await _store.SaveAsync(record, CancellationToken.None);
+
+        var text = await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken);
+        Assert.Contains("\"document\": \"Linked\"", text);
+        Assert.Equal(AgentDocumentOutcome.Linked, RunRecordDocument.Parse(text).Document);
+
+        var older = JsonNode.Parse(text)!.AsObject();
+        older.Remove("document");
+
+        Assert.Null(RunRecordDocument.Parse(older.ToJsonString()).Document);
     }
 
     private async Task<JsonDocument> SaveAndRead(RunRecord record) =>

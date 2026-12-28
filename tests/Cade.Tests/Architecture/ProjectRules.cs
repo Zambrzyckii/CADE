@@ -88,6 +88,7 @@ internal static class ProjectRules
                 "Cade.Adapters.Local",
                 "Microsoft.AspNetCore",
                 "Microsoft.Extensions",
+                "Microsoft.Net.Http.Headers",
             ]),
     ];
 

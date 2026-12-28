@@ -12,8 +12,8 @@ store writes `runs`, see [Run records](run-records.md#runs-table), and the run e
 `decisions` and the merge observer sets the decision of a `merge` row, see [Trust ladder](trust-ladder.md#shadow-decisions).
 The issue ledger sets the decision of an `approve_split` row when the owner answers a split, see
 [Task queue](task-queue.md#owner-commands).
-The queries of the panel read `tasks`, `issues`, `runs`, `decisions`, `findings` and `jobs` and never write, see
-[Panel](panel.md). The span store writes `spans` and the span queries read it, see [`spans`](#spans). The statistics
+The queries of the panel read `tasks`, `issues`, `runs`, `decisions`, `findings`, `jobs` and `outbox_actions` and never
+write, see [Panel](panel.md). The span store writes `spans` and the span queries read it, see [`spans`](#spans). The statistics
 queries read six tables and never write, see [What the Statistics page reads](#what-the-statistics-page-reads). The
 command queries read `tasks`, `issues`, `outbox_actions` and `owner_commands` and never write, see
 [What is read of commands](panel.md#what-is-read-of-commands). The panel itself writes only through
@@ -108,6 +108,8 @@ table `findings`, and with the verdicts of a triage also `outbox_actions.finding
 `0009_spans.sql` adds the table [`spans`](#spans).
 `0010_post_command.sql` adds the type `post_command` to `outbox_actions`, the action of a command of the owner, which the
 panel writes.
+`0011_agent_document.sql` adds the nullable column `runs.document`, how the document of the agent ended, see
+[Run records](run-records.md#the-document-of-an-agent).
 Table and column names are snake_case. Every enumeration is a `text` column with a `check` constraint that lists its values. A column that a later
 stage of CADE fills is named as such in the tables below.
 
@@ -248,6 +250,7 @@ run finalizes, so after a lost lease the task can be at a newer attempt while th
 | `error` | The error messages, or null |
 | `record_path` | Where `record.json` is |
 | `result` | A JSON document for a result that does not fit a column, null until something is stored. `PostgresRunEvidenceStore` writes it, see [Result document](#result-document) |
+| `document` | `kept`, `text_too_large`, `not_text`, `linked`, `too_many_pictures`, `picture_too_large`, `not_a_picture`, `picture_holds_secret` or `not_stored`, the values of the check `runs_document_check`. `AgentDocumentOutcomeNames` writes every `AgentDocumentOutcome`. Null for a run without a document |
 
 The check `runs_owner_check` needs exactly one of `task_id` and `job_id`, and `attempt` set when and only when `task_id`
 is. The partial index `runs_job` finds the runs of a job.
@@ -601,6 +604,9 @@ null and no constraint changes.
 `0010_post_command.sql` has no guard. It replaces `outbox_actions_type_check` with a check that also accepts
 `post_command`, so every existing row passes it.
 
+`0011_agent_document.sql` has no guard. It adds one nullable column without a default and its check
+`runs_document_check`, so every existing row holds null and passes it.
+
 Migrations are the one place where SQL is not a raw string literal next to the method that runs it. Every other
 statement is written in the adapter's code, in a raw string literal beside the method. The reason is readability.
 A statement that decides which task runs next and who owns it must be readable whole where it runs, not assembled
@@ -693,7 +699,7 @@ JSON `null` throws `its <what> is empty`.
 | `PostgresSpanQueriesTests` | a search by a task, by a run and by a night reads each picked trace whole and ordered by start, and an empty search reads nothing |
 | `PostgresStatisticsQueriesTests` | a pull request with several done actions is one fact at the earliest and a pending action is none, an answer is paired with the question of its own attempt and left out when that question has no `askedAt` or one later than the comment, a decided merge and a decided split are waits and an open merge and a filing are not, a decided pull request keeps the number of its own delivery, and a stage span is a fact while an `attempt` span and an unknown stage word are not |
 | `PostgresCommandQueriesTests` | the newest sent command of the attempt and the waiting period, no entry for a task without one, each status as its case, and the notes of a task in the order of the database clock, see [Panel](panel.md#tests) |
-| `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a decision before its proposal. On a database at `0004_retried_at.sql`, `0005_names_and_outcomes.sql`, `0006_stage_2_day.sql`, `0007_stage_2_night.sql`, `0008_outbox_traceparent.sql`, `0009_spans.sql` and `0010_post_command.sql` apply in this order, and the first fills `agent_cli`, `agent_version` and the `reviewed_sha` of the open decision only, keeps the decided one and makes a second open `merge` decision violate `decisions_open`, and its guard refuses an `approve_split` decision and leaves the database at `0004_retried_at.sql` |
+| `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a decision before its proposal. On a database at `0004_retried_at.sql`, `0005_names_and_outcomes.sql`, `0006_stage_2_day.sql`, `0007_stage_2_night.sql`, `0008_outbox_traceparent.sql`, `0009_spans.sql`, `0010_post_command.sql` and `0011_agent_document.sql` apply in this order, and the first fills `agent_cli`, `agent_version` and the `reviewed_sha` of the open decision only, keeps the decided one and makes a second open `merge` decision violate `decisions_open`, and its guard refuses an `approve_split` decision and leaves the database at `0004_retried_at.sql` |
 | `PostgresConnectionTests` | the data source connects with the password file, and the error for a wrong password does not contain it |
 
 `IntakeSchemaTests`, `StateSinceTests`, `PostgresSpanStoreTests`, `PostgresSpanQueriesTests`,

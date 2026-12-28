@@ -264,7 +264,7 @@ of these names, so a sidecar cannot replace them.
 | Label | `cade.run-id=<RunId>` |
 | Environment | `CLAUDE_CODE_OAUTH_TOKEN`, `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` from the `SandboxCommand`, the connection variable of every sidecar from `ActiveRunEnvironment.Variables`, `CADE_PROJECT` with `AgentRunRequest.Project` and `CADE_RUN_KIND` (`SandboxLayout.RunKindVariable`) with the `RunKindNames` name of `AgentRunRequest.Kind`, such as `implement`, `fix` or `review`. Every agent sandbox carries `CADE_PROJECT` and `CADE_RUN_KIND`. The Docker adapter adds the six proxy variables, see [Sandbox runtime](sandbox-runtime.md) |
 | Workspace | `AgentRunRequest.Workspace`, mounted at `/workspace`. Without one, nothing is mounted at `/workspace` and the folder stays the empty directory of the image, see [Review runs](#review-runs) |
-| Handoff | `AgentRunRequest.Handoff`, mounted at `/handoff` read-write. `RunAgentStep` creates the folder with `IHandoffStore.Create`, see [Harness](harness.md#the-handoff). The agent writes `handoff.md` there, and an implement run may also write `question.md`, which `RunningStage` reads after the run, see [Task pipeline](task-pipeline.md#questions). A sweep run writes `findings.jsonl` there, see [Sweep runs](#sweep-runs) |
+| Handoff | `AgentRunRequest.Handoff`, mounted at `/handoff` read-write. `RunAgentStep` creates the folder with `IHandoffStore.Create`, see [Harness](harness.md#the-handoff). The agent writes `handoff.md` there, and an implement run may also write `question.md`, which `RunningStage` reads after the run, see [Task pipeline](task-pipeline.md#questions). An implement or a fix run may also write `document.md` with a folder `pictures`, which `KeepDocumentStep` reads after the agent, see [Run records](run-records.md#the-document-of-an-agent). A sweep run writes `findings.jsonl` there, see [Sweep runs](#sweep-runs) |
 | Harness | `AgentRunRequest.Harness`, mounted at `/harness` read-only |
 | Memory, CPU | `MemoryBytes` and `Cpus` of `SandboxOptions`, passed as `ResourceLimits` |
 | Network | `ActiveRunEnvironment.Network`, the run network of the run, with `SandboxRole.Agent` |
@@ -373,6 +373,7 @@ so the prompt takes that text and the fix run never reads the handoff store. `Fi
 | `RunPreparation` | Renders `fix.md` with a `FixPrompt`, which adds `{{failure}}` and `{{handoff}}` to the task values |
 | `CreateWorkspaceStep` | Passes `FixRequest.Origin`, which is `WorkspaceOrigin.FromWorkspace(fix.Source, fix.Commit)`, in the `WorkspaceRequest`. The store clones the new workspace from the orchestrator git directory of the head run, at its agent branch, and checks that it is at the head commit |
 | `RunAgentStep` | Runs the agent with the agent profile, a new handoff folder and the sidecars of the project, as for an implement run |
+| `KeepDocumentStep` | Keeps a copy of the [document of the agent](run-records.md#the-document-of-an-agent), as for an implement run. A run whose agent failed or ran out of time never reaches this step, so it keeps no document |
 | `CommitChangesStep` | Commits what the agent changed. The parent of the new commit is the head commit, because the workspace starts there |
 | `ScanCommitStep` | Scans the commit for secrets, as for an implement run |
 | `FinishCommittedStep` | Ends the run with `Committed` |

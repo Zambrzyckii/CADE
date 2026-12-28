@@ -170,6 +170,18 @@ internal sealed class RunScenario : IAsyncDisposable
 
     public RunScenario AgentCommitsTheClaudeToken() => Script("leak");
 
+    public RunScenario AgentWritesADocument() => Script("document");
+
+    public RunScenario AgentWritesAHostileDocument() => Script("document-hostile");
+
+    public RunScenario AgentWritesADocumentWithTokens() => Script("document-token");
+
+    public RunScenario AgentWritesALargeDocument() => Script("document-large");
+
+    public RunScenario AgentWritesADocumentWithAnotherFile() => Script("document-other-kind");
+
+    public RunScenario AgentWritesADocumentWithALink() => Script("document-link");
+
     public RunScenario WorkspaceCannotBeCreated(string message)
     {
         _createFailure = message;

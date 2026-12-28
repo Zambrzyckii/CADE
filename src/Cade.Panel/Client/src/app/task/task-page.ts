@@ -3,10 +3,12 @@ import { ActivatedRoute } from '@angular/router';
 
 import type { CommandOffer, Note, RunLine, TaskLine, TaskResponse } from '../api/answers';
 import { polled } from '../api/polled';
+import { Markdown } from '../markdown/markdown';
 import { Avatar } from '../shared/avatar';
 import { BackLink } from '../shared/back-link';
 import { CommandBox } from '../shared/command-box';
 import { formWords } from '../shared/command-words';
+import { conversationWords, pullRequestLabel } from '../shared/document-words';
 import { Dots } from '../shared/dots';
 import { roleAtWork } from '../shared/roles';
 import { RunRow } from '../shared/run-row';
@@ -23,7 +25,7 @@ const retryHintWords =
 
 @Component({
   selector: 'cade-task-page',
-  imports: [Avatar, BackLink, CommandBox, Dots, RunRow, StopBar, Thread, TimelineView],
+  imports: [Avatar, BackLink, CommandBox, Dots, Markdown, RunRow, StopBar, Thread, TimelineView],
   templateUrl: './task-page.html',
 })
 export class TaskPage {
@@ -33,6 +35,7 @@ export class TaskPage {
   protected readonly missing = this.task.missing;
   protected readonly refresh = this.task.refresh;
   protected readonly timeWord = timeWord;
+  protected readonly conversationWords = conversationWords;
 
   protected readonly page = computed(() => {
     const answer = this.task.value();
@@ -40,12 +43,13 @@ export class TaskPage {
   });
 }
 
-function pageOf({ line, spec, attempts, commands, notes }: TaskResponse) {
+function pageOf({ line, spec, attempts, commands, notes, pullRequestText }: TaskResponse) {
   const tone = stateTone(line);
   const live = attempts.flatMap(attempt => attempt.runs).find(run => run.status === 'live');
   return {
     line,
     spec,
+    pullRequest: pullRequestOf(line, pullRequestText),
     tone,
     state: stateWord(line),
     where: whereWords(line.task.repository, line.task.issue),
@@ -54,6 +58,10 @@ function pageOf({ line, spec, attempts, commands, notes }: TaskResponse) {
     attempts: attempts.map(({ number, runs, timeline }) => ({ number, runs, timeline, started: startedWords(runs) })),
     conversation: conversationOf(line, commands, notes),
   };
+}
+
+function pullRequestOf({ pullRequest }: TaskLine, text: string | null) {
+  return text ? { label: pullRequestLabel(pullRequest), text } : null;
 }
 
 function conversationOf(line: TaskLine, offer: CommandOffer | null, notes: Note[]) {

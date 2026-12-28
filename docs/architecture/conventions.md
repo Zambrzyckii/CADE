@@ -29,10 +29,11 @@ type exists today.
   holds the checks of a request, the headers of an answer, the index page, the answer to a request that fails and the
   text that a log gets for an exception. `Api/` holds the route table of the API, `GitHubLinks`, which belongs to
   no page, `Timelines/`, which the task page and the Night page share, `Commands/`, which holds the two writes and the
-  offer of commands that the Decisions page and the task page share, and one folder for each page, which are `Now/`,
-  `Decisions/`, `Agents/`, `Nights/`, `Tasks/`, `Runs/` and `Statistics/`. A page folder holds the handlers of its
-  routes, the records of its answers and the rules that fill them, and the hub is in `Api/Runs/`. `Client/` holds the
-  Angular application, see [The client of the panel](#the-client-of-the-panel).
+  offer of commands that the Decisions page and the task page share, `AgentDocuments/`, which holds the routes of a
+  document of an agent, and one folder for each page, which are `Now/`, `Decisions/`, `Agents/`, `Nights/`, `Tasks/`,
+  `Runs/` and `Statistics/`. A page folder holds the handlers of its routes, the records of its answers and the rules
+  that fill them, and the hub is in `Api/Runs/`. `Client/` holds the Angular application, see
+  [The client of the panel](#the-client-of-the-panel).
 - Extension order in `Program.cs` is meaningful. An extension that needs another one registered first says so with a
   guard that throws with the name of the extension to call. Host reads (environment, current directory) happen inside
   factories, never at registration.
@@ -186,13 +187,13 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
 - A single-string value record follows one template. It has a private constructor, `Value`,
   `private static bool Follows(string value)`, `Parse` throwing
   `InvalidInputException("<Kind> '<value>' is invalid, <rule>.")`, `TryParse(value, out record, out rule)` only where a
-  caller needs it (`TaskId`, `TaskTitle`), `ToString` returning `Value`. A record whose rules each keep their own message
+  caller needs it (`TaskId`, `TaskTitle`, `PictureName`), `ToString` returning `Value`. A record whose rules each keep their own message
   has `private static string? RuleBrokenBy(string value)` in place of `Follows`, which returns the broken rule or null
   (`TaskTitle`, `PathGlob`, `AgentBranch`). A record with no rule has no `Follows` and no `Parse`, and its `For`
-  factories are its only builders (`SandboxName`, `RunNetworkName`). The seventeen records that follow the template are
+  factories are its only builders (`SandboxName`, `RunNetworkName`). The eighteen records that follow the template are
   `TaskId`, `RunId`, `CommitId`, `BranchName`, `RepositoryId`, `AgentBranch`, `SecretKey`, `WorkspaceLocation`,
   `TaskTitle`, `ProjectName`, `ImageReference`, `PathGlob`, `SandboxName`, `RunNetworkName`, `HarnessLocation`,
-  `HandoffLocation` and `WritableLabel`.
+  `HandoffLocation`, `WritableLabel` and `PictureName`.
   A positional record with no rule stays only for free text.
 - A constructor or factory call with more than five arguments, or with two adjacent arguments of the same type, names
   every argument.
@@ -241,7 +242,8 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
   and a template uses the control flow blocks `@if` and `@for`.
 - One component per file. A selector has the prefix `cade`, and only the root is `app-root`. A file is named after what
   it holds, such as `back-link.ts`, without a suffix for the kind of thing. The indent is two spaces.
-- A folder is one concern, which is `api/`, `shared/` or one page.
+- A folder is one concern, which is `api/`, `shared/`, one page, or one part that several pages share, such as
+  `markdown/`.
 - `api/answers.ts` holds every type of the answers of the panel. A type that only describes what one function or service
   gives stands in its file, as `Feed` in `run-feed.ts`.
 - A text is bound with `{{ }}` or `[textContent]`. Nothing sets HTML.
@@ -254,8 +256,8 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
 - A class is used under its name and is not restyled for one page, and a component has no styles of its own.
 - A button that only leads somewhere is a link with the classes of the button.
 - Nothing is loaded from another host.
-- The Angular packages, TypeScript and SignalR have exact versions in `package.json`, and `package-lock.json` pins the
-  rest.
+- The Angular packages, TypeScript, SignalR, `marked` and the Mermaid packages have exact versions in `package.json`, and
+  `package-lock.json` pins the rest.
 
 ## Scripts
 

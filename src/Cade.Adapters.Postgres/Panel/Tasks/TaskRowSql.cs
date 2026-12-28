@@ -1,6 +1,10 @@
 using Cade.Adapters.Postgres.Connection;
 using Cade.Adapters.Postgres.Delivery;
+using Cade.Adapters.Postgres.Outbox;
+using Cade.Adapters.Postgres.Outbox.Payloads;
 using Cade.Adapters.Postgres.Queue;
+using Cade.Application.Outbox;
+using Cade.Application.Outbox.PullRequests;
 using Cade.Application.Panel;
 using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
@@ -55,6 +59,29 @@ internal static class TaskRowSql
         connection.QuerySingleAsync<string>(
             """select spec from tasks where id = @taskId""", new { taskId = task }, snapshot, ct);
 
+    internal static async Task<string?> PullRequestTextAsync(
+        NpgsqlConnection connection, NpgsqlTransaction snapshot, TaskKey task, CancellationToken ct)
+    {
+        var row = await connection.QuerySingleOrDefaultAsync<PullRequestTextRow>(
+            """
+            select idempotency_key, payload::text as payload
+            from outbox_actions
+            where task_id = @taskId and type = @openPullRequest and status = @done
+            order by updated_at desc, id desc
+            limit 1
+            """,
+            new
+            {
+                taskId = task,
+                openPullRequest = OutboxActionTypeNames.Name(OutboxActionType.OpenPullRequest),
+                done = OutboxStatusNames.Done,
+            },
+            snapshot,
+            ct);
+
+        return row is null ? null : BodyOf(row);
+    }
+
     internal static TaskRow ToTask(TaskSelectRow row)
     {
         var link = TaskSql.StoredLink(key: row.Slug, number: row.PullRequestNumber, mergeState: row.MergeState);
@@ -87,6 +114,17 @@ internal static class TaskRowSql
                     ReviewApprovalNames.TryParse, table: RunsTable, key: row.NewestRunId!,
                     column: "result.verdict.decision", value: decision)
                 : null);
+    }
+
+    private static string BodyOf(PullRequestTextRow row)
+    {
+        var payload = OutboxPayloadCodec.Deserialize(row.IdempotencyKey, OutboxActionType.OpenPullRequest, row.Payload);
+        return payload switch
+        {
+            OpenPullRequestPayload open => open.Draft.Body,
+            UpdatePullRequestPayload update => update.Draft.Body,
+            _ => throw new InvalidOperationException($"Unknown pull request payload {payload.GetType().Name}."),
+        };
     }
 
     private static bool FailedChecks(TaskSelectRow row)

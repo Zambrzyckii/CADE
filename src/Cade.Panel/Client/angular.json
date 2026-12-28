@@ -58,6 +58,7 @@
               "src/statistics.css",
               "src/timeline.css",
               "src/commands.css",
+              "src/markdown.css",
               "src/overrides.css"
             ],
             "outputPath": "dist/cade-panel"
@@ -67,7 +68,7 @@
               "budgets": [
                 {
                   "type": "initial",
-                  "maximumWarning": "500kB",
+                  "maximumWarning": "600kB",
                   "maximumError": "1MB"
                 },
                 {

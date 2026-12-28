@@ -4,6 +4,7 @@
 |---|---|
 | Advisory lock | A Postgres lock that a connection takes by a number and holds until it releases it or closes. `MirrorLockedWorkspaceStore` holds one per repository around the mirror fetch |
 | Agent CLI | The command-line agent that works inside the sandbox. Claude Code today |
+| Agent document | The text with pictures that a writer leaves for the owner and that the worker copies into the record of the run |
 | Agent ref | The branch `agent/<task-id>`. It is the only kind of ref the orchestrator pushes |
 | Archived workspace | The folder of a run that did not deliver, written to a tar file under `kept/` and then deleted. Replaces "retained workspace" and "kept workspace". `IWorkspaceStore.Archive` writes it and returns an `ArchiveResult`, `Archived` or `NotArchived` |
 | Attempt | One claim of a task by a worker. The number only grows, and idempotency keys contain it |

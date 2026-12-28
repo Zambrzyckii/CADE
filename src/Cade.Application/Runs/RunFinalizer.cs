@@ -26,7 +26,7 @@ public sealed class RunFinalizer(
             run.Identity,
             provenance.For(context.Prepared, run.Telemetry, context.Request),
             run.Telemetry,
-            new RunResult(outcome, [.. run.Errors.Select(secrets.Redact)], run.StartedAt, duration));
+            new RunResult(outcome, [.. run.Errors.Select(secrets.Redact)], run.StartedAt, duration, run.Document));
 
         SaveResult save;
         try

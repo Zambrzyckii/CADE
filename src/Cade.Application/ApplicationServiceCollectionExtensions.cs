@@ -136,6 +136,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<RunService>();
         services.AddSingleton<CreateWorkspaceStep>();
         services.AddSingleton<RunAgentStep>();
+        services.AddSingleton<KeepDocumentStep>();
         services.AddSingleton<CommitChangesStep>();
         services.AddSingleton<ScanCommitStep>();
         services.AddSingleton<FinishCommittedStep>();

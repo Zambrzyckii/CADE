@@ -9,6 +9,7 @@ internal static class RoleWords
     public const string TriageRole = "triage";
 
     public const string CadeAuthor = "cade";
+    public const string AgentAuthor = "agent";
 
     private const string WriterRole = "writer";
     private const string SweepRole = "sweep";

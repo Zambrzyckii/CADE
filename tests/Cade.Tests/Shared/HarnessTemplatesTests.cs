@@ -9,6 +9,7 @@ using Cade.Domain.Findings;
 using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
+using Cade.Domain.Runs.AgentDocuments;
 using Cade.Domain.Tasks;
 
 namespace Cade.Tests.Shared;
@@ -141,6 +142,35 @@ public sealed class HarnessTemplatesTests
             SandboxLayout.QuestionFile, Harness.ReadPromptTemplate(PromptKind.Fix).Text, StringComparison.Ordinal);
         Assert.DoesNotContain(
             SandboxLayout.QuestionFile, Harness.ReadPromptTemplate(PromptKind.Review).Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Writer_templates_offer_the_document_with_its_limits()
+    {
+        var textLimit = $"{AgentDocumentLimits.MaxTextBytes / 1024} KiB";
+        var pictureCount = $"{AgentDocumentLimits.MaxPictures} pictures";
+        var pictureLimit = $"{AgentDocumentLimits.MaxPictureBytes / (1024 * 1024)} MiB";
+
+        foreach (var kind in new[] { PromptKind.Implement, PromptKind.Fix, PromptKind.Continue })
+        {
+            var text = Harness.ReadPromptTemplate(kind).Text;
+
+            Assert.Contains(SandboxLayout.DocumentFile, text, StringComparison.Ordinal);
+            Assert.Contains($"{SandboxLayout.PicturesPath}/", text, StringComparison.Ordinal);
+            Assert.Contains(textLimit, text, StringComparison.Ordinal);
+            Assert.Contains(pictureCount, text, StringComparison.Ordinal);
+            Assert.Contains(pictureLimit, text, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void Other_templates_never_name_the_document()
+    {
+        foreach (var kind in new[] { PromptKind.Review, PromptKind.Plan, PromptKind.Sweep, PromptKind.Triage })
+        {
+            Assert.DoesNotContain(
+                SandboxLayout.DocumentFile, Harness.ReadPromptTemplate(kind).Text, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

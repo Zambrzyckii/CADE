@@ -109,14 +109,15 @@ flowchart TD
     R --> L[RunPipeline]
     L --> S1[CreateWorkspaceStep]
     S1 --> S2[RunAgentStep]
-    S2 --> S3[CommitChangesStep]
-    S3 --> S4[ScanCommitStep]
-    S4 --> S5[FinishCommittedStep]
+    S2 --> S3[KeepDocumentStep]
+    S3 --> S4[CommitChangesStep]
+    S4 --> S5[ScanCommitStep]
+    S5 --> S6[FinishCommittedStep]
     S1 -. BranchMoved .-> F
     S2 -. TimedOut or AgentFailed .-> F
-    S3 -. NoChanges .-> F
-    S4 -. SecretDetected .-> F
-    S5 -->|Committed| F[RunFinalizer]
+    S4 -. NoChanges .-> F
+    S5 -. SecretDetected .-> F
+    S6 -->|Committed| F[RunFinalizer]
     L -. a cancel becomes Cancelled, any other exception OrchestratorError .-> F
     F --> F1[archive or discard the workspace, delete the git directory unless Committed]
     F1 --> F2[save the record with a token that cannot cancel]
@@ -159,6 +160,7 @@ of the code.
 |---|---|---|
 | `CreateWorkspaceStep` | `IRepositoryHost.CloneUrl`, `IWorkspaceStore.CreateAsync` | nothing, it attaches the workspace to the run. A continuation ends with `BranchMoved` when its branch no longer exists on the remote, when the branch no longer holds the last pushed commit because the mirror does not know that commit or the tip is neither that commit nor a descendant of it, or when git cannot find a branch, commit or object while the workspace store creates the workspace |
 | `RunAgentStep` | `AgentRunner`, `IHandoffStore.Create` | `TimedOut`, or `AgentFailed` when the agent did not finish cleanly |
+| `KeepDocumentStep` | `IAgentDocumentStore.Keep` | nothing, it records how a [document of the agent](run-records.md#the-document-of-an-agent) ended |
 | `CommitChangesStep` | `IWorkspaceGit.CommitChanges` with `PreparedRun.Author`, `TimeProvider` | `NoChanges` when the tree equals the base |
 | `ScanCommitStep` | `SecretScanPolicy.NeedlesFor`, `IWorkspaceGit.FindSecret` | `SecretDetected` with `secret found in commit: <label>` |
 | `FinishCommittedStep` | none | `Committed` |
@@ -237,7 +239,8 @@ differs and creates a pull request only when there is none. The gate actions lab
 
 ### Outcome
 
-The steps run in the order of the table and the first match wins.
+The steps run in the order of the table and the first match wins. `KeepDocumentStep` runs behind `RunAgentStep` and has
+no row, because it never ends a run.
 
 | Step | Check | Outcome | Workspace |
 |---|---|---|---|
@@ -327,7 +330,7 @@ log scopes, so a line shows the task, the attempt and during a run the run id.
 The scenarios in `tests/Cade.Tests/Application/Runs/RunScenarioTests.cs` are the executable specification of a run. Each
 name is a sentence about a run, and each body sets the world up, runs one task and checks the result. They run
 the real `RunService`, the real Local adapters and a `ScriptedSandboxRuntime`, so they need no Docker. The driver is
-`RunScenario`, see [Testing](testing.md). `RunScenarioDockerTests` runs four of the same cases against the image
+`RunScenario`, see [Testing](testing.md). `RunScenarioDockerTests` runs six of the same cases against the image
 `cade/fake-claude:test` and carries `[Trait("Category", "Docker")]`. A run pushes nothing and opens no pull request, and
 `FakeRepositoryHost` stands in for GitHub. The command line has its own tests, see [Testing](testing.md).
 `RunPreparationTests` uses `SpyRuntime`, which throws when a container is started.

@@ -61,7 +61,8 @@ internal sealed class PostgresPanelQueries(NpgsqlDataSource db, IRunEvidenceStor
 
         var spec = await TaskRowSql.SpecAsync(connection, snapshot, task, ct);
         var runs = await RunRowSql.OfTaskAsync(connection, snapshot, task, ct);
-        return new TaskDetail(TaskRowSql.ToTask(row), spec, [.. runs.Select(RunRowSql.ToRun)]);
+        var pullRequestText = await TaskRowSql.PullRequestTextAsync(connection, snapshot, task, ct);
+        return new TaskDetail(TaskRowSql.ToTask(row), spec, [.. runs.Select(RunRowSql.ToRun)], pullRequestText);
     }
 
     public async Task<RunRow?> FindRunAsync(RunId run, CancellationToken ct)

@@ -13,6 +13,7 @@ using Cade.Application.Telemetry;
 using Cade.Domain.Repositories;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
+using Cade.Domain.Runs.AgentDocuments;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 using LibGit2Sharp;
@@ -538,6 +539,62 @@ public sealed class RunScenarioTests
         Assert.Equal(ReviewApproval.RequestChanges, review.Report.Record.Telemetry?.Verdict?.Approval);
     }
 
+    [Fact]
+    public async Task A_document_of_the_agent_is_kept_with_its_picture()
+    {
+        await using var scenario = RunScenario.InProcess().AgentWritesADocument();
+
+        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
+
+        AssertCommitsTheFakeChangeAlone(scenario, run);
+        Assert.Equal(AgentDocumentOutcome.Kept, run.Record.Document);
+        var copy = Path.Combine(scenario.RunDirectoryOf(run), RunDirectoryLayout.DocumentFolder);
+        var text = File.ReadAllText(Path.Combine(copy, "document.md"));
+        Assert.StartsWith("# Paging for the list", text, StringComparison.Ordinal);
+        var fixture = Path.Combine(RepositoryRoot.Path, "tests", "Cade.Tests", "FakeClaude", "paging.png");
+        Assert.Equal(File.ReadAllBytes(fixture), File.ReadAllBytes(Path.Combine(copy, "pictures", "paging.png")));
+    }
+
+    [Fact]
+    public async Task A_token_in_a_document_is_not_copied()
+    {
+        await using var scenario = RunScenario.InProcess().AgentWritesADocumentWithTokens();
+
+        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(AgentDocumentOutcome.Kept, run.Record.Document);
+        var runDirectory = scenario.RunDirectoryOf(run);
+        var written = File.ReadAllText(Path.Combine(runDirectory, RunDirectoryLayout.HandoffFolder, "document.md"));
+        Assert.Contains(RunScenario.ClaudeToken, written, StringComparison.Ordinal);
+        Assert.Contains(ScriptedSandboxRuntime.MadeUpToken, written, StringComparison.Ordinal);
+        var copied = File.ReadAllText(Path.Combine(runDirectory, RunDirectoryLayout.DocumentFolder, "document.md"));
+        Assert.DoesNotContain(RunScenario.ClaudeToken, copied, StringComparison.Ordinal);
+        Assert.DoesNotContain(ScriptedSandboxRuntime.MadeUpToken, copied, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_refused_document_leaves_the_run_as_it_was()
+    {
+        await using var large = RunScenario.InProcess().AgentWritesALargeDocument();
+        await using var otherKind = RunScenario.InProcess().AgentWritesADocumentWithAnotherFile();
+        await using var linked = RunScenario.InProcess().AgentWritesADocumentWithALink();
+
+        await AssertRefusedAsync(large, AgentDocumentOutcome.TextTooLarge);
+        await AssertRefusedAsync(otherKind, AgentDocumentOutcome.NotAPicture);
+        await AssertRefusedAsync(linked, AgentDocumentOutcome.Linked);
+    }
+
+    [Fact]
+    public async Task A_run_without_a_document_records_none()
+    {
+        await using var scenario = RunScenario.InProcess().AgentEditsTheReadme();
+
+        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
+
+        Assert.Null(run.Record.Document);
+        Assert.False(Directory.Exists(Path.Combine(scenario.RunDirectoryOf(run), RunDirectoryLayout.DocumentFolder)));
+    }
+
     private static void AddSpanStore(IServiceCollection services, ISpanStore store)
     {
         var configuration = new ConfigurationBuilder()
@@ -565,5 +622,28 @@ public sealed class RunScenarioTests
     {
         using var gitDirectory = new Repository(scenario.GitDirectoryOf(run.Record.RunId));
         return gitDirectory.Branches[RunScenario.AgentBranchName].Commits.Count();
+    }
+
+    private static async Task AssertRefusedAsync(RunScenario scenario, AgentDocumentOutcome reason)
+    {
+        var run = await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
+
+        AssertCommitsTheFakeChangeAlone(scenario, run);
+        Assert.Equal(reason, run.Record.Document);
+        Assert.False(Directory.Exists(Path.Combine(scenario.RunDirectoryOf(run), RunDirectoryLayout.DocumentFolder)));
+    }
+
+    private static void AssertCommitsTheFakeChangeAlone(RunScenario scenario, ScenarioResult run)
+    {
+        Assert.Equal(RunOutcome.Committed, run.Outcome);
+        Assert.Equal(WorkspaceState.Deleted, run.Workspace);
+
+        using var gitDirectory = new Repository(scenario.GitDirectoryOf(run.Record.RunId));
+        var commit = gitDirectory.Branches[RunScenario.AgentBranchName].Tip;
+        var parent = Assert.Single(commit.Parents);
+        Assert.Equal(run.Record.BaseCommit, parent.Sha);
+        Assert.Equal(RunScenario.TaskTitle, commit.MessageShort);
+        var change = Assert.Single(gitDirectory.Diff.Compare<TreeChanges>(parent.Tree, commit.Tree));
+        Assert.Equal("fake-change.txt", change.Path);
     }
 }

@@ -99,7 +99,7 @@ marked, and its tree hash does not describe what actually ran.
 | `Identity` | `RunIdentity` | the `RunId`, the `TaskId`, the `RepositoryId`, the base `BranchName`, the base `CommitId`, which is `null` when the failure came before the workspace existed, the `RunKind`, the `JobKey` of the job that owns the run, which is `null` for the run of a task, and the attempt of the lease, which is `null` for the run of a job |
 | `Provenance` | `RunProvenance` | the `HarnessVersion`, the image id, the runtime name, the `AgentVersion` and the model |
 | `Telemetry` | `AgentTelemetry` | the session, the result line, the tool call count, the exit code and the `Termination`. It is `null` when the agent never started |
-| `Result` | `RunResult` | the `RunOutcome`, the list of error messages, the start time and the duration |
+| `Result` | `RunResult` | the `RunOutcome`, the list of error messages, the start time, the duration and how the document of the run ended |
 
 `RunKind` in `src/Cade.Domain/Runs/RunKind.cs` is `Implement`, `Review`, `Fix`, `Plan`, `Sweep` or `Triage`.
 `Run.Start` maps `Plan` to `RunRole.Plan`, whose id ends in `-plan-<sequence>`, and `Sweep` and `Triage` to the roles of
@@ -135,7 +135,7 @@ indented, and an enum is written as its name, for example `"outcome": "NoChanges
 the order of the file, under the names of the properties of `RunRecordDocument`. The first letter is lower case in
 the file.
 
-Seven changes of `record.json` need a reader of the file to change.
+Eight changes of `record.json` need a reader of the file to change.
 
 - The field `kind`, written right after `runId`, is new.
 - The outcome `Committed` replaces the earlier outcome of a run that opened a pull request. The run now ends after the
@@ -148,8 +148,9 @@ Seven changes of `record.json` need a reader of the file to change.
 - The fields `agentCli` and `agentVersion` replace `claudeVersion`.
   `RunRecordDocument.Parse(json)` still reads an older file with `claudeVersion` and no `agentVersion`, as the CLI
   `Claude Code` with that version.
-- The field `jobId`, written last, is new, so the file has 27 fields. `RunRecordDocument.Parse(json)` reads an older file
-  without it as a run of a task.
+- The field `jobId` is new. `RunRecordDocument.Parse(json)` reads an older file without it as a run of a task.
+- The field `document`, written last, is new, so the file has 28 fields. `RunRecordDocument.Parse(json)` reads an older
+  file without it as a run without a document.
 
 | Field | Taken from | Meaning |
 |---|---|---|
@@ -180,6 +181,7 @@ Seven changes of `record.json` need a reader of the file to change.
 | `Outcome` | `Result.Outcome` | One of the outcomes below |
 | `Error` | `Result.Errors` | The error messages joined as described below, or `null` when there are none |
 | `JobId` | `Identity.Job` | The key of the job that owns the run, a number, or `null` for the run of a task. Nothing reads it at this commit |
+| `Document` | `Result.Document` | How the [document of the agent](#the-document-of-an-agent) ended, written as the name of the `AgentDocumentOutcome`, for example `Kept`, or `null` for a run without a document |
 
 `SessionId`, `Subtype`, `IsError`, `NumTurns` and `TotalCostUsd` have the same meaning as the fields of
 `SessionStarted` and `SessionFinished` in [Agent run](agent-run.md).
@@ -314,6 +316,7 @@ store, see below.
 | `transcript.jsonl` | `FileRunOutputStore`, one line per stdout line of the sandbox, noise included |
 | `stderr.log` | `FileRunOutputStore`, one line per stderr line of the sandbox |
 | `handoff/` | `FileHandoffStore.Create`, a folder that the sandbox sees at `/handoff`. The agent writes `handoff.md` into it, see [Harness](harness.md#the-handoff) |
+| `document/` | `IAgentDocumentStore.Keep`, the checked and redacted copy of a document of the agent, see [The document of an agent](#the-document-of-an-agent) |
 
 A verifier run has a directory of the same kind. `VerifierRunner` opens the same output store for the verifier run id, and
 the directory then holds `transcript.jsonl` with the stdout lines of every check, one after the other, and `stderr.log`.
@@ -330,6 +333,66 @@ record. In the record, `Runtime` is `docker`, `AgentVersion` is the version from
 the image, or the whole image reference when it has no tag, and `Model` is the model from the init line or else the
 configured one. `Duration` is the time of the
 whole run, and `BaseCommit` is empty when the failure came before the workspace existed.
+
+### The document of an agent
+
+An agent can leave a document for the owner. It is the file `document.md` in the handoff folder, with its pictures in
+the folder `pictures` beside it. The port `IAgentDocumentStore` in
+`src/Cade.Application/Ports/Runs/IAgentDocumentStore.cs` keeps a checked and redacted copy of it in the folder
+`document/` of the run and reads that copy.
+
+`Keep(run, redact)` reads the handoff folder of the run and writes the copy.
+
+- The sandbox of the run is removed before the call.
+- It returns `null` when there is no `document.md`, or it has no byte or nothing but a byte order mark, and then nothing
+  is kept, whatever `pictures` holds.
+- It returns `Kept` when the copy is written.
+- Any other value is the reason why nothing of the document was copied.
+- The first line of the table below that applies decides.
+- A `document.md` that cannot be opened or read is `NotStored` at once, and `pictures` is not looked at.
+- It follows no link.
+- It never opens a file that has no byte, so it cannot wait on a pipe.
+- It reads `pictures` one level deep, and it opens no entry when there are too many.
+- A byte order mark at the start of `document.md` is dropped, one and no more, before anything else is done with the text.
+- The text of the copy is the text of the agent passed through `redact`, written as UTF-8.
+- A picture is copied byte for byte.
+- A picture holds a secret when `redact` changes its name or its bytes, which are read as Latin-1 text for that.
+- A time limit that `redact` runs into on a picture counts as a secret.
+- A secret that a picture draws as pixels or holds in a compressed part is not found.
+- It throws nothing for what the agent left.
+- A refusal and a failure are logged as a warning with the run and the word of the outcome.
+- No text of the document is logged.
+- The files of the agent stay in the handoff folder.
+
+| What the store finds | `AgentDocumentOutcome` |
+|---|---|
+| No `document.md`, one without a byte or one that holds a byte order mark alone | none, `Keep` returns `null` |
+| `document.md` is a link | `Linked` |
+| `document.md` is a folder | `NotText` |
+| `document.md` is longer than `AgentDocumentLimits.MaxTextBytes`, 64 KiB | `TextTooLarge` |
+| Its bytes are no UTF-8 text, or the text holds the character U+0000 | `NotText` |
+| `pictures` is a link | `Linked` |
+| `pictures` is there and is no folder | `NotAPicture` |
+| `pictures` holds more than `AgentDocumentLimits.MaxPictures` entries, which is 8 | `TooManyPictures` |
+| An entry of `pictures` is a link | `Linked` |
+| An entry is a folder, is no regular file, has no byte, or its name is no `PictureName` | `NotAPicture` |
+| An entry is longer than `AgentDocumentLimits.MaxPictureBytes`, 2 MiB | `PictureTooLarge` |
+| The first bytes of an entry name no picture format that fits the ending of its name | `NotAPicture` |
+| The bytes or the name of an entry hold a secret | `PictureHoldsSecret` |
+| A file cannot be opened or read, `pictures` cannot be listed, the redaction of the text runs into the time limit of its patterns, or the copy cannot be written | `NotStored` |
+| Nothing of the above | `Kept` |
+
+`FindCopy(recordPath)` and `FindPicture(recordPath, name)` read the copy.
+
+- Both read the folder `document` beside the file that `recordPath` names, and never the handoff folder.
+- `FindCopy` returns the text of the copy and the names of its pictures in ordinal order.
+- `FindCopy` returns `null` when the text of the copy is not there, cannot be read, is a link, has no byte or is over
+  the limit of a text.
+- `FindPicture` returns the bytes of one picture and its format.
+- `FindPicture` returns `null` when the file is not there, cannot be read, is a link, has no byte or is over the limit of
+  a picture.
+- `FindPicture` also returns `null` when the first bytes of the file name no format that fits the ending of its name.
+- Both return `null` when `recordPath` names no folder.
 
 ### Pull request body
 
@@ -429,7 +492,7 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Verifier_run_id_carries_its_sequence` | sequence 2 gives `t1-20261212120000-verify-2` and sequence 0 throws `ArgumentOutOfRangeException` |
 | `Success_and_retention_are_opposite` | for each outcome except `BranchMoved`, `Planned`, `Swept` and `Triaged`, `IsSuccess` is true for `Committed`, `NoChanges` and `Reviewed` only, and `ArchivesWorkspace` is its opposite |
 | `Only_a_committed_run_keeps_its_git_directory` | `KeepsGitDirectory` is true for `Committed` and false for the other outcomes except `BranchMoved`, `Planned`, `Swept` and `Triaged`, which it does not cover |
-| `Record_is_written_with_the_documented_field_names` | `record.json` has the 27 property names in the documented order, with the values taken from the four parts, the outcome `Committed` and no `pullRequest` |
+| `Record_is_written_with_the_documented_field_names` | `record.json` has the 28 property names in the documented order, with the values taken from the four parts, the outcome `Committed` and no `pullRequest` |
 | `Record_names_its_kind` | `record.json` has `"kind": "Implement"` right after `runId` |
 | `Outcome_is_written_as_a_string` | `record.json` has `"outcome": "NoChanges"` |
 | `Reviewed_outcome_is_written_by_name` | `record.json` has `"outcome": "Reviewed"` |
@@ -437,6 +500,7 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `No_errors_write_null` | an empty error list writes `null` |
 | `Missing_agent_writes_nulls_and_zero_tool_calls` | without a base commit and without telemetry, `baseCommit` is an empty string, the session and result fields and the exit code are `null` and `toolCalls` is 0 |
 | `Save_returns_the_record_path` | `SaveAsync` returns `<runs>/<runId>/record.json` and the file exists |
+| `The_record_file_carries_the_document` | a record with the outcome `Linked` of a document writes `"document": "Linked"` and reads back as `Linked`, and the same file without the field `document` reads as `null` |
 | `Record_with_claude_version_still_reads` | a saved record rewritten with `claudeVersion` in place of `agentCli` and `agentVersion` reads back through `RunRecordDocument.Parse` as `Claude Code` with that version, equal to the record |
 | `Body_has_task_text_and_run_table` | the body starts with `## Task`, holds the task text and has the table rows, with the cost as `0.12` under the `pl-PL` culture |
 | `Missing_cost_shows_not_reported` | a result line without a cost shows `not reported` |
@@ -473,6 +537,7 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Record_without_a_base_commit_stores_null` | the column `base_commit` is `null`. It needs `cade-postgres` |
 | `Run_without_a_task_row_throws_after_the_file_is_written` | the exception names the task and `record.json` exists. It needs `cade-postgres` |
 | `Every_stored_outcome_name_is_accepted_by_the_database` | the `check` constraint of `runs.outcome` accepts every name that `RunOutcomeNames.Name` returns, `reviewed` included. It needs `cade-postgres` |
+| `Every_document_word_passes_the_check` | a record with each `AgentDocumentOutcome` saves, and `runs.document` holds the word of `AgentDocumentOutcomeNames`, or null for a record without a document. It needs `cade-postgres` |
 | `Run_kind_names_are_lowercase` and `Run_outcome_names_are_snake_case` | `RunKindNames` writes `implement` and `fix`, and `RunOutcomeNames` writes `committed` and `orchestrator_error` |
 | `Reviewed_outcome_name_is_reviewed` | `RunOutcomeNames` writes `reviewed` |
 | `Run_record_store_is_decorated` and `Postgres_without_file_storage_throws` | `AddPostgres` wraps the file store and refuses to run without it |

@@ -2,7 +2,7 @@ import { DestroyRef, Signal, computed, inject, signal } from '@angular/core';
 
 import { AnswerFailed, NotFound, readAnswer } from './panel-api';
 
-const pauseMs = 5000;
+export const pauseMs = 5000;
 
 const failures = signal<ReadonlyMap<symbol, string | null>>(new Map());
 export const pollFailed: Signal<boolean> = computed(() => failures().size > 0);

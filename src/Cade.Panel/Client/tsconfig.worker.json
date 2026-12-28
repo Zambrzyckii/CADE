@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": [
+      "ES2022",
+      "webworker"
+    ],
+    "noEmit": true,
+    "types": []
+  },
+  "files": [
+    "src/app/markdown/drawing.ts",
+    "src/app/markdown/reading.ts"
+  ]
+}

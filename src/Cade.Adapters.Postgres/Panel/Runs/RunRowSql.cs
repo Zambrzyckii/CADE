@@ -5,6 +5,7 @@ using Cade.Application.Panel;
 using Cade.Domain.Jobs;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
+using Cade.Domain.Runs.AgentDocuments;
 using Cade.Domain.Tasks;
 using Npgsql;
 using static Cade.Adapters.Postgres.Panel.StoredValues;
@@ -19,7 +20,7 @@ internal static class RunRowSql
             r.total_cost_usd, r.num_turns, r.tool_calls, r.record_path, t.slug, t.title, i.number as issue,
             coalesce(t.repo, j.repo) as repo, (r.result->'verification')::text as verification,
             r.result->>'verifiedAt' as verified_at, (r.result->'verdict')::text as verdict, r.result->>'question' as question,
-            r.result->>'askedAt' as asked_at, r.result->'split' is not null as has_split
+            r.result->>'askedAt' as asked_at, r.result->'split' is not null as has_split, r.document
         from runs r
         left join tasks t on t.id = r.task_id
         left join issues i on i.task_id = t.id
@@ -84,7 +85,11 @@ internal static class RunRowSql
         Verdict: row.Verdict is { } verdict ? RunEvidenceCodec.ReadVerdict(run: row.Id, json: verdict) : null,
         Question: row.Question,
         AskedAt: StoredTime(run: row.Id, member: "askedAt", text: row.AskedAt),
-        HasSplit: row.HasSplit);
+        HasSplit: row.HasSplit,
+        Document: row.Document is { } ended
+            ? Word<AgentDocumentOutcome>(
+                AgentDocumentOutcomeNames.TryParse, table: RunsTable, key: row.Id, column: "document", value: ended)
+            : null);
 
     internal static RepositoryId JobRepository(JobKey job, string repository) =>
         Stored(table: JobsTable, key: job.ToString(), column: "repo", parse: () => RepositoryId.Parse(repository));
