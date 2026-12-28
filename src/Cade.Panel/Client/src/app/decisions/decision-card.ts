@@ -2,14 +2,16 @@ import { Component, computed, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import type { Card } from '../api/answers';
+import type { ItemOffer } from '../api/repository-answers';
 import { Avatar } from '../shared/avatar';
 import { fromHere } from '../shared/back-link';
 import { CommandBox } from '../shared/command-box';
+import { ItemDecision } from '../shared/item-decision';
 import { roleWord, waitWord, whereWords } from '../shared/words';
 
 @Component({
   selector: 'cade-decision-card',
-  imports: [Avatar, CommandBox, RouterLink],
+  imports: [Avatar, CommandBox, ItemDecision, RouterLink],
   template: `
     <div class="top">
       <span class="pill" [class]="'t-' + pill().tone">{{ pill().words }}</span>
@@ -55,7 +57,11 @@ import { roleWord, waitWord, whereWords } from '../shared/words';
         }
       }
       @case ('merge') {
-        <p class="soft fs16">Merge it on GitHub when you agree.</p>
+        @if (card().item) {
+          <p class="soft fs16">Merge it here or on GitHub when you agree.</p>
+        } @else {
+          <p class="soft fs16">Merge it on GitHub when you agree.</p>
+        }
       }
       @case ('split') {
         @if (card().link) {
@@ -71,8 +77,15 @@ import { roleWord, waitWord, whereWords } from '../shared/words';
         }
       }
       @case ('finding') {
-        <p class="soft fs16">Close the issue, or make it a task with the label <span class="chip">agent</span>.</p>
+        @if (card().item) {
+          <p class="soft fs16">Make it a task, or reject the finding.</p>
+        } @else {
+          <p class="soft fs16">Close the issue, or make it a task with the label <span class="chip">agent</span>.</p>
+        }
       }
+    }
+    @if (card().item; as item) {
+      <cade-item-decision class="contents" [offer]="item" (changed)="changed.emit()" />
     }
     @if (card().commands; as offer) {
       @if (card().task; as task) {
@@ -80,7 +93,11 @@ import { roleWord, waitWord, whereWords } from '../shared/words';
       }
     }
     <div class="foot">
-      @if (card().link; as link) {
+      @if (jump(); as query) {
+        <a class="btn main small" routerLink="/repositories" [queryParams]="query" [state]="fromHere()">
+          {{ opening() }}
+        </a>
+      } @else if (card().link; as link) {
         <a class="btn main small" [href]="link" target="_blank" rel="noreferrer">{{ opening() }}</a>
       }
       @if (card().task; as task) {
@@ -106,10 +123,19 @@ export class DecisionCard {
   protected readonly where = computed(() => whereWords(this.card().repository, this.card().task?.issue ?? null));
   protected readonly quote = computed(() => quoteOf(this.card()));
 
+  protected readonly jump = computed(() => {
+    const item = this.card().item;
+    return item ? queryOf(item) : null;
+  });
+
   protected readonly opening = computed(() => {
     const card = this.card();
     return card.kind === 'merge' ? `Open pull request #${card.pullRequest}` : 'Open the issue';
   });
+}
+
+function queryOf({ repository, kind, number }: ItemOffer) {
+  return { at: repository, list: kind === 'pull_request' ? 'pulls' : 'issues', state: 'open', item: number };
 }
 
 function pillOf(card: Card): { tone: string; words: string } {
