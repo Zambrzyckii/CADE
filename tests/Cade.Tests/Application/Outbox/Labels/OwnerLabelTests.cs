@@ -26,7 +26,7 @@ public sealed class OwnerLabelTests
     [Fact]
     public void An_empty_a_long_and_a_padded_name_are_refused()
     {
-        string[] names = ["", new string('a', 51), " bug", "bug ", "needs\nwork"];
+        string[] names = ["", new string('a', 51), " bug", "bug ", "needs\nwork", ".", ".."];
 
         Assert.All(names, name => Assert.False(OwnerLabel.TryParse(name, out _, out _)));
     }

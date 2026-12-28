@@ -591,8 +591,10 @@ kinds `issue` and `pull_request`, `RepositoryItemStateNames` names the states `o
 
 `OwnerLabel` in `src/Cade.Application/Outbox/Labels/OwnerLabel.cs` is a label that the owner may add to an item or remove
 from it. It has 1 to 50 characters (`MaxLength`), no control character, no line break and no space at either end. It is
-none of the six labels of `AgentLabels`, compared without regard to case. `Parse` throws `InvalidInputException` with
-`Label '<value>' is invalid, <rule>.`, and `TryParse` gives the rule.
+none of the six labels of `AgentLabels`, compared without regard to case. It is neither `.` nor `..`, because .NET takes
+such a name for a step in the address of a removal and cuts it out, and the request would then name another address than
+that label. `Parse` throws `InvalidInputException` with `Label '<value>' is invalid, <rule>.`, and `TryParse` gives the
+rule.
 
 The contract of the eleven members is this.
 
@@ -965,7 +967,7 @@ the reads of `IItemHost` against a `StubGitHubServer`.
 |---|---|
 | `The_six_labels_of_CADE_are_refused_in_any_case` | `agent` and the five writable labels are refused, as written and in upper case |
 | `A_name_with_a_slash_a_space_and_a_percent_sign_is_a_label` | `trial/needs 100%` is taken and `Value` is the text |
-| `An_empty_a_long_and_a_padded_name_are_refused` | an empty text, 51 characters, a space at either end and a line break are refused |
+| `An_empty_a_long_and_a_padded_name_are_refused` | an empty text, 51 characters, a space at either end, a line break, `.` and `..` are refused |
 
 `tests/Cade.Tests/Adapters/GitHub/Items/GitHubItemWriteTests.cs` runs the writes of `IItemHost` against a
 `StubGitHubServer`.

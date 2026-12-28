@@ -11,9 +11,11 @@ public sealed record OwnerLabel
     private const char LineSeparator = '\u2028';
     private const char ParagraphSeparator = '\u2029';
 
+    private static readonly string[] AddressSteps = [".", ".."];
+
     private static readonly string Rule =
         $"it must be 1 to {MaxLength} characters with no control character, no line break and no space at either end, " +
-        "and no label of CADE";
+        "neither a single dot nor two dots, and no label of CADE";
 
     private OwnerLabel(string value) => Value = value;
 
@@ -48,6 +50,11 @@ public sealed record OwnerLabel
         }
 
         if (value.Any(c => char.IsControl(c) || c is LineSeparator or ParagraphSeparator))
+        {
+            return false;
+        }
+
+        if (AddressSteps.Contains(value))
         {
             return false;
         }
