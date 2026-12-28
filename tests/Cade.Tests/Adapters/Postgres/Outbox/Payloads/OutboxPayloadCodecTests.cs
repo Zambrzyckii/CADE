@@ -133,6 +133,31 @@ public sealed class OutboxPayloadCodecTests
     }
 
     [Fact]
+    public void Merge_payload_round_trips()
+    {
+        var item = new RepositoryItemId(RepositoryId.Parse("Acme/Widgets"), new IssueNumber(12));
+        var payload = new MergePullRequestPayload(item, CommitId.Parse(HeadSha), "release/2.0");
+
+        var json = OutboxPayloadCodec.Serialize(payload);
+
+        Assert.Contains($"\"head\":\"{HeadSha}\"", json);
+        Assert.Contains("\"baseBranch\":\"release/2.0\"", json);
+        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.MergePullRequest, json));
+    }
+
+    [Fact]
+    public void Close_pull_request_payload_round_trips()
+    {
+        var item = new RepositoryItemId(RepositoryId.Parse("Acme/Widgets"), new IssueNumber(12));
+        var payload = new ClosePullRequestPayload(item);
+
+        var json = OutboxPayloadCodec.Serialize(payload);
+
+        Assert.Contains("\"repository\":\"Acme/Widgets\"", json);
+        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.ClosePullRequest, json));
+    }
+
+    [Fact]
     public void Nul_in_a_payload_is_replaced_on_write()
     {
         var payload = new PostCommentPayload(Repository, IssueTarget.Issue(12), "Needs a\0 human.");
