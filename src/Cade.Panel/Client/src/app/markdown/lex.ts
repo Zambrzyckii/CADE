@@ -2,7 +2,7 @@ import { marked, type MarkedToken, type Token, type Tokens } from 'marked';
 
 import { cellBound } from './cells';
 import { linkOf } from './links';
-import type { Block, BlockKind, Cell, Inline, InlineKind, Item } from './nodes';
+import { type Block, type Cell, type Inline, type InlineKind, type Item, blockOf, wholeText } from './nodes';
 import { type PictureSource, pictureAddress } from './pictures';
 import { quoteWork } from './quotes';
 
@@ -21,6 +21,8 @@ const references = new Map([
 
 const kindsShownAsWords: InlineKind[] = ['text', 'strong', 'em', 'del', 'code'];
 
+export interface TextToRead { text: string; pictures: PictureSource | null; breaks: boolean }
+
 export function lex(text: string, pictures: PictureSource | null, breaks: boolean): Block[] {
   if (cellBound(text, maxCells) > maxCells || quoteWork(text, maxQuoteWork) > maxQuoteWork) {
     return wholeText(text);
@@ -35,10 +37,6 @@ export function lex(text: string, pictures: PictureSource | null, breaks: boolea
 
 export function plain(text: string): string {
   return text.replace(/&(?:lt|gt|amp|quot|apos|nbsp);/g, reference => references.get(reference) ?? reference);
-}
-
-function wholeText(text: string): Block[] {
-  return [blockOf('code', { text })];
 }
 
 function blocksOf(tokens: Token[], pictures: PictureSource | null, depth: number): Block[] {
@@ -174,23 +172,6 @@ function sourceOf(tokens: Token[]): string {
 
 function rawBlock(source: string): Block {
   return blockOf('raw', { text: source.trimEnd() });
-}
-
-function blockOf(kind: BlockKind, fields: Partial<Block>): Block {
-  return {
-    kind,
-    depth: 0,
-    text: '',
-    address: '',
-    ordered: false,
-    start: 0,
-    parts: [],
-    blocks: [],
-    items: [],
-    head: [],
-    rows: [],
-    ...fields,
-  };
 }
 
 function inlineOf(kind: InlineKind, fields: Partial<Inline>): Inline {

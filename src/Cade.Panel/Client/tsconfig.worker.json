@@ -9,6 +9,7 @@
     "types": []
   },
   "files": [
-    "src/app/markdown/drawing.ts"
+    "src/app/markdown/drawing.ts",
+    "src/app/markdown/reading.ts"
   ]
 }

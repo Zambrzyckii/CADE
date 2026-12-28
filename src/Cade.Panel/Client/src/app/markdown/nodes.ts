@@ -24,3 +24,24 @@ export interface Block {
 export interface Item { task: boolean; done: boolean; blocks: Block[] }
 
 export interface Cell { align: 'left' | 'center' | 'right' | null; parts: Inline[] }
+
+export function wholeText(text: string): Block[] {
+  return [blockOf('code', { text })];
+}
+
+export function blockOf(kind: BlockKind, fields: Partial<Block>): Block {
+  return {
+    kind,
+    depth: 0,
+    text: '',
+    address: '',
+    ordered: false,
+    start: 0,
+    parts: [],
+    blocks: [],
+    items: [],
+    head: [],
+    rows: [],
+    ...fields,
+  };
+}

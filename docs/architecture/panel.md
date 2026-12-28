@@ -580,11 +580,21 @@ The spec of a task, a comment of CADE, the document of an agent and the text of 
 `cade-markdown` in `src/app/markdown/markdown.ts` takes the text and shows it as elements. No HTML string is ever built, so
 there is nothing to clean.
 
-`lex` in `lex.ts` reads the text with `marked.lexer`, with the rules of GitHub Flavored Markdown, and turns the tokens
-into the nodes of `nodes.ts`. It makes every decision on the way, and `cade-md-blocks` and `cade-md-inline` only choose
-an element for the kind of a node. A single line break counts, as GitHub counts it in an issue, in a comment and in a
-pull request. The document of an agent is a file, so the page turns that off for it with the input `breaks` of
-`cade-markdown`.
+`marked` runs in a Web Worker only, and the page imports nothing of it, so none of it is in the first bundle.
+`readText` in `read-text.ts` hands the text to a worker that runs `reading.ts`, through
+[the queue of a worker](#the-queue-of-a-worker). It is another worker than the one of the diagrams. One text has 2 seconds
+from the moment the worker gets it, and all texts that wait in one go share 10 seconds. A text over its time, a text that
+the 10 seconds leave unread and a text whose worker fails or cannot start is shown as one code block.
+
+Until the first answer `cade-markdown` shows nothing. When its text changes, the blocks on the page stay until the new
+ones are there, and a late answer for the older text is dropped. When the component goes, its reading ends. A poll that
+brings the same text, run and names of pictures starts no reading.
+
+In the worker, `lex` in `lex.ts` reads the text with `marked.lexer`, with the rules of GitHub Flavored Markdown, and
+turns the tokens into the nodes of `nodes.ts`. It makes every decision on the way, and `cade-md-blocks` and
+`cade-md-inline` only choose an element for the kind of a node. A single line break counts, as GitHub counts it in an
+issue, in a comment and in a pull request. The document of an agent is a file, so the page turns that off for it with the
+input `breaks` of `cade-markdown`.
 
 | Token | What the page builds |
 |---|---|
@@ -612,8 +622,9 @@ the whole text is one code block. It is one too, and `marked` never reads it, wh
 than 20,000 table cells that the text could hold, `maxCells`. The same holds when falling quotes would cost `marked` too
 much work. A run of lines between blank lines has a fall when one of its lines is not sure to open as many quotes as a
 line above it can open. Such a run costs its length times 2 to the power of the most quote marks that one of its lines
-can open. `quoteWork` in `quotes.ts` adds up these costs, and more than 1,000,000 is too much, `maxQuoteWork`. Some
-hostile texts still pass these checks. Thousands of nested marks can hold the page for some seconds.
+can open. `quoteWork` in `quotes.ts` adds up these costs, and more than 1,000,000 is too much, `maxQuoteWork`. These two
+checks bound the memory of `marked` as well as its time. Other hostile texts pass them, such as thousands of nested
+marks, and the times of the queue end their reading.
 
 `linkOf` in `links.ts` reads the address of a link with `URL`.
 
@@ -637,11 +648,7 @@ package of the flowchart also draws a text that starts with `swimlane`. Any othe
 
 The code of Mermaid is in the files of the worker, so none of it is in the first bundle. The first text of a worker
 makes it load `@mermaid-js/mermaid-base`, call `initialize` once and register the five kinds, each with a loader of its
-package. The policy allows the worker, because `script-src` is `'self'`, and the worker runs under the policy of the
-answer that carries its script.
-
-The builder of Angular bundles the worker, and `tsconfig.app.json` leaves `drawing.ts` out. `npm run build` checks that
-file first with `tsc -p tsconfig.worker.json`, which gives it the types of a worker and gives them to no other file.
+package.
 
 `initialize` gets four settings.
 
@@ -652,16 +659,9 @@ file first with `tsc -p tsconfig.worker.json`, which gives it the types of a wor
 | `output: { cssVariables: false }` | The colours are written into the drawing itself |
 | `useMaxWidth: false` in `flowchart`, `sequence`, `state`, `class` and `er` | The drawing has its width and height in pixels. A text can set this back, and its drawing then has no size of its own |
 
-The worker draws one text at a time, in the order of the calls. One drawing has 5 seconds from the moment the worker
-gets the text, which includes the start of the worker and the loading of Mermaid. All drawings that wait in one go share
-20 seconds. The sum counts the time spent drawing and starts again at zero when no drawing is left. A drawing never has
-more than what is left of the 20 seconds, and when they are used up, every text that still waits is rejected without
-being drawn. A text whose block is gone or has another text by its turn is not drawn either. A drawing whose block goes,
-or gets another text, ends at once.
-
-A worker that has drawn a text is kept for the next one. A drawing that gives no picture ends its worker, and the next
-text gets a new one. That holds for a text that Mermaid refuses, for a drawing over its time, for a drawing that ends
-because its block has gone or got another text and for a worker that cannot start or reports an error.
+The texts reach the worker through [the queue of a worker](#the-queue-of-a-worker). One drawing has 5 seconds, which
+includes the start of the worker and the loading of Mermaid, and all drawings that wait in one go share 20 seconds. For a
+text that Mermaid refuses the worker answers `null`.
 
 The drawing is shown as a picture. `render` of Mermaid gives it as a string of SVG, which the worker sends to the page.
 The component makes a `Blob` of the type `image/svg+xml` from the string and shows an `img` with a `blob:` address of
@@ -674,15 +674,39 @@ text, with the sentence "The diagram could not be drawn, so its text is shown." 
 mistake, for another kind, for a text over a limit, for a drawing over its time, for a text that the 20 seconds leave
 undrawn and for a drawing that the browser cannot show.
 
-The worker and the files of Mermaid are loaded when a diagram first needs them. A new publish of the panel gives them
-new names, so a page that stayed open over it cannot load a file that it does not have yet. A diagram that needs such a
-file shows its text with that sentence until the page is loaded again.
+The files of Mermaid are loaded when a diagram first needs them.
 
 Mermaid refuses a text of more than 50,000 characters, of more than 5,000 edges, 10,000 nodes or 100 levels of nesting,
 and a drawing of more than 4,000,000 characters. A text cannot raise these limits or change the security level, but it
 can choose its theme, its font and its layout. The limits of Mermaid do not bound the time, and some short texts that
 pass every one of them take many seconds, such as a dense graph with the layout `swimlane`. The two times above bound
 it, and the page stays usable while the worker draws.
+
+#### The queue of a worker
+
+`workerQueue` in `src/app/markdown/worker-queue.ts` stands between the page and a Web Worker. [Markdown](#markdown) and
+[the diagrams](#diagrams) each have a queue and a worker of their own, with their own times.
+
+- A worker gets one text at a time, in the order of the calls.
+- One text has its time from the moment the worker gets it, so the time includes the start of the worker.
+- All texts that wait in one go share a second time. The sum counts the time that texts spend at the worker and starts
+  again at zero when no text is left.
+- A text never has more than what is left of the shared time. When that is used up, every text that still waits is
+  refused, and the worker does not get it.
+- A text whose block is gone or has another text by its turn does not reach the worker either. When that happens to the
+  text at the worker, it ends at once.
+- A worker that has answered is kept for the next text. A text without an answer ends its worker, and the next text gets
+  a new one. That holds for the answer `null`, for a text over its time, for a text whose block has gone or got another
+  text and for a worker that cannot start or reports an error.
+
+The builder of Angular bundles each worker apart from the page, and `tsconfig.app.json` leaves `drawing.ts` and
+`reading.ts` out. `npm run build` checks these two files and what they import first with `tsc -p tsconfig.worker.json`,
+which has the types of a worker. The policy allows a worker, because `script-src` is `'self'`, and a worker runs under
+the policy of the answer that carries its script.
+
+The script of a worker is loaded when a text first needs it. A new publish of the panel gives the files new names, so a
+page that stayed open over it cannot load a file that it does not have yet. A text that needs such a file gets no answer
+until the page is loaded again.
 
 ### The read side
 
@@ -1232,6 +1256,7 @@ and the section `Logging`, which mean what they mean for the worker, see
 | The panel refuses a stop of the client with a text in `error` | The [stop bar](#the-stop-bar) shows that text under its buttons, and the question stays open |
 | A stop of the client gets no answer within ten seconds, or a failed one without `error` | The stop bar says "The panel did not answer. Try again." and the stop can be sent again |
 | The stream of a run ends before its `run-finished` | The client follows the run again after a second |
+| A worker of the client gives no answer in time, fails or cannot start | A text of [Markdown](#markdown) shows as one code block, and a [diagram](#diagrams) as its text under a sentence |
 | The events of an ended run have left the topic | Its page shows the side and the path of its record |
 | The client folder holds no `index.html` | A page request answers 503 with a line that names `dotnet publish` |
 | The client folder does not exist at the start | Its files are not served until a restart, also when it is built later. A page request then gets the new `index.html`, and a request for one of its files gets that page too, so the browser shows nothing |
