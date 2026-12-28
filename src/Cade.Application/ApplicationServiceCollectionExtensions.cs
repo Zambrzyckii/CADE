@@ -194,6 +194,9 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<IOutboxHandler, CloseIssueSilentlyHandler>();
         services.AddSingleton<IOutboxHandler, MergePullRequestHandler>();
         services.AddSingleton<IOutboxHandler, ClosePullRequestHandler>();
+        services.AddSingleton<IOutboxHandler, PostOwnerCommentHandler>();
+        services.AddSingleton<IOutboxHandler, ChangeLabelsHandler>();
+        services.AddSingleton<IOutboxHandler, StartIssueHandler>();
         services.AddSingleton<ItemActionRunner>();
         services.AddSingleton<OutboxDispatcher>();
         return services;
