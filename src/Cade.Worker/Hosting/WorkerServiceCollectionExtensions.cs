@@ -1,4 +1,6 @@
+using System.Globalization;
 using Cade.Application.Intake;
+using Cade.Application.RepositoryCopy;
 using Cade.Worker.Hosting.Loops;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,9 +25,19 @@ public static class WorkerServiceCollectionExtensions
         {
             services.AddHostedService<IssuePollerService>();
             services.AddHostedService<NightLoopService>();
+            if (CopiesRepositories(configuration))
+            {
+                services.AddHostedService<RepositoryCopierService>();
+            }
         }
 
         services.Configure<HostOptions>(options => options.ShutdownTimeout = ShutdownTimeout);
         return services;
+    }
+
+    private static bool CopiesRepositories(IConfiguration configuration)
+    {
+        var value = configuration.GetSection(RepositoryCopyOptions.SectionName)[nameof(RepositoryCopyOptions.PollSeconds)];
+        return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var seconds) && seconds > 0;
     }
 }

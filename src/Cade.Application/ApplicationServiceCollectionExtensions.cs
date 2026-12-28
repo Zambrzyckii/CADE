@@ -25,6 +25,7 @@ using Cade.Application.Ports.Repositories;
 using Cade.Application.Ports.Runs;
 using Cade.Application.Queue;
 using Cade.Application.Queue.Recovery;
+using Cade.Application.RepositoryCopy;
 using Cade.Application.Runs;
 using Cade.Application.Runs.Events;
 using Cade.Application.Runs.Kinds;
@@ -102,6 +103,14 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<LabelRepairs>();
         services.AddSingleton<OwnerCommands>();
         services.AddSingleton<IssuePoller>();
+        return services;
+    }
+
+    public static IServiceCollection AddCadeRepositoryCopy(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddValidatedOptions<RepositoryCopyOptions, RepositoryCopyOptionsValidator>(
+            configuration, RepositoryCopyOptions.SectionName);
+        services.AddSingleton<RepositoryCopier>();
         return services;
     }
 
