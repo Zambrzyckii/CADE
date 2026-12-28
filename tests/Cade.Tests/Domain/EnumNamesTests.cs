@@ -8,6 +8,7 @@ using Cade.Domain.Jobs;
 using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
+using Cade.Domain.Runs.AgentDocuments;
 using Cade.Domain.Tasks;
 using Cade.Domain.Tasks.Lifecycle;
 
@@ -256,6 +257,21 @@ public sealed class EnumNamesTests
         Assert.Equal("none", JobProgressNames.Name(JobProgress.None));
         Assert.Equal("swept", JobProgressNames.Name(JobProgress.Swept));
         Assert.Equal("triaged", JobProgressNames.Name(JobProgress.Triaged));
+    }
+
+    [Fact]
+    public void Agent_document_outcome_names_round_trip()
+    {
+        string[] words =
+        [
+            "kept", "text_too_large", "not_text", "linked", "too_many_pictures", "picture_too_large", "not_a_picture",
+            "picture_holds_secret", "not_stored",
+        ];
+
+        Assert.All(
+            Enum.GetValues<AgentDocumentOutcome>(),
+            outcome => Assert.Equal(outcome, AgentDocumentOutcomeNames.Parse(AgentDocumentOutcomeNames.Name(outcome))));
+        Assert.Equal(words, Enum.GetValues<AgentDocumentOutcome>().Select(AgentDocumentOutcomeNames.Name));
     }
 
     [Fact]
