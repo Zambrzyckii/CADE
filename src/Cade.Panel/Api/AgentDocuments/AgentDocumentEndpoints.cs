@@ -44,7 +44,7 @@ internal static class AgentDocumentEndpoints
         }
 
         http.Response.Headers[ResourcePolicyHeader] = ResourcePolicy;
-        return Results.Text(picture.Content.Span, PictureFormats.ContentType(picture.Format));
+        return Results.Bytes(picture.Content, PictureFormats.ContentType(picture.Format));
     }
 
     private static async Task<RunRow?> FindKeptRowAsync(string id, IPanelQueries queries, CancellationToken ct)

@@ -216,8 +216,10 @@ the table above, and each rule lists three things.
 `ProjectRules.Allows` accepts an assembly that equals an allowed name or starts with it followed by a dot. That is how
 `Docker.DotNet` covers `Docker.DotNet.Handler.Abstractions` and the Worker's `Microsoft.Extensions` covers every
 hosting assembly. `ProjectRules.Abstractions` lists the seven assemblies that `Cade.Application` may reach through its
-two packages. The row of `Cade.Panel` allows `Microsoft.AspNetCore` and `Microsoft.Extensions`, because the check counts
-only the folder of `Microsoft.NETCore.App` as the framework.
+two packages. The row of `Cade.Panel` allows `Microsoft.AspNetCore`, `Microsoft.Extensions` and
+`Microsoft.Net.Http.Headers`, because the check counts only the folder of `Microsoft.NETCore.App` as the framework.
+`Microsoft.Net.Http.Headers` is an assembly of the ASP.NET Core shared framework whose name neither prefix covers, and
+`Results.Bytes` has a parameter of one of its types.
 
 | Test class | Test | What it checks |
 |---|---|---|
