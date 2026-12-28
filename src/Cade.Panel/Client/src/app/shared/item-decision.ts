@@ -64,7 +64,9 @@ const looks: Partial<Record<ItemActionKind, 'main' | 'dark'>> = {
           <button class="btn main small" type="button" [disabled]="sender().sending()" (click)="confirm(question.merge)">
             {{ words.yes }}
           </button>
-          <button class="btn dark small" type="button" [disabled]="sender().sending()" (click)="leave()">{{ words.notNow }}</button>
+          <button class="btn dark small" type="button" [disabled]="sender().sending()" (click)="leave()">
+            {{ words.notNow }}
+          </button>
         </div>
       </div>
     } @else if (buttons().length) {

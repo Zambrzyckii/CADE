@@ -47,7 +47,8 @@ export const paneWords = {
   yourDecision: 'Your decision',
   review: 'Review',
   agentWorks:
-    'An agent works on this issue. A close ends its task only when the agent has finished its step. Stop the agent to end it now.',
+    'An agent works on this issue. A close ends its task only when the agent has finished its step. ' +
+    'Stop the agent to end it now.',
   foundAtNight: 'The night run found this. It becomes a task once you accept it.',
   notTaken: 'CADE does not work on this issue.',
   rejected: 'You rejected this finding.',
