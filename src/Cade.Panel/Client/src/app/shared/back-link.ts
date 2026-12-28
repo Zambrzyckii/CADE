@@ -7,6 +7,7 @@ const backWords = new Map([
   ['agents', 'Back to Agents'],
   ['night', 'Back to the night'],
   ['tasks', 'Back to tasks'],
+  ['repositories', 'Back to Repositories'],
   ['statistics', 'Back to Statistics'],
 ]);
 
@@ -14,8 +15,9 @@ let here = { from: '' };
 
 // Gives the same object while the address stays, so that a template can call it.
 export function fromHere(): { from: string } {
-  if (here.from !== location.pathname) {
-    here = { from: location.pathname };
+  const address = location.pathname + location.search;
+  if (here.from !== address) {
+    here = { from: address };
   }
 
   return here;
@@ -41,7 +43,7 @@ export class BackLink {
   protected readonly target = computed(() => this.from ?? this.fallback());
 
   protected readonly words = computed(() => {
-    const [page, id] = this.target().split('/').filter(Boolean);
+    const [page, id] = this.target().split('?')[0].split('/').filter(Boolean);
     if (page === 'runs') {
       return 'Back to the agent';
     }

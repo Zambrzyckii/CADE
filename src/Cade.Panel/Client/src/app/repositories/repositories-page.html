@@ -1,0 +1,29 @@
+@if (repositories(); as repositories) {
+  <h1 class="ptitle">{{ words.heading }}</h1>
+  <p class="psub">{{ words.lead }}</p>
+  @if (repository(); as repository) {
+    <div class="repos">
+      <cade-repository-list
+        [repositories]="repositories"
+        [now]="now()"
+        [picked]="repository.repository"
+        (chosen)="show({ at: $event })" />
+      <cade-item-list
+        [repository]="repository"
+        [list]="picks().list"
+        [state]="picks().state"
+        [answer]="list.value()"
+        [item]="picked()"
+        [search]="search()"
+        (listed)="show({ list: $event })"
+        (stated)="show({ state: $event })"
+        (picked)="pick({ item: $event })"
+        (searched)="search.set($event)" />
+      <cade-item-pane [item]="item.value()" [nothingPicked]="picked() === null || item.missing()" />
+    </div>
+  } @else {
+    <div class="empty">
+      <p>{{ words.noRepository }}</p>
+    </div>
+  }
+}
