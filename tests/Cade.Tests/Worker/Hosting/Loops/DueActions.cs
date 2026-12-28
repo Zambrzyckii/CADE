@@ -1,6 +1,8 @@
 using Cade.Application.Outbox;
 using Cade.Application.Outbox.Dispatch;
+using Cade.Application.Outbox.Items;
 using Cade.Application.Ports.Tasks;
+using Cade.Domain.Repositories.Items;
 using Cade.Domain.Tasks;
 using Cade.Domain.Tasks.Lifecycle;
 using Cade.Domain.Workspaces;
@@ -37,6 +39,10 @@ internal sealed class DueActions(int count) : IOutboxStore
 
     public Task<int> EnqueueForIssueAsync(
         IssueKey issue, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct) =>
+        throw new NotSupportedException();
+
+    public Task<ItemWriteResult> EnqueueForItemAsync(
+        RepositoryItemId item, PurposedOutboxAction action, CancellationToken ct) =>
         throw new NotSupportedException();
 
     public Task<OutboxWriteResult> EnqueueForTaskAsync(
