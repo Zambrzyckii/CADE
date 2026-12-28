@@ -13,15 +13,20 @@ the new finding of a run, the commit author, the pull request draft, the workspa
 archiving it, the task spec parser, the secret types, the agent events with the agent telemetry and the agent version,
 the harness version, the domain exceptions, `EnumNames<T>` with the name tables beside their enums (`TaskStateNames`,
 `TaskKindNames`, `TaskSourceNames`, `RunKindNames`, `RunOutcomeNames`, `AgentDocumentOutcomeNames`,
-`PullRequestStateNames`, `MergeDecisionNames`, `MergeRecommendationNames`, `ReviewApprovalNames`, `FindingSourceNames`,
+`PullRequestStateNames`, `RepositoryItemKindNames`, `RepositoryItemStateNames`, `CommitChecksStatusNames`,
+`MergeDecisionNames`, `MergeRecommendationNames`, `ReviewApprovalNames`, `FindingSourceNames`,
 `FindingVerdictNames`, `JobOutcomeNames` and `JobProgressNames`), and the run outcome with its rules. The run record is
 also there, with its four parts `RunIdentity`, `RunProvenance`, `AgentTelemetry` and `RunResult`, and so is the `Run`
 entity that collects the facts of one run. The folder `Runs/AgentDocuments/` holds `AgentDocumentOutcome`,
-`AgentDocumentLimits`, `PictureName`, `PictureFormat` and `PictureFormats`. `Cade.Application` holds the ports
+`AgentDocumentLimits`, `PictureName`, `PictureFormat` and `PictureFormats`. The folder `Repositories/Items/` holds what
+describes an issue or a pull request of a repository, which is `RepositoryItemId`, `RepositoryItemSnapshot`,
+`PullRequestDetail` and the enums `RepositoryItemKind`, `RepositoryItemState` and `CommitChecksStatus` with their name
+tables. `Cade.Application` holds the ports
 `IAgentCli`, `IRunEvents`, `IRunEventSource`, `IRunOutput`,
 `IRunOutputStore`, `IRunRecordStore`, `IRunEvidenceStore`, `IFindingStore`, `IPanelQueries`, `ISpanQueries`,
 `IStatisticsQueries`, `ICommandQueries`, `ISandboxRuntime`, `ISecretStore`, `IWorkspaceStore`, `IWorkspaceGit`, `IPackageLockReader`,
-`IHarness`, `ICommitAuthorSource`, `IRepositoryHost`, `ISchemaMigrator`, `ITaskQueue`, `IDeliveryLedger`, `IIssueLedger`,
+`IHarness`, `ICommitAuthorSource`, `IRepositoryHost`, `IItemHost`, `ISchemaMigrator`, `ITaskQueue`, `IDeliveryLedger`,
+`IIssueLedger`,
 `IRepositoryLock`, `IAutonomyPolicy`, `IHandoffStore`, `IAgentDocumentStore`, `IOutboxClaim`, `IOutboxStore` and
 `ISpanStore`. `Cade.Application` keeps every
 interface that an adapter project implements in its `Ports/` folder or a sub-folder of it, and it keeps an internal seam

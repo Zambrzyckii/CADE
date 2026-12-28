@@ -409,8 +409,9 @@ workspace.
 
 ### Repository host
 
-`IRepositoryHost` in `src/Cade.Application/Ports/Repositories/IRepositoryHost.cs` is the port for everything that is specific to
-the host of the repository. `GitHubRepositoryHost` in `src/Cade.Adapters.GitHub/` implements it. It reads
+`IRepositoryHost` in `src/Cade.Application/Ports/Repositories/IRepositoryHost.cs` is the port for what is specific to
+the host of the repository, apart from the reads of [Items of a repository](#items-of-a-repository).
+`GitHubRepositoryHost` in `src/Cade.Adapters.GitHub/` implements it. It reads
 `GitHubOptions` through `IOptions<GitHubOptions>`. It answers `CloneUrl` and `PushTarget` itself and hands every other
 call to the part that owns the resource, which is `GitHubPullRequests`, `GitHubIssues`, `GitHubIssueComments` or
 `GitHubIdentities`. `GitHubClients` builds the Octokit client of each call.
@@ -571,6 +572,35 @@ The filter on the creator is a request parameter, and the caller still compares 
 renamed and taken by another person, so code that decides who owns an issue or a comment compares `HostUser.Id` and never
 the login. Octokit 14 gives an `Issue` no author association and an `IssueComment` no issue number, so the snapshots carry
 neither.
+
+### Items of a repository
+
+`IItemHost` in `src/Cade.Application/Ports/Repositories/IItemHost.cs` is the port that reads the issues and pull requests
+of a repository, which CADE calls items, and the checks and labels beside them. Its records and enums are in
+`src/Cade.Domain/Repositories/Items/`.
+
+`RepositoryItemSnapshot` is the number, the `RepositoryItemKind`, the `RepositoryItemState`, the title, the body, the
+author as a `HostUser`, the label names, the times of creation, of the last change and of the close, and `PullRequest`,
+which is a `PullRequestDetail` or null. `PullRequestDetail` is the head commit, the head branch, the base branch and
+whether the pull request is a draft. Both branches are texts and not `BranchName`, so a name that the host sends is taken
+as it is. `RepositoryItemId` is the `RepositoryId` and the `IssueNumber` of one item. `RepositoryItemKindNames` names the
+kinds `issue` and `pull_request`, `RepositoryItemStateNames` names the states `open`, `closed` and `merged`, and
+`CommitChecksStatusNames` names the statuses `none`, `running`, `passed` and `failed`.
+
+The contract of the six members is this.
+
+- `ListOpenItemsAsync(repository, secrets, ct)` gives the open issues and pull requests together.
+- `ListChangedItemsAsync(repository, since, secrets, ct)` gives every item that changed at or after `since`, open or not.
+- A pull request from either of these two lists comes without its detail.
+- `ListOpenPullRequestsAsync(repository, secrets, ct)` gives the open pull requests.
+- `FindItemAsync(item, secrets, ct)` gives one item, open or not.
+- `FindItemAsync` gives null when the host has no such item.
+- Only `ListOpenPullRequestsAsync` and `FindItemAsync` give a pull request its detail.
+- `PullRequest` of the snapshot of an issue is always null.
+- `ChecksOfAsync(repository, commit, secrets, ct)` gives the checks of the commit as one `CommitChecksStatus`.
+- The status `None` means that no check ran on the commit.
+- `ChecksOfAsync` throws `UnavailableException` when the checks cannot all be read.
+- `ListLabelsAsync(repository, secrets, ct)` gives the names of the labels of the repository.
 
 ### Failures of GitHub
 
