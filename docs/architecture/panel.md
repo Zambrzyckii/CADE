@@ -12,8 +12,9 @@ the queries in Postgres behind them and the rule that says which run is live. Th
 are files of a run, which the panel reads through the port `IAgentDocumentStore`. Its client is an Angular application
 in `src/Cade.Panel/Client`.
 Its pages [Now](#the-page-now), [Decisions](#the-page-decisions), [Agents](#the-page-agents), [Night](#the-page-night),
-[Tasks](#the-page-tasks) and [Statistics](#the-page-statistics) show what happens, what waits and how it went. The owner
-opens [a task](#the-page-of-a-task) and [a run](#the-page-of-a-run) from the first five.
+[Tasks](#the-page-tasks), [Repositories](#the-page-repositories) and [Statistics](#the-page-statistics) show what happens,
+what waits and how it went. The owner opens [a task](#the-page-of-a-task) and [a run](#the-page-of-a-run) from the first
+five, and a task also from Repositories.
 
 ## How it works
 
@@ -122,7 +123,7 @@ installed ones, so the client loads nothing from another host.
 | `api/` | the types of the answers, the read and write requests, the poll, the reader that asks once and the feed |
 | `shared/` | the words, the colours of the pills, the roles, the turns, the link back, the rule of a stopped run, the small components, the [command box](#the-command-box) and the [stop bar](#the-stop-bar) |
 | `markdown/` | the components and functions that show a text as [Markdown](#markdown) |
-| `now/`, `decisions/`, `agents/`, `night/`, `tasks/`, `task/`, `run/`, `statistics/` | the page and its parts |
+| `now/`, `decisions/`, `agents/`, `night/`, `tasks/`, `task/`, `run/`, `repositories/`, `statistics/` | the page and its parts |
 
 #### Routes
 
@@ -135,6 +136,7 @@ installed ones, so the client loads nothing from another host.
 | `/tasks` | Tasks |
 | `/tasks/:key` | a task |
 | `/runs/:id` | a run |
+| `/repositories` | Repositories, with what is picked in [its query](#the-page-repositories) |
 | `/statistics/:period` | Statistics |
 | `/statistics` | redirects to `/statistics/week` |
 | `/` and every other path | redirects to `/now` |
@@ -146,7 +148,7 @@ The router of Angular keeps a component while only a part of its address changes
 run to another. `PagePerAddress` in `src/app/page-per-address.ts` turns that off, so another task, run or period gets a new
 page with a new poll and, for a run, a new follow.
 
-The shell in `src/app/app.ts` is the top bar with six tabs and the page below it. The tab Now carries the number of
+The shell in `src/app/app.ts` is the top bar with seven tabs and the page below it. The tab Now carries the number of
 [working agents](#the-page-now) and the tab Decisions the number `waiting` of `/api/now`. A number of 0 is not drawn.
 
 A page with a tab stands under its own tab. A task or a run that was opened from such a page stands under that tab, also
@@ -155,11 +157,12 @@ the browser goes back to it after a click on a tab. In every other case a task s
 That covers an address that is opened directly, and a reload of a page that was opened from a task or a run. Every address
 below `/statistics` stands under the tab Statistics, which opens the week.
 
-`fromHere` in `src/app/shared/back-link.ts` gives a link to a task or a run the address it was clicked on, as the state
-of the new history entry. `cade-back` goes one step back in the history when that state is there, so the page it returns
-to still has its own. Otherwise it leads to its `fallback`. Its words name the page it leads to. The fallback of the page
-of a task is Tasks. The one of the page of a run is its task, or Agents when the answer names none. A period that the panel
-does not know has the week as its fallback.
+`fromHere` in `src/app/shared/back-link.ts` gives a link to a task or a run the address it was clicked on, with its query,
+as the state of the new history entry. `cade-back` goes one step back in the history when that state is there, so the page
+it returns to still has its own. Otherwise it leads to its `fallback`. Its words name the page it leads to. They and the
+marked tab read the path of an address without its query. The fallback of the page of a task is Tasks. The one of the page
+of a run is its task, or Agents when the answer names none. A period that the panel does not know has the week as its
+fallback.
 
 #### The poll
 
@@ -172,13 +175,17 @@ The answer of a failed poll can be JSON with a text in `error`, as the 500 of [a
 is. `readAnswer` in `panel-api.ts` then throws `AnswerFailed` with that text, and `pollError` gives the text of a failing
 poll that has one. The shell shows it in place of "The panel does not answer."
 
-A 404 is no failed poll, because `/api/tasks/{key}`, `/api/runs/{id}` and `/api/statistics/{period}` give it for what the
-panel does not have.
+A 404 is no failed poll, because `/api/tasks/{key}`, `/api/runs/{id}`, `/api/statistics/{period}` and the
+[routes of a list and of an item](#the-routes-of-the-repositories) give it for what the panel does not have.
 `polled` returns `value`, `missing` and `refresh`. `missing` is true from a 404 until the next good answer. The last good
 answer stays also then, so a page reads `missing` before it shows the value. The poll goes on.
 
 `refresh` asks at once. While an answer is on its way, it asks once more right behind that answer. That answer can be
 older than a write that was just taken, so `value` does not take it.
+
+`polled` takes a path, or a function that gives a path or null. With a function it asks a new path at once when the
+function gives another string. The poll of the old path stops then, and `value` is empty and `missing` false at once. A
+function that gives the same string again starts no request, and one that gives null asks nothing.
 
 `polled` is called where Angular can inject, such as in a field of a component, and the poll ends with that component.
 
@@ -345,6 +352,53 @@ until the first answer. A row leads to its task, and the title is the link for t
 | Runs | `runs`, the finished ones |
 | Cost | `costUsd`. "open" while an agent works on a task without a finished run |
 | Changed | The time since `stateSince`, which is the last change of the state, as of the last poll |
+
+#### The page Repositories
+
+`RepositoriesPage` in `src/app/repositories/` shows the [repository copy](repository-copy.md). It has one address,
+`/repositories`, and its query says what is picked.
+
+| Key | Value | When it is missing |
+|---|---|---|
+| `at` | The repository, as `<owner>/<name>`, in any case | The first repository of the answer |
+| `list` | `issues` or `pulls` | `issues` |
+| `state` | `open` or `closed` | `open` |
+| `item` | The number of the picked item | The first row of the list when the list answers, and nothing when that answer has no row |
+
+Another word in `list` or `state` counts as a missing one. For an `at` that the answer does not have, the page shows the
+first repository and takes no `item` from the query.
+
+The page keeps the four picks in signals. It takes them from the query when the router brings it to the address, and again
+when the router brings another query to the page that is open, which it reads through `ActivatedRoute.queryParamMap`. A
+click on a repository or a switch takes `item` away, and a click on a row sets it. A pick is written into the address with
+`Location.replaceState`, with the state that the entry of the history already has. The router does not navigate, because a
+navigation runs the view transition and scrolls to the top, so one step back leaves the page. The router therefore does
+not know of a pick. A click on the tab Repositories can leave the picks in place and take them out of the address.
+
+A pick never moves by itself. The first row is picked when a list answers and nothing is picked yet. A later answer of
+that list picks nothing, so a new first row does not move the pick, and an item that left its list stays in the third pane.
+
+| Pane | What it shows |
+|---|---|
+| `cade-repository-list` | One button for each repository, with its branch, its open issues and pull requests, and the agents that work and the decisions that wait, where there are some |
+| `cade-item-list` | When the copy was read and why the last reading failed, the switches between issues and pull requests and between open and closed, the search and the rows |
+| `cade-item-pane` | The picked item |
+
+A row has the number, the title, the pill, the labels and the time since the last change. The pill of an item with a task
+is the pill of that task. Without one it says night finding, rejected finding, merged, closed or not a task. The search
+hides each row whose number and title do not hold the typed text, in any case of letters, and a pick does not clear it. A
+list that was cut says that only the 500 with the highest numbers are listed.
+
+The third pane shows the pill and the age, the title with its repository, number and opener, the text as
+[Markdown](#markdown), the labels and a link to GitHub. A pull request also has its branches, the first seven characters
+of its commit, its checks, whether it is a draft, and its task. The checks are left out for a pull request that another
+account opened, because CADE does not read them. An issue with a task has its finished runs, their cost and a link to the
+task. An item that the panel answers with 404 reads "Nothing is picked.". The page changes nothing.
+
+The page reads `/api/repositories` and `/api/now` by a fixed path, and the list and the item by a path that follows the
+picks, see [The poll](#the-poll). It draws nothing until the first answer of `/api/repositories`. While no repository has
+a copy, it says that the worker reads them once `Cade:RepositoryCopy:PollSeconds` is above 0. `workingAgentsOf` counts the
+agents of a repository by the rule of [working agents](#the-page-now). The words of the page stand in `item-words.ts`.
 
 #### The page of a task
 
@@ -627,13 +681,14 @@ can open. `quoteWork` in `quotes.ts` adds up these costs, and more than 1,000,00
 checks bound the memory of `marked` as well as its time. Other hostile texts pass them, such as thousands of nested
 marks, and the times of the queue end their reading.
 
-`linkOf` in `links.ts` reads the address of a link with `URL`.
+`linkOf` in `links.ts` reads the address of a link with `URL`. The character references above are decoded in the address
+before that.
 
 - An address with the protocol `https:` is a link that opens in a new tab, with `rel="noopener noreferrer"`. It leads to
   the address as the browser asks for it, so a host of another alphabet shows in its plain form.
 - Behind the words stands that address. It is left out when the words are the address. A link around a picture always
   shows its address.
-- Any other address is no link. Its words and that address are shown the same way.
+- Any other address is no link. Its words and that address, as the text has it, are shown the same way.
 
 `pictureAddress` in `pictures.ts` shows a picture only when it names a file of the run whose id and names `cade-markdown`
 got, with or without a leading `pictures/`. The address of the picture is then `/api/runs/<id>/pictures/<name>`. Any
@@ -914,7 +969,8 @@ The route of a picture also answers 404 in these cases.
 ### The routes of the repositories
 
 Three routes answer from the [repository copy](repository-copy.md), and `RepositoriesEndpoints` in
-`src/Cade.Panel/Api/Repositories/` handles them. `{owner}/{name}` names a repository in any case.
+`src/Cade.Panel/Api/Repositories/` handles them. [The page Repositories](#the-page-repositories) asks for them.
+`{owner}/{name}` names a repository in any case.
 
 `/api/repositories` answers `repositories`, one for each repository that has a copy, in the order of their names.
 

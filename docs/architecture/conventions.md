@@ -245,15 +245,16 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
   it holds, such as `back-link.ts`, without a suffix for the kind of thing. The indent is two spaces.
 - A folder is one concern, which is `api/`, `shared/`, one page, or one part that several pages share, such as
   `markdown/`.
-- `api/answers.ts` holds every type of the answers of the panel. A type that only describes what one function or service
-  gives stands in its file, as `Feed` in `run-feed.ts`.
+- The types of the answers of the panel stand in `api/answers.ts` and, for the Repositories page, in
+  `api/repository-answers.ts`. A type that only describes what one function or service gives stands in its file, as `Feed`
+  in `run-feed.ts`.
 - A text is bound with `{{ }}` or `[textContent]`. Nothing sets HTML.
 - No template has a `style` attribute, because the content security policy forbids it. A fixed offset is a class in
   `overrides.css`, and a value that changes is a style binding such as `[style.--c]` or `[style.width.%]`.
 - The global styles are `src/styles.css` and the files beside it, and `angular.json` lists them in the order in which the
   build joins them. A rule goes in the file that holds what it styles. `styles.css` holds the tokens, the elements, the
-  buttons, the chips and the frame of the panel. `overrides.css` stays last and takes what has to win over the other
-  files, such as offsets, narrow windows, roles and states.
+  buttons, the chips and the frame of the panel, and `repositories.css` the rules of the page Repositories. `overrides.css`
+  stays last and takes what has to win over the other files, such as offsets, narrow windows, roles and states.
 - A class is used under its name and is not restyled for one page, and a component has no styles of its own.
 - A button that only leads somewhere is a link with the classes of the button.
 - Nothing is loaded from another host.
