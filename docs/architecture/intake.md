@@ -3,7 +3,8 @@
 ## Purpose
 
 Intake turns the owner's GitHub issues into tasks. The owner writes an issue from the form in `harness/templates/` and
-adds the label `agent`. `IssuePoller` in `src/Cade.Application/Intake/` reads those issues and the tasks of their
+gives it to CADE, by adding the label `agent` on GitHub or with "Give it to CADE" in the panel. `IssuePoller` in
+`src/Cade.Application/Intake/` reads those issues and the tasks of their
 repository, and six jobs in that folder and its sub-folders do the rest of the pass. `IssueIngest` checks that each
 issue is a ready task and queues it, so the second way in needs no task file. An issue that is not ready gets one
 comment that lists what is missing, and the label `agent:needs-spec`. `IssueClosures` closes a task whose issue was
@@ -151,10 +152,13 @@ row and no outbox action.
 | An issue by another author, even one whose login equals the owner's login | The id differs |
 | A pull request that carries the label `agent` | The issues API returns pull requests too, and `IssueSnapshot.IsPullRequest` marks them |
 
-CADE never adds the label `agent` to an issue and never removes it. A label payload holds `WritableLabel` values, whose
-`Parse` refuses `agent`, so no code builds such a payload and the payload codec refuses a stored one, see
-[Outbox](outbox.md#labels-cade-writes). CADE puts `agent` only on an issue it opens from a split the owner approved, see
-[Issues CADE creates](#issues-cade-creates).
+CADE writes `agent` on an issue that exists only when the owner gave that issue to CADE in the panel. One action type
+does it, `start_issue`, and the panel is its only writer, see [Actions of an item](panel.md#actions-of-an-item). CADE
+still opens the issues of a split that the owner approved with the label, see
+[Issues CADE creates](#issues-cade-creates). CADE never removes `agent`, and no label action can carry it. An
+`add_labels` or `remove_labels` payload holds `WritableLabel` values, whose `Parse` refuses `agent`. A `change_labels`
+payload holds `OwnerLabel` values, which refuse all six labels of CADE. So no code builds a label payload with `agent`,
+and the payload codec refuses a stored one, see [Outbox](outbox.md#labels-cade-writes).
 
 ### Router
 
@@ -579,7 +583,7 @@ Four rules hold for every issue CADE creates.
 
 | Rule | How |
 |---|---|
-| The label `agent` comes only from the owner's approval | `CreateIssuePayload` throws `InvalidInputException` with `An issue with the label agent needs the id of the owner's approving comment.` for the label kind `Start` without `ApprovedByCommentId`, also when the payload codec reads a stored payload. `CreateIssueHandler` is the only code that passes `agent` to GitHub |
+| The label `agent` comes only from the owner's approval | `CreateIssuePayload` throws `InvalidInputException` with `An issue with the label agent needs the id of the owner's approving comment.` for the label kind `Start` without `ApprovedByCommentId`, also when the payload codec reads a stored payload. `CreateIssueHandler` is the only code that opens an issue with `agent`. On an issue that exists, `StartIssueHandler` adds it, for a click of the owner in the panel |
 | A filed finding never carries `agent` | `CreateIssuePayload` throws `InvalidInputException` with `A filed finding carries the label agent:proposed.` for a payload with `Finding` and another label kind than `Proposed`, also when the payload codec reads a stored payload |
 | The marker is the first line | The body is `IssueBody.Render` with the marker of the action's key first, before the first heading, where `TaskSpec` reads no section. The handler looks for the marker in the issues by the token's user, in any state and with any label, before it creates one, so a retry after a crash opens no second issue |
 | The issue is recorded | The outbox claim inserts the `issues` row with `created_by` `cade` and the approving comment, the replaced task or the finding in the transaction that completes the action, see [Database](database.md#issues) |
@@ -611,11 +615,12 @@ The quoting is `SpecAppendix.Quoted`, so no heading of the task opens a section 
 `OutboxMarker.WithoutMarkers` leaves out a line that holds `OutboxMarker.Prefix`. The text of an issue that CADE opened itself, such as a child of a split, starts with
 its marker, and `CreateIssueHandler` refuses a body that holds one.
 
-The label `agent:proposed` starts nothing, because the poller lists only issues with the label `agent`. The owner adds
-`agent` to run the planner on the issue, or closes it. Once the epic has its task, intake removes `agent:proposed`, see
-[Label repair](#label-repair) for a removal that failed. The task that stopped stays in `needs_human` until he closes its
-issue or replies `/retry`. The key of the action holds the attempt, so a retried task that ends over the limit again gets
-a second proposed epic, and `ProposedSplit` names the newest one.
+The label `agent:proposed` starts nothing, because the poller lists only issues with the label `agent`. To run the
+planner on the issue, the owner adds `agent` on GitHub or uses "Give it to CADE" in the panel. Otherwise he closes the
+issue, on GitHub or in the panel. Once the epic has its task, intake removes `agent:proposed`, see
+[Label repair](#label-repair) for a removal that failed. The task that stopped stays in `needs_human` until he closes
+its issue or replies `/retry`. The key of the action holds the attempt, so a retried task that ends over the limit again
+gets a second proposed epic, and `ProposedSplit` names the newest one.
 
 #### The filed finding
 
@@ -668,8 +673,9 @@ refuses the answer.
 answer whose issue is over `CommentText.MaxBytes`, has a CADE marker in its title or opens a parent or a dependency is
 refused, and its findings stay untriaged.
 
-The label starts nothing. The owner adds `agent` to start the issue, or closes it, and the pass records either as his
-verdict, see [Filed issues and the owner's verdict](#filed-issues-and-the-owners-verdict).
+The label starts nothing. The owner starts the issue by adding `agent` on GitHub or with "Make it a task" in the panel.
+He rejects it by closing it, also with "Reject the finding". The pass records either as his verdict, see
+[Filed issues and the owner's verdict](#filed-issues-and-the-owners-verdict).
 
 ### The agent's question
 
