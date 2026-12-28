@@ -9,6 +9,7 @@ internal sealed class RunDirectoryLayout(string runsRoot)
     public const string RecordFile = "record.json";
 
     public const string HandoffFolder = "handoff";
+    public const string DocumentFolder = "document";
 
     public string DirectoryFor(RunId run) => Path.Combine(runsRoot, run.Value);
 
@@ -20,4 +21,6 @@ internal sealed class RunDirectoryLayout(string runsRoot)
     }
 
     public string HandoffDirectory(RunId run) => Path.Combine(DirectoryFor(run), HandoffFolder);
+
+    public string DocumentDirectory(RunId run) => Path.Combine(DirectoryFor(run), DocumentFolder);
 }
