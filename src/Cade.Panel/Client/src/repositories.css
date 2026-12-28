@@ -1,0 +1,27 @@
+.repos { display: grid; grid-template-columns: 280px minmax(0, 1fr) minmax(380px, .75fr); gap: 20px; align-items: start; margin-top: 40px; }
+.repolist { display: grid; gap: 12px; }
+.repo { display: grid; gap: 14px; padding: 18px 20px; border-radius: 14px; border: 1px solid var(--rule-soft); background: var(--coal); transition: border-color .2s, background .2s; }
+.repo:hover { border-color: var(--dust); }
+.repo[aria-pressed="true"] { border-color: var(--paper); background: var(--ash); }
+.repo .rname { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 500; }
+.repo .counts { display: grid; gap: 4px; font-size: 15px; line-height: 22px; color: var(--dust); }
+.repo .counts b { font-weight: 500; color: var(--paper); }
+.repo .counts i { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); }
+.listbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.field.find { flex: 1; min-width: 200px; height: 44px; }
+.items { display: grid; margin-top: 14px; }
+.item { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; align-items: center; gap: 6px 12px; padding: 14px 12px; border-top: 1px solid var(--rule-soft); transition: background .2s; }
+.item:first-child { border-top: 0; }
+.item:hover, .item[aria-pressed="true"] { background: var(--ash); }
+.item[aria-pressed="true"] { box-shadow: inset 2px 0 0 var(--paper); }
+.item .no { font: 15px var(--mono); color: var(--dust); }
+.item .what { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item .under { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 26px; }
+.detail { display: grid; gap: 18px; }
+.part { display: grid; gap: 12px; padding-top: 18px; border-top: 1px solid var(--rule-soft); }
+.props { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 10px 20px; font-size: 16px; }
+.props dt { font-size: 14px; color: var(--dust); }
+.props dd { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mt6 { margin-top: 6px; }
+.ml8 { margin-left: 8px; }
+.noitems { padding: 36px 0 12px; text-align: center; }

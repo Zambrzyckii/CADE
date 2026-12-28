@@ -1,3 +1,4 @@
+.mt0 { margin-top: 0; }
 .mt10 { margin-top: 10px; }
 .mt12 { margin-top: 12px; }
 .mt14 { margin-top: 14px; }
@@ -37,6 +38,8 @@
   .fstar b { font-size: 14px; white-space: normal; width: 120px; }
   .window .bar span { display: none; }
 }
+@media (max-width: 1340px) { .repos { grid-template-columns: minmax(0, 1fr) minmax(340px, .8fr); } .repolist { grid-column: 1 / -1; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); } }
+@media (max-width: 900px) { .repos { grid-template-columns: minmax(0, 1fr); } }
 /* Roles and states come last, so that they win over the default colour of a part. */
 .r-writer { --c: var(--writer); } .r-reviewer { --c: var(--reviewer); } .r-checks, .r-cade { --c: var(--checks); } .r-planner { --c: var(--planner); } .r-sweep { --c: var(--sweep); } .r-triage { --c: var(--triage); }
 .r-you { --c: var(--paper); }
