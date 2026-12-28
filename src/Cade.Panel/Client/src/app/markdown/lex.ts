@@ -4,6 +4,7 @@ import { cellBound } from './cells';
 import { linkOf } from './links';
 import type { Block, BlockKind, Cell, Inline, InlineKind, Item } from './nodes';
 import { type PictureSource, pictureAddress } from './pictures';
+import { quotesFall } from './quotes';
 
 export const maxDepth = 12;
 export const maxCells = 20_000;
@@ -20,7 +21,7 @@ const references = new Map([
 const kindsShownAsWords: InlineKind[] = ['text', 'strong', 'em', 'del', 'code'];
 
 export function lex(text: string, pictures: PictureSource | null, breaks: boolean): Block[] {
-  if (cellBound(text, maxCells) > maxCells) {
+  if (cellBound(text, maxCells) > maxCells || quotesFall(text, maxDepth)) {
     return wholeText(text);
   }
 

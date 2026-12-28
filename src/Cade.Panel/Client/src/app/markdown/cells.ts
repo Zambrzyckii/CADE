@@ -1,5 +1,5 @@
-const lineBreaks = /\r\n|\r|\n/;
-const spacesOnly = /^ *$/;
+import { lineBreaks, spacesOnly } from './lines';
+
 const delimiterCharacters = /^[|\-:>\s]*$/;
 const columnMarks = /[|:]/;
 const quoteMarksAndSpaces = /^[> \t]*$/;

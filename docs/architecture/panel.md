@@ -561,8 +561,10 @@ is shown as its character. That happens once and never in code.
 At most 12 levels of blocks inside blocks are mapped, `maxDepth`, and at most 12 of inline content inside inline
 content. What lies deeper is shown as its source. When `marked` or the mapping throws, also for a stack that ran out,
 the whole text is one code block. It is one too, and `marked` never reads it, when `cellBound` in `cells.ts` counts more
-than 20,000 table cells that the text could hold, `maxCells`. Some hostile texts, such as thousands of nested marks, can
-still hold the page for some seconds before it shows them.
+than 20,000 table cells that the text could hold, `maxCells`. The same holds when a line can open more than 12 quotes and
+the next line is not blank and is not sure to open as many, `quotesFall` in `quotes.ts`. Some hostile texts still pass
+these checks. Thousands of nested marks can hold the page for some seconds, and thousands of list lines 12 quotes deep
+before a fall can run it out of memory.
 
 `linkOf` in `links.ts` reads the address of a link with `URL`.
 
