@@ -247,8 +247,8 @@ proposes none, so it gets no limit.
 `SizeLimitText.For` in `src/Cade.Application/Prompts/SizeLimitText.cs` builds the value from the `VerificationRules` of the
 project, which are the rules that `SizeLimitRung` applies. It gives the four numbers of `sizeLimit`, the `testFiles`
 patterns, the `ignored` patterns and how files and lines are counted, see
-[Verification ladder](verification-ladder.md#size-limit). An empty pattern list reads `none`. No number and no pattern is
-typed into a template, so a change to `verifiers.json` reaches every prompt.
+[Verification ladder](verification-ladder.md#size-limit). An empty pattern list reads `none`. No number and no pattern of
+the size limit is typed into a template, so a change to `verifiers.json` reaches every prompt.
 
 The sentences around the value belong to the template, because the limit means something else to each reader.
 
@@ -259,6 +259,25 @@ The sentences around the value belong to the template, because the limit means s
 | `continue.md` | Only the changes of this round count, not the commits that are already on the branch |
 | `review.md` | CADE has checked the size, so the size alone is never a reason. The reviewer never drops a request the task needs, but asks for the smallest change that meets it |
 | `plan.md` | Each child must fit the limit with its tests |
+
+### The document for the owner
+
+`task.md`, `fix.md` and `continue.md` offer the agent a document for the owner, so implement runs, fix runs and
+continuations of an open pull request are offered it. `review.md`, `plan.md`, `sweep.md` and `triage.md` never name it.
+The offer is one paragraph with no placeholder, behind the paragraph that asks for the handoff. It asks for a document
+when a table, a diagram or a picture shows the owner faster than words what the agent did, and for none when the handoff
+already says everything.
+
+| Where the agent writes | What it may hold |
+|---|---|
+| `/handoff/document.md`, `SandboxLayout.DocumentFile` | Markdown with headings, lists, tables and code, at most 64 KiB. A diagram is a fenced block with the language `mermaid`, as a flowchart, a sequence, a state, a class or an entity relationship diagram |
+| `/handoff/pictures/`, `SandboxLayout.PicturesPath` | At most 8 PNG, JPEG, GIF or WebP files of at most 2 MiB each, with plain lower-case names such as `list.png`. The text names such a file as `pictures/list.png` |
+
+The worker refuses the document as a whole when one of its files breaks a rule, and then nothing of it is copied. The
+rules and the outcome of each are on [The document of an agent](run-records.md#the-document-of-an-agent).
+
+The three limits are typed into the templates and not filled in. `HarnessTemplatesTests` checks that each of the three
+templates holds the numbers of `AgentDocumentLimits`.
 
 ### Templates
 
@@ -576,6 +595,6 @@ All three are `InvalidInputException`, because each one describes a harness that
 | `NeverAloneCategoryTests` | The order of the eight names and the six that take paths |
 | `GitHarnessTests` | The version stamp, the files of a project found through the router, the case rule of the project folder and the message of an unrouted repository |
 | `SharedValuesTests` | The router line and the policy of Claushh are valid |
-| `HarnessTemplatesTests` | The templates render with their values, the task and fix templates name the handoff file and `cade-check`, only the task template names the question file and holds its paragraph, and the review template offers no workspace |
+| `HarnessTemplatesTests` | The templates render with their values, the task and fix templates name the handoff file and `cade-check`, only the task template names the question file and holds its paragraph, the task, fix and continuation templates name the document file and the pictures folder with the limits of a document, the review, plan, sweep and triage templates never name the document file, and the review template offers no workspace |
 | `IssueTemplateTests` | The form fields, the kind options, the required fields, the missing label, the quoted `#` values, a rendered form parsed by `TaskSpec` and the sections of the pull request template |
 | `QueueCommandLineTests` | `cade enqueue` exits with 3 for an unrouted repository, a reserved issue task id and an invalid `policy.json` |
