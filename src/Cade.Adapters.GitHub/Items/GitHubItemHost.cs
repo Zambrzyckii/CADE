@@ -10,12 +10,14 @@ internal sealed class GitHubItemHost : IItemHost
 {
     private readonly GitHubItemLists _lists;
     private readonly GitHubCommitChecks _checks;
+    private readonly GitHubItemWrites _writes;
 
     public GitHubItemHost(IOptions<GitHubOptions> options)
     {
         var clients = new GitHubClients(options);
         _lists = new GitHubItemLists(clients);
         _checks = new GitHubCommitChecks(clients);
+        _writes = new GitHubItemWrites(clients);
     }
 
     public Task<IReadOnlyList<RepositoryItemSnapshot>> ListOpenItemsAsync(
@@ -39,4 +41,10 @@ internal sealed class GitHubItemHost : IItemHost
 
     public Task<IReadOnlyList<string>> ListLabelsAsync(RepositoryId repository, SecretSet secrets, CancellationToken ct) =>
         _lists.ListLabelsAsync(repository, secrets, ct);
+
+    public Task MergePullRequestAsync(RepositoryItemId item, CommitId head, SecretSet secrets, CancellationToken ct) =>
+        _writes.MergePullRequestAsync(item, head, secrets, ct);
+
+    public Task ClosePullRequestAsync(RepositoryItemId item, SecretSet secrets, CancellationToken ct) =>
+        _writes.ClosePullRequestAsync(item, secrets, ct);
 }

@@ -24,4 +24,9 @@ public interface IItemHost
     Task<CommitChecksStatus> ChecksOfAsync(RepositoryId repository, CommitId commit, SecretSet secrets, CancellationToken ct);
 
     Task<IReadOnlyList<string>> ListLabelsAsync(RepositoryId repository, SecretSet secrets, CancellationToken ct);
+
+    // Merges with a merge commit, and only while the head is the given commit.
+    Task MergePullRequestAsync(RepositoryItemId item, CommitId head, SecretSet secrets, CancellationToken ct);
+
+    Task ClosePullRequestAsync(RepositoryItemId item, SecretSet secrets, CancellationToken ct);
 }

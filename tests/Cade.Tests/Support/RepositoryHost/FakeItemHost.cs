@@ -3,6 +3,7 @@ using Cade.Domain.Errors;
 using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
 using Cade.Domain.Repositories.Items;
+using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Secrets;
 
 namespace Cade.Tests.Support.RepositoryHost;
@@ -15,6 +16,7 @@ public sealed class FakeItemHost(FakeRepositoryHost host) : IItemHost
     private readonly Dictionary<CommitId, string> _checkFailures = [];
     private readonly Dictionary<string, int> _calls = [];
     private readonly Dictionary<(string Member, string? Repository), string> _memberFailures = [];
+    private string? _mergeRefusal;
 
     public DateTimeOffset? LastChangedSince { get; private set; }
 
@@ -34,6 +36,8 @@ public sealed class FakeItemHost(FakeRepositoryHost host) : IItemHost
     public void FailChecks(CommitId commit, string message) => _checkFailures[commit] = message;
 
     public void SetLabels(RepositoryId repository, params string[] names) => _labels[repository] = names;
+
+    public void FailMerge(string message) => _mergeRefusal = message;
 
     public void Fail(string member, RepositoryId? repository, string message) =>
         _memberFailures[(member, repository?.ToString())] = message;
@@ -70,6 +74,12 @@ public sealed class FakeItemHost(FakeRepositoryHost host) : IItemHost
     public Task<IReadOnlyList<string>> ListLabelsAsync(RepositoryId repository, SecretSet secrets, CancellationToken ct) =>
         Enter(nameof(ListLabelsAsync), repository, () => _labels.GetValueOrDefault(repository) ?? []);
 
+    public Task MergePullRequestAsync(RepositoryItemId item, CommitId head, SecretSet secrets, CancellationToken ct) =>
+        Enter(nameof(MergePullRequestAsync), item.Repository, () => Merge(item, head));
+
+    public Task ClosePullRequestAsync(RepositoryItemId item, SecretSet secrets, CancellationToken ct) =>
+        Enter(nameof(ClosePullRequestAsync), item.Repository, () => Close(item));
+
     private static bool IsOpen(RepositoryItemSnapshot item) => item.State == RepositoryItemState.Open;
 
     private static IReadOnlyList<RepositoryItemSnapshot> WithoutDetail(IEnumerable<RepositoryItemSnapshot> items) =>
@@ -87,6 +97,33 @@ public sealed class FakeItemHost(FakeRepositoryHost host) : IItemHost
         var state = added.State == RepositoryItemState.Merged ? added.State : openOrClosed;
 
         return added with { State = state, Labels = issue.Labels };
+    }
+
+    private int Merge(RepositoryItemId item, CommitId head)
+    {
+        if (_mergeRefusal is { } refusal)
+        {
+            _mergeRefusal = null;
+            throw new StateChangedException(refusal);
+        }
+
+        var number = item.Number.Value;
+        _items[item] = _items[item] with { State = RepositoryItemState.Merged };
+        host.SetIssueState(number, IssueState.Closed);
+        host.SetState(number, new PullRequestSnapshot(PullRequestState.Merged, head, DateTimeOffset.UtcNow));
+        return 0;
+    }
+
+    private int Close(RepositoryItemId item)
+    {
+        var number = item.Number.Value;
+        host.SetIssueState(number, IssueState.Closed);
+        if (_items[item].PullRequest is { } detail)
+        {
+            host.SetState(number, new PullRequestSnapshot(PullRequestState.Closed, detail.Head, DateTimeOffset.UtcNow));
+        }
+
+        return 0;
     }
 
     private CommitChecksStatus StatusOf(CommitId commit) =>
