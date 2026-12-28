@@ -12,6 +12,12 @@ internal sealed class ActionRow
 
     public long? FindingId { get; set; }
 
+    public string? ItemRepo { get; set; }
+
+    public int? ItemNumber { get; set; }
+
+    public double WaitedSeconds { get; set; }
+
     public int Seq { get; set; }
 
     public string Type { get; set; } = "";

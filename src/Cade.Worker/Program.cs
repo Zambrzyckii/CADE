@@ -16,6 +16,7 @@ builder.Services
     .AddCadeApplication(builder.Configuration)
     .AddCadeQueue(builder.Configuration)
     .AddCadeIntake(builder.Configuration)
+    .AddCadeRepositoryCopy(builder.Configuration)
     .AddClaudeCodeAgent()
     .AddDockerSandbox(builder.Configuration)
     .AddFileStorage(builder.Configuration)

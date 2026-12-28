@@ -294,9 +294,9 @@ Goal, Acceptance criteria and Kind are required fields. Kind is a dropdown with 
 `spec`, `feature`, `fix`, `chore` and `epic`. Its description says that CADE splits an epic into issues the owner approves. A description that contains `#` is in single quotes, because YAML reads an
 unquoted ` #` as the start of a comment and GitHub would show the text cut short.
 
-The form applies no label and sets no title. The label `agent` is the signal that an issue is ready, so the owner adds it
-by hand. A form that added it would start work on every draft, and on a public repository it would put the label on
-issues that strangers open.
+The form applies no label and sets no title. The label `agent` is the signal that an issue is ready, so only the owner
+decides to set it, by hand on GitHub or with "Give it to CADE" in the panel. A form that added it would start work on
+every draft, and on a public repository it would put the label on issues that strangers open.
 
 GitHub turns each filled field into a markdown section, a line `### <Label>`, a blank line and the value. A field left
 empty becomes `_No response_`. `TaskSpec` reads the sections `## <Name>` and `### <Name>` alike and counts a section

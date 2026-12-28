@@ -112,7 +112,13 @@ public sealed class StubGitHubServer : IAsyncDisposable
         var apiPath = inApi ? path[ApiPrefix.Length..] : path;
         lock (_requests)
         {
-            _requests.Add(new StubRequest(request.HttpMethod, apiPath, query, request.Headers["Authorization"], body));
+            _requests.Add(new StubRequest(
+                Method: request.HttpMethod,
+                Path: apiPath,
+                Query: query,
+                Authorization: request.Headers["Authorization"],
+                Body: body,
+                RawTarget: raw));
         }
 
         var (status, json) = inApi && _routes.TryGetValue((request.HttpMethod, apiPath), out var route) ? route : (404, NotFound);

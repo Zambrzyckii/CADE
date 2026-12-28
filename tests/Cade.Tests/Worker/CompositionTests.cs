@@ -15,6 +15,7 @@ using Cade.Application.Ports.Repositories;
 using Cade.Application.Ports.Runs;
 using Cade.Application.Ports.Tasks;
 using Cade.Application.Queue;
+using Cade.Application.RepositoryCopy;
 using Cade.Application.Runs;
 using Cade.Worker.Hosting;
 using Microsoft.Extensions.Configuration;
@@ -80,6 +81,7 @@ public sealed class CompositionTests
             .AddCadeApplication(configuration)
             .AddCadeQueue(configuration)
             .AddCadeIntake(configuration)
+            .AddCadeRepositoryCopy(configuration)
             .AddClaudeCodeAgent()
             .AddDockerSandbox(configuration)
             .AddFileStorage(configuration)
@@ -96,6 +98,8 @@ public sealed class CompositionTests
         Assert.NotNull(provider.GetRequiredService<ICommitAuthorSource>());
         Assert.NotNull(provider.GetRequiredService<IHarness>());
         Assert.NotNull(provider.GetRequiredService<IRepositoryHost>());
+        Assert.NotNull(provider.GetRequiredService<IItemHost>());
+        Assert.NotNull(provider.GetRequiredService<IRepositoryCopyStore>());
         Assert.NotNull(provider.GetRequiredService<IRunOutputStore>());
         Assert.NotNull(provider.GetRequiredService<IRunRecordStore>());
         Assert.NotNull(provider.GetRequiredService<ISandboxRuntime>());
@@ -110,6 +114,7 @@ public sealed class CompositionTests
         Assert.NotNull(provider.GetRequiredService<QueueWorker>());
         Assert.NotNull(provider.GetRequiredService<MergeObserver>());
         Assert.NotNull(provider.GetRequiredService<IssuePoller>());
+        Assert.NotNull(provider.GetRequiredService<RepositoryCopier>());
         Assert.NotNull(provider.GetRequiredService<NightLoop>());
     }
 

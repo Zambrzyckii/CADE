@@ -17,6 +17,7 @@ using Cade.Application.Outbox.Commands;
 using Cade.Application.Outbox.Comments;
 using Cade.Application.Outbox.Dispatch;
 using Cade.Application.Outbox.Issues;
+using Cade.Application.Outbox.Items;
 using Cade.Application.Outbox.Labels;
 using Cade.Application.Outbox.PullRequests;
 using Cade.Application.Panel.LiveView;
@@ -25,6 +26,7 @@ using Cade.Application.Ports.Repositories;
 using Cade.Application.Ports.Runs;
 using Cade.Application.Queue;
 using Cade.Application.Queue.Recovery;
+using Cade.Application.RepositoryCopy;
 using Cade.Application.Runs;
 using Cade.Application.Runs.Events;
 using Cade.Application.Runs.Kinds;
@@ -105,6 +107,14 @@ public static class ApplicationServiceCollectionExtensions
         return services;
     }
 
+    public static IServiceCollection AddCadeRepositoryCopy(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddValidatedOptions<RepositoryCopyOptions, RepositoryCopyOptionsValidator>(
+            configuration, RepositoryCopyOptions.SectionName);
+        services.AddSingleton<RepositoryCopier>();
+        return services;
+    }
+
     public static IServiceCollection AddCadePanel(this IServiceCollection services)
     {
         services.TryAddSingleton(TimeProvider.System);
@@ -181,6 +191,13 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<IOutboxHandler, CreateIssueHandler>();
         services.AddSingleton<IOutboxHandler, CloseIssueHandler>();
         services.AddSingleton<IOutboxHandler, PostCommandHandler>();
+        services.AddSingleton<IOutboxHandler, CloseIssueSilentlyHandler>();
+        services.AddSingleton<IOutboxHandler, MergePullRequestHandler>();
+        services.AddSingleton<IOutboxHandler, ClosePullRequestHandler>();
+        services.AddSingleton<IOutboxHandler, PostOwnerCommentHandler>();
+        services.AddSingleton<IOutboxHandler, ChangeLabelsHandler>();
+        services.AddSingleton<IOutboxHandler, StartIssueHandler>();
+        services.AddSingleton<ItemActionRunner>();
         services.AddSingleton<OutboxDispatcher>();
         return services;
     }

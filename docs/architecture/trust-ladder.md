@@ -3,10 +3,11 @@
 ## Purpose
 
 The policy gate sits between the review and the delivery of a task. It puts the change of the attempt in a category with
-rules that need no model, labels the pull request as routine or as needing the owner's decision, and holds every
-change to GitHub Actions workflows. It also records the reviewer's merge proposal before the owner's decision. CADE acts on
-none of it yet, because every category stays at the autonomy level `Ask`. The owner merges each pull request himself, and
-the recorded proposals are the data that would show whether a higher level could work.
+rules that need no model, labels the pull request as routine or as needing the owner's decision, and holds every change
+to GitHub Actions workflows. It also records the reviewer's merge proposal before the owner's decision. CADE acts on
+none of it yet, because every category stays at the autonomy level `Ask`. The owner merges, on GitHub or with the button
+of the panel, and the worker merges on that click alone. No agent, stage or night run can ask for a merge while every
+category is at `Ask`. The recorded proposals are the data that would show whether a higher level could work.
 
 The gate is `PolicyGate.Evaluate` in `src/Cade.Application/Policy/PolicyGate.cs` and the stage that calls it is
 `GatedStage` in `src/Cade.Application/Tasks/Stages/GatedStage.cs`. The stage handles the state `gated`, see
@@ -92,11 +93,12 @@ A renamed file matches when either of its paths does, and the detail names the p
 | `remove_labels` | the other one of `agent:routine` and `agent:needs-decision`, so a pull request that was labelled before never carries both |
 | `post_comment` | the gate comment, see below |
 
-All three target the pull request through its head branch. The labels are in `AgentLabels.Writable`, and CADE
-never adds `agent` to a pull request or removes it. A finished pull request loses `agent:awaiting-owner`. The merge observer passes a
-`remove_labels` action with the purpose `finished` to `RecordPullRequestStateAsync` when it records a merge or a close, see
-[Task queue](task-queue.md#dependencies-and-merges). The two gate labels are not repaired afterwards, because only the gate
-result of the attempt knows which one applies, see [Intake](intake.md#label-repair).
+All three target the pull request through its head branch. The labels are in `AgentLabels.Writable`. CADE never adds
+`agent` to a pull request or removes it, and no label action can carry `agent`. A finished pull request loses
+`agent:awaiting-owner`. The merge observer passes a `remove_labels` action with the purpose `finished` to
+`RecordPullRequestStateAsync` when it records a merge or a close, see
+[Task queue](task-queue.md#dependencies-and-merges). The two gate labels are not repaired afterwards, because only the
+gate result of the attempt knows which one applies, see [Intake](intake.md#label-repair).
 
 ### Gate comment
 
@@ -108,7 +110,7 @@ request.
    line and one line `<category>, <detail>` for each fired rule inside `CommentText.Fenced`.
 3. With a proposal, `The reviewer proposes to merge it as is.` or
    `The reviewer proposes that the owner reviews it before merging.`
-4. `CADE does not merge at level Ask. Merge or close the pull request, or reply /fix and the change you want.`
+4. `CADE does not merge by itself at level Ask. Merge or close the pull request, on GitHub or in the panel, or reply /fix and the change you want.`
 
 The paths, the policy patterns and the integrity entries come from the agent or from the project, so they stand only
 inside the fence, where GitHub renders no mention, link, image or issue reference. The category names are CADE's own and

@@ -1,9 +1,12 @@
 using Cade.Application.Panel;
 using Cade.Application.Panel.Commands;
+using Cade.Domain.Repositories;
+using Cade.Domain.Repositories.Items;
 using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Tasks;
 using Cade.Domain.Tasks.Lifecycle;
 using Cade.Panel.Api.Commands;
+using Cade.Panel.Api.ItemActions;
 using Cade.Panel.Api.Runs;
 using Cade.Panel.Api.Tasks;
 
@@ -18,9 +21,10 @@ internal static class WaitingCards
     public const string HeldChangeKind = "held-change";
     private const string FindingKind = "finding";
 
-    public static CardDto For(WaitingItem item, IReadOnlyDictionary<TaskKey, SentCommand> sent, DateTimeOffset now)
+    public static CardDto For(
+        WaitingItem item, IReadOnlyDictionary<TaskKey, SentCommand> sent, ItemOfferDto? offer, DateTimeOffset now)
     {
-        var card = CardOf(item);
+        var card = CardOf(item) with { Item = offer };
         if (TaskOf(item) is not { } task)
         {
             return card;
@@ -39,6 +43,16 @@ internal static class WaitingCards
         WaitingItem.Finding => null,
         _ => throw new ArgumentOutOfRangeException(nameof(item), item, "Unknown waiting item."),
     };
+
+    public static RepositoryItemId? ItemOf(WaitingItem item) => item switch
+    {
+        WaitingItem.Merge { Task: { PullRequest: { } number } task } => ItemOfPullRequest(task.Repository, number),
+        WaitingItem.Finding { Issue: { } issue } finding => new RepositoryItemId(finding.Repository, issue),
+        _ => null,
+    };
+
+    private static RepositoryItemId ItemOfPullRequest(RepositoryId repository, PullRequestNumber number) =>
+        new(repository, new IssueNumber(number.Value));
 
     private static CardDto CardOf(WaitingItem item) => item switch
     {
@@ -77,7 +91,8 @@ internal static class WaitingCards
             ReviewReasons: [],
             Children: [],
             PullRequest: null,
-            Commands: null),
+            Commands: null,
+            Item: null),
         _ => throw new ArgumentOutOfRangeException(nameof(item), item, "Unknown waiting item."),
     };
 
@@ -95,7 +110,8 @@ internal static class WaitingCards
         ReviewReasons: [],
         Children: [],
         PullRequest: task.PullRequest?.Value,
-        Commands: null);
+        Commands: null,
+        Item: null);
 
     // The cases must stay the same as the rules by which the port lists what waits for the owner.
     public static string? WaitsForOf(TaskRow task) => task.State switch

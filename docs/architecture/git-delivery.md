@@ -12,7 +12,9 @@ pipeline writes, see [Task pipeline](task-pipeline.md). Nothing ever opens the `
 can write. The mirror, the clone, the git directory and the archive of a workspace are in
 `src/Cade.Adapters.Local/Workspaces/` behind the port `IWorkspaceStore`. The commit, the secret scan and the push are
 in `src/Cade.Adapters.Local/WorkspaceGit/` behind the port `IWorkspaceGit`. Reading the files and the changes of a commit is there too. The clone URL, the push target and the pull
-request are in `src/Cade.Adapters.GitHub/` behind the port `IRepositoryHost`.
+request are in `src/Cade.Adapters.GitHub/` behind the port `IRepositoryHost`. The reading of issues, pull requests,
+labels and checks is in `src/Cade.Adapters.GitHub/Items/` behind the port `IItemHost`, and so are the writes of the
+owner to them, see [Items of a repository](#items-of-a-repository).
 
 ## How it works
 
@@ -409,8 +411,9 @@ workspace.
 
 ### Repository host
 
-`IRepositoryHost` in `src/Cade.Application/Ports/Repositories/IRepositoryHost.cs` is the port for everything that is specific to
-the host of the repository. `GitHubRepositoryHost` in `src/Cade.Adapters.GitHub/` implements it. It reads
+`IRepositoryHost` in `src/Cade.Application/Ports/Repositories/IRepositoryHost.cs` is the port for what is specific to
+the host of the repository, apart from the reads of [Items of a repository](#items-of-a-repository).
+`GitHubRepositoryHost` in `src/Cade.Adapters.GitHub/` implements it. It reads
 `GitHubOptions` through `IOptions<GitHubOptions>`. It answers `CloneUrl` and `PushTarget` itself and hands every other
 call to the part that owns the resource, which is `GitHubPullRequests`, `GitHubIssues`, `GitHubIssueComments` or
 `GitHubIdentities`. `GitHubClients` builds the Octokit client of each call.
@@ -559,11 +562,11 @@ Each member builds its client as the pull request members do. Every list reads e
 | `FindIssueByMarkerAsync(repository, marker, secrets, ct)` | `Issue.GetAllForRepository(owner, name, request, options)` with state `All`, `Creator` set to the login of `IdentityAsync`, sorted by creation time ascending, without a label | the number of the first issue of the token's own user whose body contains the marker, or `null`. The user is compared by id, as for a comment, and a pull request never counts |
 | `CreateCommentAsync(repository, number, body, secrets, ct)` | `Issue.Comment.Create(owner, name, number, body)` | the id of the new comment |
 | `CreateIssueAsync(repository, draft, secrets, ct)` | `Issue.Create(owner, name, issue)` with a `NewIssue` of the title, the body and every label of the draft | the `IssueNumber` of the new issue. Only `CreateIssueHandler` calls it, see [Outbox](outbox.md#handlers) |
-| `CloseIssueAsync(repository, number, secrets, ct)` | `Issue.Get(owner, name, number)`, then `Issue.Update(owner, name, number, update)` with the state `Closed` and the milestone the issue has | nothing. Octokit sends a missing milestone as `null`, which would remove it from the issue. Only `CloseIssueHandler` calls it |
+| `CloseIssueAsync(repository, number, secrets, ct)` | `Issue.Get(owner, name, number)`, then `Issue.Update(owner, name, number, update)` with the state `Closed` and the milestone the issue has | nothing. Octokit sends a missing milestone as `null`, which would remove it from the issue. Only `CloseIssueHandler` and `CloseIssueSilentlyHandler` call it |
 | `AddLabelsAsync(repository, number, labels, secrets, ct)` | `Issue.Labels.AddToIssue(owner, name, number, names)` with the `Value` of each `WritableLabel` | nothing. All names go in one request |
 | `RemoveLabelsAsync(repository, number, labels, secrets, ct)` | `Issue.Labels.RemoveFromIssue(owner, name, number, name)` once for each `WritableLabel`, in order | nothing |
 
-A 404 is mapped in two places only, and `FindIssueAsync` also maps a 410, which GitHub answers for a deleted issue and for which Octokit has no exception type of its own. `FindIssueAsync` returns `null` for both, and `RemoveLabelsAsync` treats a 404 as success,
+Of these members only two map a 404, and `FindIssueAsync` also maps a 410, which GitHub answers for a deleted issue and for which Octokit has no exception type of its own. `FindIssueAsync` returns `null` for both, and `RemoveLabelsAsync` treats a 404 as success,
 because a label that is not on the issue is already removed. Every other failure becomes a CADE exception, see
 [Failures of GitHub](#failures-of-github).
 
@@ -572,13 +575,143 @@ renamed and taken by another person, so code that decides who owns an issue or a
 the login. Octokit 14 gives an `Issue` no author association and an `IssueComment` no issue number, so the snapshots carry
 neither.
 
+### Items of a repository
+
+`IItemHost` in `src/Cade.Application/Ports/Repositories/IItemHost.cs` is the port that reads the issues and pull requests
+of a repository, which CADE calls items, and the checks and labels beside them. It also merges and closes a pull request
+and changes the labels of an item. Its records and enums are in `src/Cade.Domain/Repositories/Items/`.
+
+`RepositoryItemSnapshot` is the number, the `RepositoryItemKind`, the `RepositoryItemState`, the title, the body, the
+author as a `HostUser`, the label names, the times of creation, of the last change and of the close, and `PullRequest`,
+which is a `PullRequestDetail` or null. `PullRequestDetail` is the head commit, the head branch, the base branch and
+whether the pull request is a draft. Both branches are texts and not `BranchName`, so a name that the host sends is taken
+as it is. `RepositoryItemId` is the `RepositoryId` and the `IssueNumber` of one item. `RepositoryItemKindNames` names the
+kinds `issue` and `pull_request`, `RepositoryItemStateNames` names the states `open`, `closed` and `merged`, and
+`CommitChecksStatusNames` names the statuses `none`, `running`, `passed` and `failed`.
+
+`OwnerLabel` in `src/Cade.Application/Outbox/Labels/OwnerLabel.cs` is a label that the owner may add to an item or remove
+from it. It has 1 to 50 characters (`MaxLength`), no control character, no line break and no space at either end. It is
+none of the six labels of `AgentLabels`, compared without regard to case. It is neither `.` nor `..`, because .NET takes
+such a name for a step in the address of a removal and cuts it out, and the request would then name another address than
+that label. `Parse` throws `InvalidInputException` with `Label '<value>' is invalid, <rule>.`, and `TryParse` gives the
+rule.
+
+The contract of the eleven members is this.
+
+- `ListOpenItemsAsync(repository, secrets, ct)` gives the open issues and pull requests together.
+- `ListChangedItemsAsync(repository, since, secrets, ct)` gives every item that changed at or after `since`, open or not.
+- A pull request from either of these two lists comes without its detail.
+- `ListOpenPullRequestsAsync(repository, secrets, ct)` gives the open pull requests.
+- `FindItemAsync(item, secrets, ct)` gives one item, open or not.
+- `FindItemAsync` gives null when the host has no such item.
+- `FindItemAsync` gives null when the host moved the item to another repository.
+- A renamed repository does not make `FindItemAsync` give null.
+- Only `ListOpenPullRequestsAsync` and `FindItemAsync` give a pull request its detail.
+- `PullRequest` of the snapshot of an issue is always null.
+- `ChecksOfAsync(repository, commit, secrets, ct)` gives the checks of the commit as one `CommitChecksStatus`.
+- The status `None` means that no check ran on the commit.
+- `ChecksOfAsync` throws `UnavailableException` when the checks cannot all be read.
+- `ListLabelsAsync(repository, secrets, ct)` gives the names of the labels of the repository.
+- `MergePullRequestAsync(item, head, secrets, ct)` merges the pull request with a merge commit.
+- It merges only while the head of the pull request is `head`.
+- A merge that the state of the pull request does not allow, or that the host does not carry out, throws
+  `StateChangedException` with the words of the host.
+- `ClosePullRequestAsync(item, secrets, ct)` closes the pull request without a merge.
+- `AddOwnerLabelsAsync(item, labels, secrets, ct)` adds the labels to the item and keeps the ones it has.
+- `RemoveOwnerLabelsAsync(item, labels, secrets, ct)` removes the labels from the item and keeps the others.
+- A label that the item does not have counts as removed.
+- `RemoveOwnerLabelsAsync` throws `StateChangedException` when a removed name is still on the item.
+- `AddStartLabelAsync(item, secrets, ct)` adds the label `agent` to the item.
+- `AddStartLabelAsync` is the one way the label `agent` reaches an issue that exists.
+
+`GitHubItemHost` in `src/Cade.Adapters.GitHub/Items/` implements the port, and `AddGitHubDelivery` registers it. It builds
+its own `GitHubClients` and hands each call to a part. `GitHubItemLists` holds the three lists, the single read and the
+labels. `GitHubItemAddress` checks that the answer of the single read is the item that was asked for.
+`GitHubCommitChecks` holds the checks. `GitHubItemWrites` merges, closes and labels. `GitHubItemSnapshots` maps an `Issue`
+or a `PullRequest` of Octokit to a snapshot.
+
+| Member | Octokit call |
+|---|---|
+| `ListOpenItemsAsync` | `Issue.GetAllForRepository(owner, name, request, options)` with state `Open`, sorted by creation time ascending, without a label and a creator |
+| `ListChangedItemsAsync` | the same call with state `All` and `Since` set to `since` |
+| `ListOpenPullRequestsAsync` | `PullRequest.GetAllForRepository(owner, name, request, options)` with state `Open` |
+| `FindItemAsync` | `Issue.Get(owner, name, number)`, then `Repository.Get(owner, name)` when the answer names another repository, then `PullRequest.Get(owner, name, number)` when the issue is a pull request |
+| `ListLabelsAsync` | `Issue.Labels.GetAllForRepository(owner, name, options)` |
+| `MergePullRequestAsync` | `PullRequest.Merge(owner, name, number, request)` with `Sha` set to `head` and the merge method `Merge` |
+| `ClosePullRequestAsync` | `PullRequest.Update(owner, name, number, changes)` with state `Closed` |
+| `AddOwnerLabelsAsync` | `Issue.Labels.AddToIssue(owner, name, number, names)`, once for each label with that one name |
+| `RemoveOwnerLabelsAsync` | `Issue.Labels.RemoveFromIssue(owner, name, number, name)` once for each label, then `Issue.Get(owner, name, number)` |
+| `AddStartLabelAsync` | `Issue.Labels.AddToIssue(owner, name, number, names)` with `AgentLabels.Start` alone |
+
+Every list reads every page with `ApiOptions.PageSize` 100. The snapshots follow these rules.
+
+- An issue with a `pull_request` object is a pull request.
+- The state is `Merged` when GitHub sent a merge time, `Open` when its state word is `open`, and `Closed` otherwise.
+- A missing author is the `HostUser` with the id 0 and the login `ghost`, so an item of a deleted account stays in a list.
+- A missing title, text or branch name is an empty text.
+- The time of the last change is the time of creation when GitHub sent no time of change.
+- A pull request whose head commit `CommitId.TryParse` refuses comes without its detail.
+
+For a pull request `FindItemAsync` builds the snapshot from the answer of `PullRequest.Get` alone. A 404 or a 410 to
+any of its reads gives null.
+
+GitHub answers the read of a transferred issue with 301, Octokit follows it, and the answer is an issue of another
+repository. A write to that number would be redirected too. So `GitHubItemAddress` reads the repository and the number
+from the `Url` of the issue and compares the repository without regard to case. Another number means that the item is
+gone. When only the repository differs, the repository may have been renamed. The adapter then reads the repository by
+the asked name, which GitHub redirects after a rename too. The item is the asked one when the `FullName` of that answer is
+the repository of the `Url`. A `Url` that cannot be read counts as gone.
+
+#### The checks of a commit
+
+`GitHubCommitChecks` asks for the check runs of the commit with
+`Check.Run.GetAllForReference(owner, name, commit, new CheckRunRequest(), options)` in pages of 100, and for its combined
+status with `Repository.Status.GetCombined(owner, name, commit)`. Octokit follows the link to each next page and joins
+the runs. Every word of GitHub is read through `StringValue`, so a word that Octokit does not know throws nothing. The
+first row that holds decides.
+
+| What GitHub said | Result |
+|---|---|
+| A call was refused, or fewer runs came back than their count says | `UnavailableException` |
+| A run is `completed` with a conclusion other than `success`, `neutral` or `skipped`, or the combined state is `failure` or `error` | `Failed` |
+| A run has a status other than `completed`, or the combined state is `pending` with a count above 0 | `Running` |
+| No run came back and the count of the statuses is 0 | `None` |
+| Anything else | `Passed` |
+
+A conclusion that GitHub adds later is no `success`, so it reads as failed. A status that it adds later is no
+`completed`, so it reads as running. GitHub answers the combined state `pending` with a count of 0 for a commit without a
+status, which is why the count is read beside the state.
+
+A refusal of either call reaches the caller as `UnavailableException` with the message of the
+[guard](#failures-of-github), also for a 404. A `TransientException` passes unchanged.
+
+#### Writing to an item
+
+GitHub answers 405 to a merge that it cannot carry out and 409 when `head` is not the head of the pull request. The
+[guard](#failures-of-github) turns both into `StateChangedException`. An answer whose `Merged` is false throws
+`StateChangedException` with the message of the answer.
+
+A merge from the outbox checks more than GitHub does. `MergePullRequestHandler` merges only an open pull request that the
+account of the token opened and that is no draft. Its head and base branch must be those of the payload, CADE must not
+hold its task, and the checks of the commit must have passed or not exist. The head of the payload is sent as `Sha`, so
+GitHub refuses the merge when a commit arrived in the meantime. The call names no base branch, so only the handler
+compares it, before the call. The order of the checks and their refusals are under [Outbox](outbox.md#handlers).
+
+So a merge can come from the outbox, after a click of the owner in the panel, as well as from GitHub itself.
+`MergeObserver` records a merge from the outbox as it records a merge on GitHub, because it reads the open pull request of
+a task from GitHub either way, see [Worker](worker.md#merge-observer).
+
+No call replaces the labels of an item as a set. Octokit does not escape a label name in the address of a removal, so
+`GitHubItemWrites` passes `Uri.EscapeDataString` of the name. A 404 to one removal counts as removed. After the last
+removal the adapter reads the item once and compares the removed names with its labels without regard to case.
+
 ### Failures of GitHub
 
 `GitHubCalls.Guard` in `src/Cade.Adapters.GitHub/GitHubCalls.cs` runs every Octokit call of the parts of
-`GitHubRepositoryHost`, so no Octokit type crosses the port. It turns a failure into one category of the
+`GitHubRepositoryHost` and of `GitHubItemHost`, so no Octokit type crosses a port. It turns a failure into one category of the
 [error model](conventions.md#the-error-model) and keeps the Octokit exception as the inner exception. The subject of
 the message is `<owner>/<name>#<number>` for a call
-about one issue or pull request, `<owner>/<name>` for a list or a create, and `the user of the token` for `IdentityAsync`.
+about one issue or pull request, `<owner>/<name>` for a list, a create or the checks of a commit, and `the user of the token` for `IdentityAsync`.
 
 | Failure | Category | Message |
 |---|---|---|
@@ -590,9 +723,9 @@ about one issue or pull request, `<owner>/<name>` for a list or a create, and `t
 | 404 or 410 | `StateChangedException` | `GitHub answered <status> for <subject>, which does not exist or is gone.` |
 | Any other `ApiException` | `StateChangedException` | `GitHub refused the call for <subject> with <status>: <message of GitHub>` |
 
-A cancel of the caller passes unchanged. `FindIssueAsync` passes `missing: null` to the lookup form of the guard, which
-returns that value for a 404 or a 410. `RemoveLabelsAsync` catches the 404 inside each guarded call, so a 410 there stays a
-`StateChangedException`. The task pipeline requeues a `TransientException` and sends the other two categories to
+A cancel of the caller passes unchanged. `FindIssueAsync` and `FindItemAsync` pass `missing: null` to the lookup form of
+the guard, which returns that value for a 404 or a 410. `RemoveLabelsAsync` and `RemoveOwnerLabelsAsync` catch the 404
+inside each guarded call, so a 410 there stays a `StateChangedException`. The task pipeline requeues a `TransientException` and sends the other two categories to
 `needs_human`, and the outbox dispatcher retries a `TransientException` and fails the other two at once, see
 [Outbox](outbox.md#retries-and-failure). The merge observer and the intake log the message of the guard.
 
@@ -661,6 +794,10 @@ and pushes the branch again in its `PushMode`.
 | The agent branch and the base branch share no history | `MergeBase` throws `StateChangedException` and the attempt ends in `needs_human` with its message |
 | GitHub limits the rate, answers 5xx, cannot be reached or times out | the call throws `TransientException`, see [Failures of GitHub](#failures-of-github) |
 | GitHub refuses the token with 401 or 403 | the call throws `UnavailableException` |
+| GitHub refuses the check runs or the combined status of a commit | `ChecksOfAsync` throws `UnavailableException`, see [The checks of a commit](#the-checks-of-a-commit) |
+| Fewer check runs come back than their count says | `ChecksOfAsync` throws `UnavailableException` with `GitHub gave <n> of <count> check runs for <owner>/<name>.` |
+| GitHub answers 404 or 410 to a read of `FindItemAsync` | it returns null |
+| GitHub moved the item that `FindItemAsync` asks for to another repository | it returns null |
 | GitHub answers 404, 410 or any 4xx other than 401, 403 and 429 to a command | the call throws `StateChangedException` whose message names the subject of the call, which is `<owner>/<name>#<number>` for one issue or pull request, `<owner>/<name>` for a list or a create and `the user of the token` for `IdentityAsync` |
 | An open pull request with the head and the base already exists | `PullRequestPublisher` leaves it open and replaces its body when the body differs. No second pull request is created |
 | The pull request of a continuation was closed after the gate read `merge_state` | `PullRequestPublisher.UpdateAsync` finds no open pull request, throws `StateChangedException` and creates nothing |
@@ -819,6 +956,48 @@ fake token `test-github-token` and the repository `test/sample`.
 | `Pull_request_state_carries_its_labels` | `GET /repos/test/sample/pulls/9` with two labels gives both names in `PullRequestSnapshot.Labels` |
 | `Pull_request_state_without_labels_has_none` | a pull request answer without a `labels` key gives an empty list |
 | `Other_errors_escape` | a 500 on the list throws a `TransientException` |
+
+`tests/Cade.Tests/Adapters/GitHub/Items/GitHubItemReadTests.cs` and `GitHubCommitChecksTests.cs` in the same folder run
+the reads of `IItemHost` against a `StubGitHubServer`.
+
+| Test | What it proves |
+|---|---|
+| `An_issue_list_tells_issues_from_pull_requests` | an entry with a `pull_request` object is a pull request without its detail |
+| `A_changed_list_asks_for_every_state_since_the_time` | the query holds `state=all` and the time as `since` |
+| `A_merged_pull_request_reads_as_merged` | a closed entry whose `pull_request` object has `merged_at` is `Merged` |
+| `A_missing_author_and_a_missing_text_are_data` | a null `user` gives the id 0 and `ghost`, and a null body gives an empty text |
+| `A_single_pull_request_comes_with_its_detail` | the head, both branches and the draft flag are those of the pull request answer |
+| `An_item_that_is_gone_reads_as_null` | a 404 and a 410 on the issue give null |
+| `An_issue_that_was_transferred_is_gone` | an answer whose `url` names another repository gives null, with another number after one request and with the same number after the repository was read too |
+| `An_issue_of_a_renamed_repository_is_found` | an answer whose `url` names the new name of the repository gives the item |
+| `A_failed_run_or_a_failed_status_reads_as_failed` | one failed run, or the combined state `failure`, gives `Failed` |
+| `A_run_that_still_works_or_a_pending_status_reads_as_running` | a run `in_progress`, or a pending state with a count of 1, gives `Running` |
+| `A_commit_without_a_check_reads_as_none` | no run and a count of 0 give `None` |
+| `Neutral_and_skipped_runs_pass` | `success`, `neutral` and `skipped` give `Passed` |
+| `An_unknown_word_reads_as_failed_or_running` | an unknown conclusion gives `Failed` and an unknown status gives `Running` |
+| `Runs_that_did_not_all_come_back_are_unavailable` | a count of 3 with one run throws `UnavailableException` |
+| `A_refused_read_is_unavailable` | a 403 to the check runs throws `UnavailableException` |
+
+`tests/Cade.Tests/Application/Outbox/Labels/OwnerLabelTests.cs` checks which names `OwnerLabel` takes.
+
+| Test | What it proves |
+|---|---|
+| `The_six_labels_of_CADE_are_refused_in_any_case` | `agent` and the five writable labels are refused, as written and in upper case |
+| `A_name_with_a_slash_a_space_and_a_percent_sign_is_a_label` | `trial/needs 100%` is taken and `Value` is the text |
+| `An_empty_a_long_and_a_padded_name_are_refused` | an empty text, 51 characters, a space at either end, a line break, `.` and `..` are refused |
+
+`tests/Cade.Tests/Adapters/GitHub/Items/GitHubItemWriteTests.cs` runs the writes of `IItemHost` against a
+`StubGitHubServer`.
+
+| Test | What it proves |
+|---|---|
+| `A_merge_sends_the_head_and_asks_for_a_merge_commit` | one `PUT` whose body holds the commit as `sha` and `merge` as `merge_method` |
+| `A_merge_that_GitHub_refuses_is_a_changed_state` | a 405 and a 409 throw `StateChangedException` with the message of GitHub |
+| `An_answer_that_did_not_merge_is_a_changed_state` | a 200 with `merged` false throws `StateChangedException` with that message |
+| `A_close_sends_the_state_closed` | one `PATCH` whose body holds `closed` as `state` |
+| `A_label_name_is_escaped_in_the_address` | the removal of `trial/needs 100%` sends the name as `trial%2Fneeds%20100%25` |
+| `A_label_that_stays_after_its_removal_is_a_changed_state` | a read after the removal that still lists the label throws `StateChangedException` |
+| `The_start_label_is_the_word_of_AgentLabels` | one `POST` to the labels of the issue whose body holds `agent` |
 
 `tests/Cade.Tests/Adapters/GitHub/GitHubCallsTests.cs` fakes each Octokit exception and needs no server.
 

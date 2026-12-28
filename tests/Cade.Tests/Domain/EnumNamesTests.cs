@@ -5,6 +5,7 @@ using Cade.Application.Outbox;
 using Cade.Application.Queue;
 using Cade.Domain.Findings;
 using Cade.Domain.Jobs;
+using Cade.Domain.Repositories.Items;
 using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Reviews;
 using Cade.Domain.Runs;
@@ -272,6 +273,27 @@ public sealed class EnumNamesTests
             Enum.GetValues<AgentDocumentOutcome>(),
             outcome => Assert.Equal(outcome, AgentDocumentOutcomeNames.Parse(AgentDocumentOutcomeNames.Name(outcome))));
         Assert.Equal(words, Enum.GetValues<AgentDocumentOutcome>().Select(AgentDocumentOutcomeNames.Name));
+    }
+
+    [Fact]
+    public void Repository_item_kind_names_round_trip()
+    {
+        Assert.All(Enum.GetValues<RepositoryItemKind>(), kind => Assert.Equal(
+            kind, RepositoryItemKindNames.Parse(RepositoryItemKindNames.Name(kind))));
+    }
+
+    [Fact]
+    public void Repository_item_state_names_round_trip()
+    {
+        Assert.All(Enum.GetValues<RepositoryItemState>(), state => Assert.Equal(
+            state, RepositoryItemStateNames.Parse(RepositoryItemStateNames.Name(state))));
+    }
+
+    [Fact]
+    public void Commit_checks_status_names_round_trip()
+    {
+        Assert.All(Enum.GetValues<CommitChecksStatus>(), status => Assert.Equal(
+            status, CommitChecksStatusNames.Parse(CommitChecksStatusNames.Name(status))));
     }
 
     [Fact]

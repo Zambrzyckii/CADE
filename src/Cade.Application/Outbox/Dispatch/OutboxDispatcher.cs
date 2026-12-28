@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Cade.Application.Outbox.Items;
 using Cade.Application.Ports;
 using Cade.Application.Ports.Repositories;
 using Cade.Application.Ports.Tasks;
@@ -13,7 +14,7 @@ namespace Cade.Application.Outbox.Dispatch;
 
 public sealed class OutboxDispatcher(
     IOutboxStore store, IEnumerable<IOutboxHandler> handlers, ISecretStore secrets, IWorkspaceStore workspaces,
-    ILogger<OutboxDispatcher> logger)
+    ItemActionRunner items, ILogger<OutboxDispatcher> logger)
 {
     private readonly Dictionary<OutboxActionType, IOutboxHandler> _handlers = handlers.ToDictionary(handler => handler.Type);
 
@@ -54,7 +55,9 @@ public sealed class OutboxDispatcher(
         OutboxResult result;
         try
         {
-            result = await handler.ExecuteAsync(action, loaded, ct);
+            result = action.Item is null
+                ? await handler.ExecuteAsync(action, loaded, ct)
+                : await items.RunAsync(handler, action, loaded, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

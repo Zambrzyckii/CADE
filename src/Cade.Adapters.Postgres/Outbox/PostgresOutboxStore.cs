@@ -5,8 +5,10 @@ using Cade.Adapters.Postgres.Outbox.Results;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Outbox;
 using Cade.Application.Outbox.Dispatch;
+using Cade.Application.Outbox.Items;
 using Cade.Application.Ports.Tasks;
 using Cade.Application.Telemetry;
+using Cade.Domain.Repositories.Items;
 using Cade.Domain.Tasks;
 using Cade.Domain.Tasks.Lifecycle;
 using Cade.Domain.Workspaces;
@@ -107,6 +109,38 @@ internal sealed class PostgresOutboxStore(NpgsqlDataSource db) : IOutboxStore
 
         await transaction.CommitAsync(ct);
         return inserted;
+    }
+
+    public async Task<ItemWriteResult> EnqueueForItemAsync(
+        RepositoryItemId item, PurposedOutboxAction action, CancellationToken ct)
+    {
+        var key = OutboxKeys.ForItem(item, action.Type, action.Purpose);
+        var payload = OutboxPayloadCodec.Serialize(action.Payload);
+        await using var connection = await db.OpenAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+
+        var same = await ItemOutboxSql.FindSamePayloadAsync(
+            connection: connection, transaction: transaction, key: key, payload: payload, ct: ct);
+        if (same is { } unchanged)
+        {
+            return unchanged ? new ItemWriteResult.Written(0) : new ItemWriteResult.OtherPayload();
+        }
+
+        if (!await ItemOutboxSql.LockOpenItemAsync(connection, transaction, item, ct))
+        {
+            return new ItemWriteResult.ItemNotOpen();
+        }
+
+        if (await ItemOutboxSql.HasOtherPendingAsync(connection, transaction, item, key, ct))
+        {
+            return new ItemWriteResult.ActionWaiting();
+        }
+
+        var inserted = await ItemOutboxSql.InsertAsync(
+            connection: connection, transaction: transaction, item: item, type: action.Type, key: key, payload: payload, ct: ct);
+
+        await transaction.CommitAsync(ct);
+        return new ItemWriteResult.Written(inserted);
     }
 
     public async Task<OutboxWriteResult> EnqueueForTaskAsync(

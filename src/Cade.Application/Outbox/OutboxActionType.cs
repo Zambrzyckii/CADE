@@ -10,4 +10,10 @@ public enum OutboxActionType
     CreateIssue,
     CloseIssue,
     PostCommand,
+    CloseIssueSilently,
+    MergePullRequest,
+    ClosePullRequest,
+    PostOwnerComment,
+    ChangeLabels,
+    StartIssue,
 }

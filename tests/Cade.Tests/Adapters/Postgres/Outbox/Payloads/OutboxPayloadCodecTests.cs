@@ -9,6 +9,7 @@ using Cade.Application.Outbox.Labels;
 using Cade.Application.Outbox.PullRequests;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
+using Cade.Domain.Repositories.Items;
 using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
@@ -120,6 +121,82 @@ public sealed class OutboxPayloadCodecTests
     }
 
     [Fact]
+    public void Silent_close_payload_round_trips()
+    {
+        var item = new RepositoryItemId(RepositoryId.Parse("Acme/Widgets"), new IssueNumber(12));
+        var payload = new CloseIssueSilentlyPayload(item);
+
+        var json = OutboxPayloadCodec.Serialize(payload);
+
+        Assert.Contains("\"repository\":\"Acme/Widgets\"", json);
+        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.CloseIssueSilently, json));
+    }
+
+    [Fact]
+    public void Merge_payload_round_trips()
+    {
+        var item = new RepositoryItemId(RepositoryId.Parse("Acme/Widgets"), new IssueNumber(12));
+        var payload = new MergePullRequestPayload(item, CommitId.Parse(HeadSha), "release/2.0");
+
+        var json = OutboxPayloadCodec.Serialize(payload);
+
+        Assert.Contains($"\"head\":\"{HeadSha}\"", json);
+        Assert.Contains("\"baseBranch\":\"release/2.0\"", json);
+        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.MergePullRequest, json));
+    }
+
+    [Fact]
+    public void Close_pull_request_payload_round_trips()
+    {
+        var item = new RepositoryItemId(RepositoryId.Parse("Acme/Widgets"), new IssueNumber(12));
+        var payload = new ClosePullRequestPayload(item);
+
+        var json = OutboxPayloadCodec.Serialize(payload);
+
+        Assert.Contains("\"repository\":\"Acme/Widgets\"", json);
+        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.ClosePullRequest, json));
+    }
+
+    [Fact]
+    public void Owner_comment_payload_round_trips()
+    {
+        var item = new RepositoryItemId(RepositoryId.Parse("Acme/Widgets"), new IssueNumber(12));
+        var payload = new PostOwnerCommentPayload(item, "Looks good.\nShip it.");
+
+        var json = OutboxPayloadCodec.Serialize(payload);
+
+        Assert.Contains("\"repository\":\"Acme/Widgets\"", json);
+        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.PostOwnerComment, json));
+    }
+
+    [Fact]
+    public void Change_labels_payload_round_trips()
+    {
+        var item = new RepositoryItemId(RepositoryId.Parse("Acme/Widgets"), new IssueNumber(12));
+        var payload = new ChangeLabelsPayload(
+            Item: item, Add: [OwnerLabel.Parse("Bug")], Remove: [OwnerLabel.Parse("trial/needs look")]);
+
+        var json = OutboxPayloadCodec.Serialize(payload);
+
+        var read = Assert.IsType<ChangeLabelsPayload>(OutboxPayloadCodec.Deserialize(Key, OutboxActionType.ChangeLabels, json));
+        Assert.Equal(payload.Item, read.Item);
+        Assert.Equal(payload.Add, read.Add);
+        Assert.Equal(payload.Remove, read.Remove);
+    }
+
+    [Fact]
+    public void Start_issue_payload_round_trips()
+    {
+        var item = new RepositoryItemId(RepositoryId.Parse("Acme/Widgets"), new IssueNumber(12));
+        var payload = new StartIssuePayload(item);
+
+        var json = OutboxPayloadCodec.Serialize(payload);
+
+        Assert.Contains("\"repository\":\"Acme/Widgets\"", json);
+        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.StartIssue, json));
+    }
+
+    [Fact]
     public void Nul_in_a_payload_is_replaced_on_write()
     {
         var payload = new PostCommentPayload(Repository, IssueTarget.Issue(12), "Needs a\0 human.");
@@ -200,6 +277,23 @@ public sealed class OutboxPayloadCodecTests
         Assert.Equal(
             "The outbox_actions row key-1 cannot be read, its payload is invalid: "
             + "Label 'agent' is invalid, it is not one CADE writes.",
+            error.Message);
+    }
+
+    [Fact]
+    public void Start_label_of_a_label_change_is_refused_on_read()
+    {
+        var json = "{\"repository\":\"acme/widgets\",\"number\":1,\"add\":[\"agent\"],\"remove\":[]}";
+
+        var error = Assert.Throws<StoredDataException>(
+            () => OutboxPayloadCodec.Deserialize(Key, OutboxActionType.ChangeLabels, json));
+
+        Assert.Equal("outbox_actions", error.Table);
+        Assert.Equal(Key, error.Key);
+        Assert.Equal(
+            "The outbox_actions row key-1 cannot be read, its payload is invalid: "
+            + "Label 'agent' is invalid, it must be 1 to 50 characters with no control character, no line break and no space "
+            + "at either end, neither a single dot nor two dots, and no label of CADE.",
             error.Message);
     }
 

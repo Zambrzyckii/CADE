@@ -357,6 +357,22 @@ public sealed class MergeStateTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_pull_request_finds_the_state_of_its_newest_task()
+    {
+        var older = await DeliveredAsync("task-a", 7);
+        await DeliveredAsync("task-b", 7);
+        await Execute("update tasks set repo = 'Acme/Widgets'");
+        await Execute("update tasks set status = 'needs_human' where id = @older", new { older });
+        var asked = RepositoryId.Parse("acme/widgets");
+
+        var state = await _deliveries.FindTaskStateAsync(asked, new PullRequestNumber(7), Ct);
+        var withoutTask = await _deliveries.FindTaskStateAsync(asked, new PullRequestNumber(8), Ct);
+
+        Assert.Equal(TaskState.Delivered, state);
+        Assert.Null(withoutTask);
+    }
+
+    [Fact]
     public async Task Open_deliveries_list_only_open_pull_requests()
     {
         var open = await DeliveredAsync("task-open", 11);

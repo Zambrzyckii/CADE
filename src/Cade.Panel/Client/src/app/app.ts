@@ -17,7 +17,7 @@ import { pollError, pollFailed, polled } from './api/polled';
 import { Notice } from './shared/notice';
 import { workingAgents } from './shared/working-agents';
 
-const tabPages = ['now', 'decisions', 'agents', 'night', 'tasks'];
+const tabPages = ['now', 'decisions', 'agents', 'night', 'tasks', 'repositories'];
 
 const tabPadding = 14;
 
@@ -44,6 +44,7 @@ export class App {
     { page: 'agents', name: 'Agents', count: 0, tone: '' },
     { page: 'night', name: 'Night', count: 0, tone: '' },
     { page: 'tasks', name: 'Tasks', count: 0, tone: '' },
+    { page: 'repositories', name: 'Repositories', count: 0, tone: '' },
     { page: 'statistics', name: 'Statistics', count: 0, tone: '' },
   ]);
 
@@ -81,12 +82,12 @@ export class App {
 }
 
 function tabOf(address: string, previous: string | null): string {
-  const [page, id] = address.split('/').filter(Boolean);
+  const [page, id] = address.split('?')[0].split('/').filter(Boolean);
   if (!id || page === 'statistics') {
     return page;
   }
 
-  const from = (history.state as { from?: string } | null)?.from?.slice(1);
+  const from = (history.state as { from?: string } | null)?.from?.split('?')[0].slice(1);
   if (from && tabPages.includes(from)) {
     return from;
   }

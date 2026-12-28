@@ -65,7 +65,7 @@ channel.
 ### The delivery belongs to the attempt
 
 The outbox dispatcher runs in its own loop, so no span of the attempt is current when it runs an action. The link goes
-through the database. Each insert into `outbox_actions`, in `TaskSql` and in `PostgresOutboxStore`, stores
+through the database. Each insert into `outbox_actions`, in `TaskSql`, in `PostgresOutboxStore` and in `ItemOutboxSql`, stores
 `Spans.CurrentTraceParent` in the column `traceparent`. That is the id of the current span in the W3C format, or null
 when no span is current. `Spans.StartDelivery` reads the stored value with `ActivityContext.TryParse` and starts the
 span with it as the parent.
@@ -75,10 +75,10 @@ span with it as the parent.
 | a transition of a stage in `TaskPipeline` | in the trace of the attempt, under that `stage` span |
 | the filing of a finding in a night | in the trace of the night, under `night` |
 | the issue intake, an owner command, a label repair, a failure report, the merge observer or an external review round | in a trace of its own |
-| the panel, for a command of the owner | in a trace of its own |
+| the panel, for a command of the owner or an action on an item | in a trace of its own |
 
 A request of the panel has a current activity that nobody records, and the worker would drop a delivery under it. So the
-panel clears `Activity.Current` before it writes a command, and the column of that row is null.
+panel clears `Activity.Current` before it writes a command or an action of an item, and the column of that row is null.
 
 A value that is null or cannot be read gives the delivery a trace of its own, and the action runs as it would with any
 other value. The column has no `check` constraint, so no value refuses the insert of an action. The dispatcher uses the
@@ -122,8 +122,8 @@ failed span has the status `Error` and no description. The reason stays where CA
 lead there. For a delivery this holds only in part, see
 [The delivery belongs to the attempt](#the-delivery-belongs-to-the-attempt).
 
-With an endpoint or with kept days, `HttpClient` adds a `traceparent` header to a request that `GitHubRepositoryHost`
-sends while a span is current. The header holds a trace id and a span id and no secret, and CADE does not suppress it.
+With an endpoint or with kept days, `HttpClient` adds a `traceparent` header to a request that `GitHubRepositoryHost` or
+`GitHubItemHost` sends while a span is current. The header holds a trace id and a span id and no secret, and CADE does not suppress it.
 
 ### The export
 

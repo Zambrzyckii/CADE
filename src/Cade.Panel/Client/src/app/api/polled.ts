@@ -1,4 +1,4 @@
-import { DestroyRef, Signal, computed, inject, signal } from '@angular/core';
+import { DestroyRef, Signal, computed, effect, inject, signal, untracked } from '@angular/core';
 
 import { AnswerFailed, NotFound, readAnswer } from './panel-api';
 
@@ -10,9 +10,47 @@ export const pollError: Signal<string | null> = computed(
   () => [...failures().values()].find(words => words !== null) ?? null,
 );
 
+export function polled<T>(
+  path: string | (() => string | null),
+): { value: Signal<T | undefined>; missing: Signal<boolean>; refresh: () => void } {
+  if (typeof path !== 'string') {
+    return following<T>(computed(path));
+  }
+
+  const poll = startPoll<T>(path);
+  inject(DestroyRef).onDestroy(poll.end);
+  return poll;
+}
+
+function following<T>(path: Signal<string | null>) {
+  const started = signal<{ path: string; poll: ReturnType<typeof startPoll<T>> } | null>(null);
+
+  effect(onCleanup => {
+    const next = path();
+    if (next === null) {
+      started.set(null);
+      return;
+    }
+
+    const poll = untracked(() => startPoll<T>(next));
+    started.set({ path: next, poll });
+    onCleanup(poll.end);
+  });
+
+  const current = computed(() => {
+    const last = started();
+    return last !== null && last.path === path() ? last.poll : null;
+  });
+
+  return {
+    value: computed(() => current()?.value()),
+    missing: computed(() => current()?.missing() ?? false),
+    refresh: () => started()?.poll.refresh(),
+  };
+}
+
 // The inner report takes undefined for a poll that does not fail, and null for one that fails without words.
-export function polled<T>(path: string): { value: Signal<T | undefined>; missing: Signal<boolean>; refresh: () => void } {
-  const destroyRef = inject(DestroyRef);
+function startPoll<T>(path: string) {
   const poll = Symbol(path);
   const value = signal<T | undefined>(undefined);
   const missing = signal(false);
@@ -90,14 +128,15 @@ export function polled<T>(path: string): { value: Signal<T | undefined>; missing
     }
   };
 
-  document.addEventListener('visibilitychange', onVisibility);
-  destroyRef.onDestroy(() => {
+  const end = () => {
     document.removeEventListener('visibilitychange', onVisibility);
     window.clearTimeout(timer);
     stop.abort();
     report(undefined);
-  });
+  };
+
+  document.addEventListener('visibilitychange', onVisibility);
   void ask();
 
-  return { value: value.asReadonly(), missing: missing.asReadonly(), refresh };
+  return { value: value.asReadonly(), missing: missing.asReadonly(), refresh, end };
 }

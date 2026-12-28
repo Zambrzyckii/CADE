@@ -1,0 +1,95 @@
+@if (nothingPicked()) {
+  <div class="empty mt0">
+    <cade-avatar who="checks" mode="off" />
+    <p>{{ words.nothing }}</p>
+    <p class="label">{{ words.pickAnother }}</p>
+  </div>
+} @else if (view(); as item) {
+  <section class="box detail">
+    <div class="acts">
+      <span class="pill" [class]="'t-' + item.pill.tone">{{ item.pill.words }}</span>
+      <span class="label push">{{ item.changed }}</span>
+    </div>
+    <div>
+      <h2>{{ item.title }}</h2>
+      <p class="label mt6">{{ item.byline }}</p>
+    </div>
+    @if (item.text; as text) {
+      <cade-markdown [text]="text" />
+    } @else {
+      <p class="soft">{{ words.noText }}</p>
+    }
+    <cade-item-labels
+      [offer]="item.offer"
+      [labels]="item.labels"
+      [repositoryLabels]="item.repositoryLabels"
+      (changed)="changed.emit()" />
+    @if (item.facts; as facts) {
+      <dl class="props">
+        @if (facts.branches; as branches) {
+          <dt>{{ words.branch }}</dt>
+          <dd>
+            <span class="chip">{{ branches.head }}</span>
+            <span class="soft">{{ words.into }}</span>
+            <span class="chip">{{ branches.base }}</span>
+          </dd>
+          <dt>{{ words.commit }}</dt>
+          <dd><span class="code">{{ branches.commit }}</span></dd>
+          @if (branches.checks; as checks) {
+            <dt>{{ words.checks }}</dt>
+            <dd><span class="pill" [class]="'t-' + checks.tone">{{ checks.words }}</span></dd>
+          }
+          @if (branches.draft) {
+            <dt>{{ words.draft }}</dt>
+            <dd><span class="pill t-idle">{{ words.draft }}</span></dd>
+          }
+          @if (branches.review.length) {
+            <dt>{{ words.review }}</dt>
+            <dd>
+              @for (reason of branches.review; track $index) {
+                <span>{{ reason }}</span>
+              }
+            </dd>
+          }
+        }
+        @if (facts.task; as task) {
+          <dt>{{ words.task }}</dt>
+          <dd><a class="link" [routerLink]="['/tasks', task.key]" [state]="fromHere()">{{ task.words }}</a></dd>
+        }
+      </dl>
+    }
+    @if (item.issue; as issue) {
+      <div class="part">
+        <p class="label">{{ words.inCade }}</p>
+        @if (issue.work; as work) {
+          <p>{{ work.words }}</p>
+          <div class="acts">
+            <a class="btn dark small" [routerLink]="['/tasks', work.key]" [state]="fromHere()">{{ words.seeTask }}</a>
+          </div>
+        }
+        @if (item.stop; as stop) {
+          <p>{{ words.agentWorks }}</p>
+          <cade-stop-bar [task]="stop.key" [attempt]="stop.attempt" [queued]="stop.queued" (changed)="changed.emit()" />
+        }
+        @if (issue.sentence; as sentence) {
+          <p [class]="sentence.look">{{ sentence.words }}</p>
+        }
+        <cade-item-decision class="contents" [offer]="item.offer" (changed)="changed.emit()" />
+      </div>
+    } @else {
+      <cade-item-decision class="part" [offer]="item.offer" (changed)="changed.emit()">
+        <p class="label">{{ words.yourDecision }}</p>
+      </cade-item-decision>
+      @if (item.stop; as stop) {
+        <cade-stop-bar [task]="stop.key" [attempt]="stop.attempt" [queued]="stop.queued" (changed)="changed.emit()" />
+      }
+    }
+    @if (item.command; as command) {
+      <cade-command-box [task]="command.task" [offer]="command.offer" [open]="true" (changed)="changed.emit()" />
+    }
+    <cade-item-comment [offer]="item.offer" (changed)="changed.emit()" />
+    <div class="acts">
+      <a class="btn dark small" [href]="item.url" target="_blank" rel="noreferrer">{{ words.openOnGitHub }}</a>
+    </div>
+  </section>
+}

@@ -6,6 +6,8 @@ using Cade.Application.Intake.PostedComments;
 using Cade.Application.Outbox;
 using Cade.Application.Tasks;
 using Cade.Application.Tasks.Stages;
+using Cade.Domain.Repositories;
+using Cade.Domain.Repositories.Items;
 using Cade.Domain.Tasks;
 
 namespace Cade.Tests.Application.Outbox;
@@ -41,6 +43,16 @@ public sealed class OutboxKeysTests
         Assert.Equal(
             "issue/7/post_comment/no-project",
             OutboxKeys.ForIssue(new IssueKey(7), OutboxActionType.PostComment, OutboxPurpose.For("no-project")));
+    }
+
+    [Fact]
+    public void An_item_key_names_the_repository_in_lower_case()
+    {
+        var item = new RepositoryItemId(RepositoryId.Parse("Acme/Widgets"), new IssueNumber(7));
+
+        Assert.Equal(
+            "item/acme/widgets/7/close_issue_silently/form-x",
+            OutboxKeys.ForItem(item, OutboxActionType.CloseIssueSilently, OutboxPurpose.For("form-x")));
     }
 
     [Fact]

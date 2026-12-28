@@ -14,6 +14,12 @@ public static class OutboxActionTypeNames
         [OutboxActionType.CreateIssue] = "create_issue",
         [OutboxActionType.CloseIssue] = "close_issue",
         [OutboxActionType.PostCommand] = "post_command",
+        [OutboxActionType.CloseIssueSilently] = "close_issue_silently",
+        [OutboxActionType.MergePullRequest] = "merge_pull_request",
+        [OutboxActionType.ClosePullRequest] = "close_pull_request",
+        [OutboxActionType.PostOwnerComment] = "post_owner_comment",
+        [OutboxActionType.ChangeLabels] = "change_labels",
+        [OutboxActionType.StartIssue] = "start_issue",
     });
 
     public static string Name(OutboxActionType type) => Table.Name(type);

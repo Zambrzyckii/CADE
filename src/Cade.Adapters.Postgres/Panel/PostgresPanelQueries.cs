@@ -49,6 +49,19 @@ internal sealed class PostgresPanelQueries(NpgsqlDataSource db, IRunEvidenceStor
         return [.. rows.Select(TaskRowSql.ToTask)];
     }
 
+    public async Task<IReadOnlyList<TaskRow>> ListTasksAmongAsync(IReadOnlyCollection<TaskKey> tasks, CancellationToken ct)
+    {
+        if (tasks.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = tasks.Select(task => task.Value).ToArray();
+        await using var connection = await db.OpenAsync(ct);
+        var rows = await TaskRowSql.AmongAsync(connection, ids, ct);
+        return [.. rows.Select(TaskRowSql.ToTask)];
+    }
+
     public async Task<TaskDetail?> FindTaskAsync(TaskKey task, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
@@ -63,6 +76,13 @@ internal sealed class PostgresPanelQueries(NpgsqlDataSource db, IRunEvidenceStor
         var runs = await RunRowSql.OfTaskAsync(connection, snapshot, task, ct);
         var pullRequestText = await TaskRowSql.PullRequestTextAsync(connection, snapshot, task, ct);
         return new TaskDetail(TaskRowSql.ToTask(row), spec, [.. runs.Select(RunRowSql.ToRun)], pullRequestText);
+    }
+
+    public async Task<OpenMergeDecision?> FindOpenMergeDecisionAsync(TaskKey task, CancellationToken ct)
+    {
+        await using var connection = await db.OpenAsync(ct);
+        var rows = await WaitingSql.MergesAsync(connection, transaction: null, [task.Value], ct);
+        return rows.Select(WaitingItems.ToMergeDecision).SingleOrDefault();
     }
 
     public async Task<RunRow?> FindRunAsync(RunId run, CancellationToken ct)

@@ -1,3 +1,5 @@
+import type { ItemOffer } from './repository-answers';
+
 export interface TaskRef {
   key: number;
   id: string;
@@ -58,6 +60,7 @@ export interface Card {
   children: SplitChild[];
   pullRequest: number | null;
   commands: CommandOffer | null;
+  item: ItemOffer | null;
 }
 export interface SplitChild { title: string; kind: string; dependsOn: number[] }
 

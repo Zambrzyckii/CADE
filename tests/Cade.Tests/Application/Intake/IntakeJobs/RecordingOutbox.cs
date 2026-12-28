@@ -1,6 +1,8 @@
 using Cade.Application.Outbox;
 using Cade.Application.Outbox.Dispatch;
+using Cade.Application.Outbox.Items;
 using Cade.Application.Ports.Tasks;
+using Cade.Domain.Repositories.Items;
 using Cade.Domain.Tasks;
 using Cade.Domain.Tasks.Lifecycle;
 using Cade.Domain.Workspaces;
@@ -25,6 +27,10 @@ internal sealed class RecordingOutbox : IOutboxStore
         TaskWrites.Add(new TaskWrite(task, attempt, expected, actions));
         return Task.FromResult<OutboxWriteResult>(new OutboxWriteResult.Written(actions.Count));
     }
+
+    public Task<ItemWriteResult> EnqueueForItemAsync(
+        RepositoryItemId item, PurposedOutboxAction action, CancellationToken ct) =>
+        throw new NotSupportedException();
 
     public Task<IOutboxClaim?> ClaimNextAsync(CancellationToken ct) => throw new NotSupportedException();
 

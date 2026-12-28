@@ -16,8 +16,15 @@ The queries of the panel read `tasks`, `issues`, `runs`, `decisions`, `findings`
 write, see [Panel](panel.md). The span store writes `spans` and the span queries read it, see [`spans`](#spans). The statistics
 queries read six tables and never write, see [What the Statistics page reads](#what-the-statistics-page-reads). The
 command queries read `tasks`, `issues`, `outbox_actions` and `owner_commands` and never write, see
-[What is read of commands](panel.md#what-is-read-of-commands). The panel itself writes only through
-`IOutboxStore.EnqueueForTaskAsync` and `ITaskQueue.StopAsync`, see [Panel](panel.md#commands-and-the-stop).
+[What is read of commands](panel.md#what-is-read-of-commands). The repository copy store writes `repository_copies`,
+`repository_labels` and `repository_items`, see [Repository copy](repository-copy.md). The repository copy queries read
+those three tables with `issues`, `tasks`, `findings`, `decisions` and `outbox_actions` and never write, see
+[The read port](repository-copy.md#the-read-port).
+`PostgresOutboxStore` locks a row of `repository_items` when it stores an action of an item, see
+[Outbox](outbox.md#actions-of-an-item).
+The panel itself writes only through
+`IOutboxStore.EnqueueForTaskAsync`, `IOutboxStore.EnqueueForItemAsync` and `ITaskQueue.StopAsync`, see
+[Commands and the stop](panel.md#commands-and-the-stop) and [Actions of an item](panel.md#actions-of-an-item).
 
 ## How it works
 
@@ -76,7 +83,7 @@ a wrong password, passes unchanged.
 
 ### Schema
 
-The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`, changed by nine migrations.
+The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`, changed by twelve migrations.
 `0002_review_outcome.sql` adds `reviewed` to the `check` constraint `runs_outcome_check` of `runs.outcome`.
 `0003_intake.sql` adds the tables `issues` and `owner_commands`, the columns `tasks.labels` and `tasks.state_since`,
 and the actions of an issue and the type `remove_labels` in `outbox_actions`.
@@ -110,6 +117,11 @@ table `findings`, and with the verdicts of a triage also `outbox_actions.finding
 panel writes.
 `0011_agent_document.sql` adds the nullable column `runs.document`, how the document of the agent ended, see
 [Run records](run-records.md#the-document-of-an-agent).
+`0012_repository_copy.sql` adds the tables `repository_copies`, `repository_labels` and `repository_items`, see
+[`repository_copies`](#repository_copies).
+`0013_item_actions.sql` adds the columns `item_repo` and `item_number` to `outbox_actions`, which let an action belong to
+an item of a watched repository, two unique indexes for such actions and six values of `type`, see
+[`outbox_actions`](#outbox_actions).
 Table and column names are snake_case. Every enumeration is a `text` column with a `check` constraint that lists its values. A column that a later
 stage of CADE fills is named as such in the tables below.
 
@@ -314,11 +326,12 @@ The actions that leave CADE, such as a push or a pull request. The table is buil
 | Column | Meaning |
 |---|---|
 | `id` | The key |
-| `task_id`, `attempt` | The task and the attempt that wrote the action. Both are null for the action of an issue or of a finding |
+| `task_id`, `attempt` | The task and the attempt that wrote the action. Both are null for the action of an issue, of a finding or of an item |
 | `issue_id` | The `issues` row of an action that belongs to an issue, else null |
 | `finding_id` | The `findings` row of an action that belongs to a finding, else null. `ApplyTriageAsync` writes it for the issue of a filed finding |
-| `seq` | The order of the actions of a task, of an issue or of a finding. `(task_id, seq)` is unique, and so are `(issue_id, seq)` where `issue_id` is set and `(finding_id, seq)` where `finding_id` is set |
-| `type` | `push_branch`, `open_pull_request`, `add_labels`, `remove_labels`, `post_comment`, `create_issue`, `close_issue` or `post_command`. The pipeline writes the first five, and `create_issue` for the proposed epic of an oversized issue task. The issue poller and the merge observer write the label and comment types. The issue ledger writes `create_issue` for the children of an approved split, and the finding store for a filed finding. The merge observer writes `close_issue` for an epic whose children are all merged. The panel writes `post_command` for a command of the owner |
+| `item_repo`, `item_number` | The repository in lower case and the number of the item that an action belongs to, else null. They have no foreign key, because a full reading may remove the row of an item while an old action of it stays as a record. `EnqueueForItemAsync` writes them |
+| `seq` | The order of the actions of a task, of an issue, of a finding or of an item. `(task_id, seq)` is unique, and so are `(issue_id, seq)` where `issue_id` is set, `(finding_id, seq)` where `finding_id` is set and `(item_repo, item_number, seq)` where `item_repo` is set |
+| `type` | `push_branch`, `open_pull_request`, `add_labels`, `remove_labels`, `post_comment`, `create_issue`, `close_issue`, `post_command`, `close_issue_silently`, `merge_pull_request`, `close_pull_request`, `post_owner_comment`, `change_labels` or `start_issue`. The pipeline writes the first five, and `create_issue` for the proposed epic of an oversized issue task. The issue poller and the merge observer write the label and comment types. The issue ledger writes `create_issue` for the children of an approved split, and the finding store for a filed finding. The merge observer writes `close_issue` for an epic whose children are all merged. The panel writes `post_command` for a command of the owner, and `close_issue_silently`, `merge_pull_request`, `close_pull_request`, `post_owner_comment`, `change_labels` and `start_issue` for an [action of the owner on an item](panel.md#actions-of-an-item) |
 | `idempotency_key` | Unique, so an action cannot be written twice |
 | `payload` | The arguments of the action as JSON |
 | `status` | `pending`, `done`, `failed` or `skipped`, the values of the check `outbox_actions_status_check`. The adapter names them in `OutboxStatusNames`. A failure for good skips the pending actions of its attempt, see [Outbox](outbox.md#retries-and-failure), and an applied stop skips the waiting commands of its attempt, see [Task queue](task-queue.md#stop) |
@@ -329,8 +342,11 @@ The actions that leave CADE, such as a push or a pull request. The table is buil
 | `traceparent` | The id of the span that was current when the action was written, in the W3C format, or null. `OutboxDispatcher` uses it for the `delivery` span only. It has no `check` constraint |
 | `created_at`, `updated_at` | Row times, set by the database |
 
-The `check` constraint `outbox_actions_owner_check` needs exactly one of `task_id`, `issue_id` and `finding_id`, and
-`attempt` set when and only when `task_id` is. The type list is the constraint `outbox_actions_type_check`.
+The `check` constraint `outbox_actions_owner_check` needs exactly one of `task_id`, `issue_id`, `finding_id` and
+`item_repo`, `attempt` set when and only when `task_id` is, and `item_number` set when and only when `item_repo` is. The type list is the constraint `outbox_actions_type_check`.
+
+The unique partial index `outbox_actions_item_pending` on `(item_repo, item_number)` covers the pending rows of an item,
+so one action of an item waits at a time.
 
 The partial index `outbox_pending` orders pending actions by `available_at` and `id`. `PostgresOutboxStore` claims a pending
 action with `for update skip locked`, see [Outbox](outbox.md#dispatcher).
@@ -351,7 +367,7 @@ The owner's decisions, kept so that CADE's proposal can be compared with what th
 | `action` | `merge`, `approve_split` or `file_finding`, the values of the check `decisions_action_check`. The adapter names all three in `DecisionNames`. A `merge` and an `approve_split` belong to a task and a `file_finding` to a finding |
 | `category` | The class of change the decision is about |
 | `proposal`, `proposal_run_id`, `proposed_at` | CADE's proposal and the run that made it and when. The check `decisions_proposal_check` allows `merge_as_is`, `needs_owner` or null for `merge`, `split` for `approve_split` and `file` for `file_finding`. For `merge` the proposal is `merge_as_is` or `needs_owner`, the review run that made it and when. `DeliverAsync` inserts all three with the row, in the transaction that moves the task from `gated` to `delivering`, and `proposed_at` is `result->>'recordedAt'` of the review run, not the time of the delivery. A task has one open `merge` row. A later delivery rewrites it when its attempt makes a proposal, and leaves it when the attempt continues a pull request on the owner's request. For `approve_split` the proposal is `split` and the run is the plan run. `ProposeSplitAsync` inserts all three with the row, in the transaction that moves the task from `running` to `awaiting_decision`, with `proposed_at` from `result->>'recordedAt'` of the plan run, and replaces an open `approve_split` row of the task. For `file_finding` the proposal is `file` and the run is the triage run. `ApplyTriageAsync` inserts all three with the row, in the transaction that stores the verdict of the finding, with `proposed_at` from `result->>'recordedAt'` of the triage run. `proposal` and `proposed_at` are set together |
-| `decision`, `decided_at` | The owner's result and when. The check `decisions_decision_check` allows null, `merged_as_is`, `merged_after_changes` or `closed` for `merge`, `approved` or `rejected` for `approve_split`, and `accepted` or `rejected` for `file_finding`. `MergeDecisionNames` in `src/Cade.Domain/Repositories/PullRequests/` names those of a `merge`, and `DecisionNames` in the adapter names the others. Set together. A decision never comes before its proposal. The merge observer sets both on every `merge` decision of the task whose `decision` is null, when the pull request of the task is merged or closed. A merge is `merged_as_is` when the merged head equals `reviewed_sha` and the task has no `fix` row in `owner_commands`, and `merged_after_changes` otherwise, see [Task queue](task-queue.md#dependencies-and-merges). `ApplyCommandAsync` of the issue ledger sets both on the open `approve_split` decision of the task, `approved` for `/approve` and `rejected` for `/reject`, see [Task queue](task-queue.md#owner-commands). `AcceptFindingAsync` and `RejectFindingAsync` of the issue ledger set both on the open `file_finding` decision of a finding, `accepted` when the owner adds `agent` to its issue and `rejected` when the issue is closed or gone, see [Intake](intake.md#filed-issues-and-the-owners-verdict) |
+| `decision`, `decided_at` | The owner's result and when. The check `decisions_decision_check` allows null, `merged_as_is`, `merged_after_changes` or `closed` for `merge`, `approved` or `rejected` for `approve_split`, and `accepted` or `rejected` for `file_finding`. `MergeDecisionNames` in `src/Cade.Domain/Repositories/PullRequests/` names those of a `merge`, and `DecisionNames` in the adapter names the others. Set together. A decision never comes before its proposal. The merge observer sets both on every `merge` decision of the task whose `decision` is null, when the pull request of the task is merged or closed. A merge is `merged_as_is` when the merged head equals `reviewed_sha` and the task has no `fix` row in `owner_commands`, and `merged_after_changes` otherwise, see [Task queue](task-queue.md#dependencies-and-merges). `ApplyCommandAsync` of the issue ledger sets both on the open `approve_split` decision of the task, `approved` for `/approve` and `rejected` for `/reject`, see [Task queue](task-queue.md#owner-commands). `AcceptFindingAsync` and `RejectFindingAsync` of the issue ledger set both on the open `file_finding` decision of a finding, `accepted` when its issue carries `agent`, which the owner adds on GitHub or with "Make it a task" in the panel, and `rejected` when the issue is closed or gone, also by "Reject the finding", see [Intake](intake.md#filed-issues-and-the-owners-verdict) |
 | `created_at` | Row time, set by the database |
 | `payload` | A JSON document of the proposal, or null. The check `decisions_payload_check` allows it only for `approve_split` and `file_finding`. `ProposeSplitAsync` writes the split there with `RunEvidenceCodec.Serialize`, the same document as `result.split` of the plan run, see [Result document](#result-document). `ApplyTriageAsync` writes the issue of the triage there, the same object as `issue` of that finding in `result.triage` |
 | `reviewed_sha` | The commit the review run of the proposal reviewed, or null. The check `decisions_reviewed_sha_check` allows it only for `merge`. `0005_names_and_outcomes.sql` fills it for each open decision from `result->>'commit'` of its proposal run and leaves it null for a decided row. `DeliverAsync` writes it with the proposal from `result->>'commit'` of the review run, and the merge observer compares it with the merged head |
@@ -515,6 +531,51 @@ stay when the days are set back to 0.
 that is neither a string nor a number, and a document that is JSON `null` or has another shape, throw
 `StoredDataException` with the table `spans` and both ids.
 
+#### `repository_copies`
+
+One row per repository that has a copy. `PostgresRepositoryCopyStore` writes this table and the two below, and
+`PostgresRepositoryCopyQueries` reads all three, see [Repository copy](repository-copy.md). No check ties two of its
+columns together.
+
+| Column | Meaning |
+|---|---|
+| `repo` | The repository as `<owner>/<name>` in lower case. It is the key |
+| `repository` | The repository as the last reading or failure spelled it |
+| `base_branch` | The base branch that the last reading or failure named |
+| `owner_id`, `owner_login` | The account of the owner that the last reading or failure named |
+| `read_at` | When the last reading started, or null when the repository was never read |
+| `full_read_at` | When the last full reading started, or null |
+| `failed_at`, `failure` | When a reading failed and why. A later reading clears both |
+
+#### `repository_labels`
+
+One row per label of a repository.
+
+| Column | Meaning |
+|---|---|
+| `repo` | The repository. It references `repository_copies`, and the row goes with it |
+| `name` | The name of the label. The pair of `repo` and `name` is the key |
+
+#### `repository_items`
+
+One row per issue or pull request of a repository.
+
+| Column | Meaning |
+|---|---|
+| `repo`, `number` | The repository and the number of the item. The pair is the key. `repo` references `repository_copies`, and the row goes with it |
+| `kind` | `issue` or `pull_request` |
+| `state` | `open`, `closed` or `merged` |
+| `title`, `body` | The title and the text, without NUL characters |
+| `author_id`, `author_login` | The account that opened the item |
+| `labels` | The names of its labels, a `text[]` |
+| `created_at`, `changed_at`, `closed_at` | The times that the repository host reported. `closed_at` is null when it reported none |
+| `head_sha`, `head_branch`, `base_branch`, `draft` | The detail of a pull request. All are null for an issue and for a pull request that was never read with its detail |
+| `checks` | `none`, `running`, `passed` or `failed`, or null when the checks were never read or could not be read |
+| `checks_sha`, `checks_read_at` | The commit that the checks were read for and when |
+| `read_at` | When the item was last read |
+
+The index `repository_items_list` orders the items by `repo`, `kind`, `state` and `number`, the highest number first.
+
 ### What the Statistics page reads
 
 `IStatisticsQueries` in `src/Cade.Application/Ports/Panel/IStatisticsQueries.cs` has the one method `ReadAsync`, and
@@ -607,6 +668,12 @@ null and no constraint changes.
 `0011_agent_document.sql` has no guard. It adds one nullable column without a default and its check
 `runs_document_check`, so every existing row holds null and passes it.
 
+`0012_repository_copy.sql` has no guard. It creates three tables and one index and changes no other table.
+
+`0013_item_actions.sql` has no guard. It adds two nullable columns without a default, replaces
+`outbox_actions_owner_check` and `outbox_actions_type_check` with checks that accept every existing row, and creates two
+unique partial indexes.
+
 Migrations are the one place where SQL is not a raw string literal next to the method that runs it. Every other
 statement is written in the adapter's code, in a raw string literal beside the method. The reason is readability.
 A statement that decides which task runs next and who owns it must be readable whole where it runs, not assembled
@@ -638,7 +705,7 @@ the value.
 
 `AddPostgres` also registers `ISchemaMigrator`, `ITaskQueue`, `IDeliveryLedger`, `IIssueLedger`, `IOutboxStore`,
 `IRepositoryLock`, `IRunEvidenceStore`, `IFindingStore`, `IJobLedger`, `IPanelQueries`, `ISpanStore`, `ISpanQueries`,
-`IStatisticsQueries`, `ICommandQueries` and the data source.
+`IStatisticsQueries`, `ICommandQueries`, `IRepositoryCopyStore`, `IRepositoryCopyQueries` and the data source.
 `Program.cs` of the Worker calls it after the other modules, and `AddPanel` of the [panel](panel.md#the-host) calls it too.
 
 The compose service reads its password file from `$XDG_CONFIG_HOME/cade/postgres.env` or
@@ -650,7 +717,9 @@ change both.
 An enum crosses the database boundary only through its own name table, never through Dapper's enum mapping. The
 table is a static class beside the enum over one `EnumNames<T>`, such as `TaskStateNames` in `src/Cade.Domain/Tasks/Lifecycle/`
 or `OutboxActionTypeNames` in `src/Cade.Application/Outbox/`. Its `Name` turns a value into its snake_case text and
-its `TryParse` reads the text back, so the text matches the `check` constraints above. A reader that finds a text no
+its `TryParse` reads the text back, so the text matches the `check` constraints above. `PostgresRepositoryCopyStore`
+writes the words of `RepositoryItemKindNames`, `RepositoryItemStateNames` and `CommitChecksStatusNames`.
+A reader that finds a text no
 table knows throws `StoredDataException` with the table, the key of the row and a reason that names the column and the
 text, for example `The tasks row <slug> cannot be read, its status '<text>' is unknown.` The key of a `tasks` row is its
 slug, or its id where the reader holds only the id. The key of an `outbox_actions` row is its idempotency key, the key of
@@ -693,18 +762,22 @@ JSON `null` throws `its <what> is empty`.
 | `OutboxPayloadCodecTests` | the round trip of the payloads, a tampered branch, a missing field, a `null` document, an unknown payload type, a push payload without `fastForwardOnly`, a stored `fastForwardOnly` read as its `PushMode`, an update pull request payload, both pull request payloads with their stored JSON, a pull request payload without `updateOnly`, the refusal of a label CADE does not write and a NUL character in a payload written as U+FFFD. It needs no database |
 | `RunEvidenceCodecTests` | the snake_case spellings of the rung status, the decision and the recommendation, the `null` of a report without a verifier run and of a finding without a path, the replacement of a NUL character in every string of both documents as written and as read back, the round trip of both documents, the refusal of a verdict that requests changes without a reason and of a malformed document. It needs no database |
 | `PostgresConnectionsTests` | a transient `NpgsqlException` and a `PostgresException` for too many connections become a `TransientException` with the message and the Npgsql exception inside, and a wrong password passes unchanged. It fakes each exception and needs no database |
-| `IntakeSchemaTests` | the tables and columns of `0003_intake.sql`, the unique issue per repository and number, the unique task of an issue, the one owner of an action, the type `remove_labels` and the unique command per comment |
+| `IntakeSchemaTests` | the tables and columns of `0003_intake.sql`, the unique issue per repository and number, the unique task of an issue, the one owner of an action, an item included, the type `remove_labels` and the unique command per comment |
 | `StateSinceTests` | each of nine statements sets `state_since`, with the requeue driven once with a spent and once with an unspent attempt, and the renewal of a lease keeps it |
 | `PostgresSpanStoreTests` | a batch becomes one row for each span that `SpanJson.Read` reads back, a number is a JSON number, a span that comes twice stays one row, and old rows go with the first batch of a day and not with the next one of that day |
 | `PostgresSpanQueriesTests` | a search by a task, by a run and by a night reads each picked trace whole and ordered by start, and an empty search reads nothing |
 | `PostgresStatisticsQueriesTests` | a pull request with several done actions is one fact at the earliest and a pending action is none, an answer is paired with the question of its own attempt and left out when that question has no `askedAt` or one later than the comment, a decided merge and a decided split are waits and an open merge and a filing are not, a decided pull request keeps the number of its own delivery, and a stage span is a fact while an `attempt` span and an unknown stage word are not |
 | `PostgresCommandQueriesTests` | the newest sent command of the attempt and the waiting period, no entry for a task without one, each status as its case, and the notes of a task in the order of the database clock, see [Panel](panel.md#tests) |
-| `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a decision before its proposal. On a database at `0004_retried_at.sql`, `0005_names_and_outcomes.sql`, `0006_stage_2_day.sql`, `0007_stage_2_night.sql`, `0008_outbox_traceparent.sql`, `0009_spans.sql`, `0010_post_command.sql` and `0011_agent_document.sql` apply in this order, and the first fills `agent_cli`, `agent_version` and the `reviewed_sha` of the open decision only, keeps the decided one and makes a second open `merge` decision violate `decisions_open`, and its guard refuses an `approve_split` decision and leaves the database at `0004_retried_at.sql` |
+| `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a decision before its proposal. On a database at `0004_retried_at.sql`, `0005_names_and_outcomes.sql`, `0006_stage_2_day.sql`, `0007_stage_2_night.sql`, `0008_outbox_traceparent.sql`, `0009_spans.sql`, `0010_post_command.sql`, `0011_agent_document.sql`, `0012_repository_copy.sql` and `0013_item_actions.sql` apply in this order, and the first fills `agent_cli`, `agent_version` and the `reviewed_sha` of the open decision only, keeps the decided one and makes a second open `merge` decision violate `decisions_open`, and its guard refuses an `approve_split` decision and leaves the database at `0004_retried_at.sql` |
+| `PostgresRepositoryCopyStoreTests` | the writes of the repository copy and which checks are due, see [Repository copy](repository-copy.md#tests) |
+| `PostgresRepositoryCopyQueriesTests` | what the panel reads of the repository copy, see [Repository copy](repository-copy.md#tests) |
 | `PostgresConnectionTests` | the data source connects with the password file, and the error for a wrong password does not contain it |
 
 `IntakeSchemaTests`, `StateSinceTests`, `PostgresSpanStoreTests`, `PostgresSpanQueriesTests`,
-`PostgresStatisticsQueriesTests`, `PostgresCommandQueriesTests` and the last two classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The
-queue and the lock have their own classes, see [Task queue](task-queue.md#tests), and the outbox store is covered by `OutboxDispatcherTests`, see [Outbox](outbox.md#tests). `PostgresRunRecordStoreTests` also
+`PostgresStatisticsQueriesTests`, `PostgresCommandQueriesTests`, `PostgresRepositoryCopyStoreTests`,
+`PostgresRepositoryCopyQueriesTests` and the last two
+classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The
+queue and the lock have their own classes, see [Task queue](task-queue.md#tests), and the outbox store is covered by `OutboxDispatcherTests` and `ItemOutboxTests`, see [Outbox](outbox.md#tests). `PostgresRunRecordStoreTests` also
 needs `cade-postgres`, and [Run records](run-records.md#tests) lists its tests. So does `PostgresRunEvidenceStoreTests`, which
 stores a report and a verdict on a `runs` row, checks the database time of `recordedAt`, checks that a verdict keeps an
 earlier verification of the same row, checks that a NUL character in a report is stored as U+FFFD and checks the error for a missing run.

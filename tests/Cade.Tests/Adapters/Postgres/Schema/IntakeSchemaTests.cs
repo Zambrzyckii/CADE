@@ -55,10 +55,11 @@ public sealed class IntakeSchemaTests : IAsyncLifetime
         new { repo, number, taskId });
 
     private static string InsertAction(
-        string taskId, string attempt, string issueId, string type = "post_comment", string key = "k1") =>
+        string taskId, string attempt, string issueId, string type = "post_comment", string key = "k1",
+        string itemRepo = "null", string itemNumber = "null") =>
         $"""
-        insert into outbox_actions (task_id, attempt, issue_id, seq, type, idempotency_key, payload)
-        values ({taskId}, {attempt}, {issueId}, 1, '{type}', '{key}', '{Payload}'::jsonb)
+        insert into outbox_actions (task_id, attempt, issue_id, item_repo, item_number, seq, type, idempotency_key, payload)
+        values ({taskId}, {attempt}, {issueId}, {itemRepo}, {itemNumber}, 1, '{type}', '{key}', '{Payload}'::jsonb)
         """;
 
     [Fact]
@@ -107,9 +108,13 @@ public sealed class IntakeSchemaTests : IAsyncLifetime
         Assert.Equal("23514", await SqlStateOfAsync(InsertAction("null", "null", "null")));
         Assert.Equal("23514", await SqlStateOfAsync(InsertAction(task, "1", issue)));
         Assert.Equal("23514", await SqlStateOfAsync(InsertAction(task, "null", "null")));
+        var itemAndTask = InsertAction(task, "1", "null", itemRepo: "'test/sample'", itemNumber: "7");
+        Assert.Equal("23514", await SqlStateOfAsync(itemAndTask));
+        Assert.Equal("23514", await SqlStateOfAsync(InsertAction("null", "null", "null", itemRepo: "'test/sample'")));
         await Execute(InsertAction(task, "1", "null", key: "k-task"));
         await Execute(InsertAction("null", "null", issue, key: "k-issue"));
-        Assert.Equal(2, await Scalar<long>("select count(*) from outbox_actions"));
+        await Execute(InsertAction("null", "null", "null", key: "k-item", itemRepo: "'test/sample'", itemNumber: "7"));
+        Assert.Equal(3, await Scalar<long>("select count(*) from outbox_actions"));
     }
 
     [Fact]

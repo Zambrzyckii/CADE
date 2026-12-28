@@ -71,7 +71,8 @@ public sealed class GateCommentTests
 
         Assert.Equal(
             "CADE put this pull request in the category docs.\n\nNo rule of the policy gate fired.\n\n"
-            + "CADE does not merge at level Ask. Merge or close the pull request, or reply /fix and the change you want.",
+            + "CADE does not merge by itself at level Ask. Merge or close the pull request, on GitHub or in the panel, "
+            + "or reply /fix and the change you want.",
             body);
         Assert.DoesNotContain("```", body);
     }
@@ -86,7 +87,9 @@ public sealed class GateCommentTests
         Assert.Contains("The reviewer proposes that the owner reviews it before merging.", review);
         Assert.DoesNotContain("proposes", GateComment.For(Gate("code"), null));
         Assert.EndsWith(
-            "CADE does not merge at level Ask. Merge or close the pull request, or reply /fix and the change you want.", asIs);
+            "CADE does not merge by itself at level Ask. Merge or close the pull request, on GitHub or in the panel, "
+            + "or reply /fix and the change you want.",
+            asIs);
     }
 
     [Fact]

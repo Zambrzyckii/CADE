@@ -51,7 +51,7 @@ overridden with an environment variable that has the prefix `Cade__` and one `__
 | `Cade:Storage:PostgresEnvFile` | empty | The path of the database password file. Empty means the default below |
 | `Cade:Harness:Path` | `harness` | The harness folder that is mounted into the sandbox. The run record stores a version stamp of it |
 | `Cade:GitHub:CloneUrlTemplate` | `https://github.com/{0}.git` | A `string.Format` template that `GitHubRepositoryHost` fills in. `{0}` is replaced with `<owner>/<name>` |
-| `Cade:GitHub:ApiBaseUrl` | `https://api.github.com/` | The base address of the GitHub API that `GitHubClients` gives every Octokit client of `GitHubRepositoryHost` |
+| `Cade:GitHub:ApiBaseUrl` | `https://api.github.com/` | The base address of the GitHub API that `GitHubClients` gives every Octokit client of `GitHubRepositoryHost` and `GitHubItemHost` |
 | `Cade:Postgres:ConnectionString` | `Host=127.0.0.1;Port=55432;Database=cade;Username=cade` | The Npgsql connection string of the queue database, which the [panel](#the-panel) reads too. It holds no password, which comes from the database password file, see [Database](../architecture/database.md#configuration) |
 | `Cade:Telemetry:OtlpEndpoint` | empty | The address that spans and metrics are exported to with OTLP over gRPC. Empty turns the export off, see [Telemetry](../architecture/telemetry.md#configuration) |
 | `Cade:Spans:RetentionDays` | `0` | Above 0 the finished spans are kept in the table `spans`, and the rows that started longer ago than that many days are deleted with the first batch of a UTC day or after a start. 0 keeps no span and deletes no row that exists, see [Telemetry](../architecture/telemetry.md#where-a-span-goes) |
@@ -64,7 +64,8 @@ overridden with an environment variable that has the prefix `Cade__` and one `__
 | `Cade:Queue:MergePollSeconds` | `60` | How often the merge observer reads the pull requests of delivered tasks |
 | `Cade:Delivery:ExternalReviewWindowMinutes` | `15` | How many minutes after a delivery the external reviewers of the project policy may write on the pull request before CADE reads it once, see [Task pipeline](../architecture/task-pipeline.md#the-external-review-round) |
 | `Cade:Intake:PollSeconds` | `60` | How often the issue poller reads the owner's issues. It must be at least 30 |
-| `Cade:Intake:Repositories` | empty | The repositories whose issues the issue poller reads. Each entry has `Repository` as `<owner>/<name>` and `BaseBranch`, which is `main` by default. With no entry the worker starts no issue poller and no night loop |
+| `Cade:Intake:Repositories` | empty | The repositories whose issues the issue poller reads. Each entry has `Repository` as `<owner>/<name>` and `BaseBranch`, which is `main` by default. With no entry the worker starts no issue poller, no night loop and no repository copier |
+| `Cade:RepositoryCopy:PollSeconds` | `0` | How long the worker waits after each pass that copies the repositories of `Cade:Intake:Repositories` into the database. 0 starts no copier, and otherwise it must be from 30 to 3600 |
 | `Cade:Night:WindowStart` | `01:00` | When the night window opens, as `HH:mm`, see [The night window](#the-night-window) |
 | `Cade:Night:WindowEnd` | `05:00` | When the night window closes, as `HH:mm`. The check before each night run refuses the run at or after it. A triage lists the open issues after its check, so it can start a moment later |
 | `Cade:Night:MaxCostUsdPerNight` | `30` | No night run starts once the runs started in the night have cost this much over all repositories, in US dollars. A run without a reported cost counts with its budget |
@@ -72,7 +73,8 @@ overridden with an environment variable that has the prefix `Cade__` and one `__
 | `Cade:Night:PollSeconds` | `300` | How often the night loop looks at the clock |
 
 The `Cade:Queue`, `Cade:Delivery` and `Cade:Night` values are explained in [Worker](../architecture/worker.md#configuration) and the `Cade:Intake` values in
-[Intake](../architecture/intake.md#configuration). An entry of the list is set with an index, for example
+[Intake](../architecture/intake.md#configuration). The `Cade:RepositoryCopy` value is explained in
+[Repository copy](../architecture/repository-copy.md#configuration). An entry of the list is set with an index, for example
 `Cade__Intake__Repositories__0__Repository=Zambrzyckii/Claushh`.
 
 ### The night window
@@ -117,6 +119,7 @@ Each module reads its own section, through an extension method on `IServiceColle
 | `AddCadeApplication` | `Cade.Application` | `Cade:Agent`, `Cade:Review`, `Cade:Plan`, `Cade:Sweep`, `Cade:Triage`, `Cade:Sandbox`, `Cade:Night`, `Cade:Spans` |
 | `AddCadeQueue` | `Cade.Application` | `Cade:Queue`, `Cade:Delivery` |
 | `AddCadeIntake` | `Cade.Application` | `Cade:Intake` |
+| `AddCadeRepositoryCopy` | `Cade.Application` | `Cade:RepositoryCopy` |
 | `AddDockerSandbox` | `Cade.Adapters.Docker` | `Cade:Docker` |
 | `AddFileStorage` | `Cade.Adapters.Local` | `Cade:Storage` |
 | `AddGitHarness` | `Cade.Adapters.Local` | `Cade:Harness` |
@@ -363,5 +366,6 @@ A missing file makes every `docker compose up` fail with `env file ... not found
 | `AgentProfileOptionsTests`, `SandboxOptionsTests`, `PostgresOptionsTests`, `GitHubOptionsTests`, `DockerSandboxOptionsTests` | each validator class alone, with the exact messages of its broken rules. The messages of a profile start with its section, which is also its options name |
 | `SecretsFileStoreTests` | the file format, the failing checks, the registered keys and the mode `700`, all with files written under a temporary directory. The tests of the format rules name the step of `read_secret` that mirrors the rule in their failure message |
 | `OptionsValidationTests` | a table of bad values, which covers every rule of `Cade:Agent`, `Cade:Review`, `Cade:Sandbox`, `Cade:Docker`, `Cade:Harness` and `Cade:GitHub`, two `Cade:Queue` values below 1, an empty `Cade:Postgres:ConnectionString`, a `Cade:Telemetry:OtlpEndpoint` without a scheme, a `Cade:Kafka:BootstrapServers` without a port and a `Cade:Spans:RetentionDays` below 0, each of which must exit with code 3 and name the key, the case of several bad values, and a value that cannot be converted, whose line names its section |
+| `RepositoryCopyOptionsTests` | the rule of `Cade:RepositoryCopy:PollSeconds`, 0 or from 30 to 3600 |
 | `IntakeOptionsTests` | the three rules of `Cade:Intake`, a poll interval below 30, a repository that is not `<owner>/<name>` and a repository listed twice, each with exit code 3 |
 | `CommandLineTests` | the retired-key checks, a value that cannot be converted, a malformed or unreadable `appsettings.json`, the console scopes, printed by the real console logger under the shipped `appsettings.json`, and the two configuration sources |

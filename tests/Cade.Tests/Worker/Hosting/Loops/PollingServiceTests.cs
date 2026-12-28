@@ -1,4 +1,5 @@
 using Cade.Application.Outbox.Dispatch;
+using Cade.Application.Outbox.Items;
 using Cade.Application.Queue;
 using Cade.Application.Queue.Recovery;
 using Cade.Worker.Hosting.Loops;
@@ -47,8 +48,10 @@ public sealed class PollingServiceTests
     public async Task Dispatcher_drains_before_waiting()
     {
         var store = new DueActions(3);
+        var items = new FakeItemHost(new FakeRepositoryHost("unused"));
+        var runner = new ItemActionRunner(items, new NoCopyStore(), TimeProvider.System, NullLogger<ItemActionRunner>.Instance);
         var dispatcher = new OutboxDispatcher(
-            store, [], new NoSecrets(), new NoWorkspaces(), NullLogger<OutboxDispatcher>.Instance);
+            store, [], new NoSecrets(), new NoWorkspaces(), runner, NullLogger<OutboxDispatcher>.Instance);
         var options = Options.Create(new QueueOptions { PollSeconds = 3600 });
         using var service = new OutboxDispatcherService(dispatcher, options, NullLogger<OutboxDispatcherService>.Instance);
 

@@ -30,7 +30,10 @@ type exists today.
   text that a log gets for an exception. `Api/` holds the route table of the API, `GitHubLinks`, which belongs to
   no page, `Timelines/`, which the task page and the Night page share, `Commands/`, which holds the two writes and the
   offer of commands that the Decisions page and the task page share, `AgentDocuments/`, which holds the routes of a
-  document of an agent, and one folder for each page, which are `Now/`, `Decisions/`, `Agents/`, `Nights/`, `Tasks/`,
+  document of an agent, `Repositories/`, which holds the routes of the repository copy, `ItemActions/`, which holds the
+  write of an action of an item and what an item takes, which the Repositories page and the Decisions page share, and one
+  folder for each page,
+  which are `Now/`, `Decisions/`, `Agents/`, `Nights/`, `Tasks/`,
   `Runs/` and `Statistics/`. A page folder holds the handlers of its routes, the records of its answers and the rules
   that fill them, and the hub is in `Api/Runs/`. `Client/` holds the Angular application, see
   [The client of the panel](#the-client-of-the-panel).
@@ -187,13 +190,13 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
 - A single-string value record follows one template. It has a private constructor, `Value`,
   `private static bool Follows(string value)`, `Parse` throwing
   `InvalidInputException("<Kind> '<value>' is invalid, <rule>.")`, `TryParse(value, out record, out rule)` only where a
-  caller needs it (`TaskId`, `TaskTitle`, `PictureName`), `ToString` returning `Value`. A record whose rules each keep their own message
-  has `private static string? RuleBrokenBy(string value)` in place of `Follows`, which returns the broken rule or null
-  (`TaskTitle`, `PathGlob`, `AgentBranch`). A record with no rule has no `Follows` and no `Parse`, and its `For`
-  factories are its only builders (`SandboxName`, `RunNetworkName`). The eighteen records that follow the template are
-  `TaskId`, `RunId`, `CommitId`, `BranchName`, `RepositoryId`, `AgentBranch`, `SecretKey`, `WorkspaceLocation`,
-  `TaskTitle`, `ProjectName`, `ImageReference`, `PathGlob`, `SandboxName`, `RunNetworkName`, `HarnessLocation`,
-  `HandoffLocation`, `WritableLabel` and `PictureName`.
+  caller needs it (`TaskId`, `TaskTitle`, `PictureName`, `CommitId`, `OwnerLabel`), `ToString` returning `Value`. A record
+  whose rules each keep their own message has `private static string? RuleBrokenBy(string value)` in place of `Follows`,
+  which returns the broken rule or null (`TaskTitle`, `PathGlob`, `AgentBranch`). A record with no rule has no `Follows`
+  and no `Parse`, and its `For` factories are its only builders (`SandboxName`, `RunNetworkName`). The nineteen records
+  that follow the template are `TaskId`, `RunId`, `CommitId`, `BranchName`, `RepositoryId`, `AgentBranch`, `SecretKey`,
+  `WorkspaceLocation`, `TaskTitle`, `ProjectName`, `ImageReference`, `PathGlob`, `SandboxName`, `RunNetworkName`,
+  `HarnessLocation`, `HandoffLocation`, `WritableLabel`, `PictureName` and `OwnerLabel`.
   A positional record with no rule stays only for free text.
 - A constructor or factory call with more than five arguments, or with two adjacent arguments of the same type, names
   every argument.
@@ -244,15 +247,16 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
   it holds, such as `back-link.ts`, without a suffix for the kind of thing. The indent is two spaces.
 - A folder is one concern, which is `api/`, `shared/`, one page, or one part that several pages share, such as
   `markdown/`.
-- `api/answers.ts` holds every type of the answers of the panel. A type that only describes what one function or service
-  gives stands in its file, as `Feed` in `run-feed.ts`.
+- The types of the answers of the panel stand in `api/answers.ts` and, for the Repositories page, in
+  `api/repository-answers.ts`. A type that only describes what one function or service gives stands in its file, as `Feed`
+  in `run-feed.ts`.
 - A text is bound with `{{ }}` or `[textContent]`. Nothing sets HTML.
 - No template has a `style` attribute, because the content security policy forbids it. A fixed offset is a class in
   `overrides.css`, and a value that changes is a style binding such as `[style.--c]` or `[style.width.%]`.
 - The global styles are `src/styles.css` and the files beside it, and `angular.json` lists them in the order in which the
   build joins them. A rule goes in the file that holds what it styles. `styles.css` holds the tokens, the elements, the
-  buttons, the chips and the frame of the panel. `overrides.css` stays last and takes what has to win over the other
-  files, such as offsets, narrow windows, roles and states.
+  buttons, the chips and the frame of the panel, and `repositories.css` the rules of the page Repositories. `overrides.css`
+  stays last and takes what has to win over the other files, such as offsets, narrow windows, roles and states.
 - A class is used under its name and is not restyled for one page, and a component has no styles of its own.
 - A button that only leads somewhere is a link with the classes of the button.
 - Nothing is loaded from another host.

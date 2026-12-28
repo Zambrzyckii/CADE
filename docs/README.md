@@ -26,6 +26,7 @@ turns tasks into pull requests.
 - [Trust ladder](architecture/trust-ladder.md)
 - [Outbox](architecture/outbox.md)
 - [Intake](architecture/intake.md)
+- [Repository copy](architecture/repository-copy.md)
 - [Worker](architecture/worker.md)
 - [Telemetry](architecture/telemetry.md)
 - [Testing](architecture/testing.md)

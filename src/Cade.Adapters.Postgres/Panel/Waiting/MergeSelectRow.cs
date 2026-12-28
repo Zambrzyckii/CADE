@@ -13,4 +13,6 @@ internal sealed class MergeSelectRow
     public string? ProposalRunId { get; set; }
 
     public string? Verdict { get; set; }
+
+    public string? ReviewedSha { get; set; }
 }

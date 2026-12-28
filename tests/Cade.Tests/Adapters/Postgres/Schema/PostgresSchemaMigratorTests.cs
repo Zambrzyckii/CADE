@@ -72,14 +72,16 @@ public sealed class PostgresSchemaMigratorTests : IAsyncLifetime
             [
                 .. MigrationsBefore0005, "0005_names_and_outcomes.sql", "0006_stage_2_day.sql", "0007_stage_2_night.sql",
                 "0008_outbox_traceparent.sql", "0009_spans.sql", "0010_post_command.sql", "0011_agent_document.sql",
+                "0012_repository_copy.sql", "0013_item_actions.sql",
             ],
             applied);
         await using var connection = await _database.DataSource.OpenConnectionAsync(TestContext.Current.CancellationToken);
         var tables = (await connection.QueryAsync<string>(
             "select table_name from information_schema.tables where table_schema = 'public' order by table_name")).ToList();
         Assert.Equal(
-            ["decisions", "findings", "issues", "jobs", "outbox_actions", "owner_commands",
-                "review_rounds", "runs", "schema_migrations", "spans", "task_dependencies", "tasks"],
+            ["decisions", "findings", "issues", "jobs", "outbox_actions", "owner_commands", "repository_copies",
+                "repository_items", "repository_labels", "review_rounds", "runs", "schema_migrations", "spans",
+                "task_dependencies", "tasks"],
             tables);
     }
 
@@ -104,6 +106,7 @@ public sealed class PostgresSchemaMigratorTests : IAsyncLifetime
             [
                 .. MigrationsBefore0005, "0005_names_and_outcomes.sql", "0006_stage_2_day.sql", "0007_stage_2_night.sql",
                 "0008_outbox_traceparent.sql", "0009_spans.sql", "0010_post_command.sql", "0011_agent_document.sql",
+                "0012_repository_copy.sql", "0013_item_actions.sql",
             ],
             results.SelectMany(applied => applied).ToList());
     }
@@ -189,6 +192,7 @@ public sealed class PostgresSchemaMigratorTests : IAsyncLifetime
             [
                 "0005_names_and_outcomes.sql", "0006_stage_2_day.sql", "0007_stage_2_night.sql",
                 "0008_outbox_traceparent.sql", "0009_spans.sql", "0010_post_command.sql", "0011_agent_document.sql",
+                "0012_repository_copy.sql", "0013_item_actions.sql",
             ],
             applied);
         Assert.Equal("Claude Code", await connection.ExecuteScalarAsync<string>("select agent_cli from runs"));

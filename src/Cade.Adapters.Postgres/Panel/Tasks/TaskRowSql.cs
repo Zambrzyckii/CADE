@@ -46,6 +46,14 @@ internal static class TaskRowSql
             transaction: null,
             ct);
 
+    internal static Task<IEnumerable<TaskSelectRow>> AmongAsync(
+        NpgsqlConnection connection, long[] tasks, CancellationToken ct) =>
+        connection.QueryAsync<TaskSelectRow>(
+            TaskSelect + " where t.id = any(@tasks) order by t.state_since desc, t.id desc",
+            new { tasks, approveSplit = DecisionNames.ApproveSplitAction },
+            transaction: null,
+            ct);
+
     internal static Task<TaskSelectRow?> FindAsync(
         NpgsqlConnection connection, NpgsqlTransaction snapshot, TaskKey task, CancellationToken ct) =>
         connection.QuerySingleOrDefaultAsync<TaskSelectRow>(

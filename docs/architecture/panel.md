@@ -2,17 +2,20 @@
 
 ## Purpose
 
-The panel is where the owner sees what CADE does. It also takes two writes of his, a command for a task and a stop, see
-[Commands and the stop](#commands-and-the-stop). `Cade.Panel` in `src/Cade.Panel` is its application, a second process
+The panel is where the owner sees what CADE does. It also takes three writes of his, a command for a task and a stop, see
+[Commands and the stop](#commands-and-the-stop), and an action of an issue or a pull request, see
+[Actions of an item](#actions-of-an-item). `Cade.Panel` in `src/Cade.Panel` is its application, a second process
 beside the worker that listens on the loopback address only. It guards itself against foreign pages in the browser of the
-owner, reads the run events into memory and serves a JSON API and a SignalR hub. Behind what it shows is the read side of
-CADE, which is the port `IPanelQueries` in `src/Cade.Application/Ports/Panel/IPanelQueries.cs` and the ports
-`ISpanQueries`, `IStatisticsQueries` and `ICommandQueries` beside it, what the four return, the queries in Postgres
-behind them and the rule that says which run is live. The document of an agent and its pictures are files of a run,
-which the panel reads through the port `IAgentDocumentStore`. Its client is an Angular application in `src/Cade.Panel/Client`.
+owner, reads the run events into memory and serves a JSON API and a SignalR hub. Behind what it shows is the read side
+of CADE, which is the port `IPanelQueries` in `src/Cade.Application/Ports/Panel/IPanelQueries.cs` and the ports
+`ISpanQueries`, `IStatisticsQueries`, `ICommandQueries` and `IRepositoryCopyQueries` beside it, what the five return,
+the queries in Postgres behind them and the rule that says which run is live. The document of an agent and its pictures
+are files of a run, which the panel reads through the port `IAgentDocumentStore`. Its client is an Angular application
+in `src/Cade.Panel/Client`.
 Its pages [Now](#the-page-now), [Decisions](#the-page-decisions), [Agents](#the-page-agents), [Night](#the-page-night),
-[Tasks](#the-page-tasks) and [Statistics](#the-page-statistics) show what happens, what waits and how it went. The owner
-opens [a task](#the-page-of-a-task) and [a run](#the-page-of-a-run) from the first five.
+[Tasks](#the-page-tasks), [Repositories](#the-page-repositories) and [Statistics](#the-page-statistics) show what happens,
+what waits and how it went. The owner opens [a task](#the-page-of-a-task) and [a run](#the-page-of-a-run) from the first
+five, and a task also from Repositories.
 
 ## How it works
 
@@ -35,8 +38,10 @@ address. A `Kestrel` section of the settings is not read.
 `AddPostgres` and `AddKafkaRunEventSource`, in this order, and registers `FailureText` and `RunEventReaderService`.
 The host also adds
 routing and SignalR, and maps the routes of the [API](#the-api) and the [hub](#the-hub). The panel never resolves the store
-of `secrets.env`, so it starts without that file. It holds no token and never calls GitHub. It writes to Postgres only for
-the two routes of [Commands and the stop](#commands-and-the-stop), and it applies no migration. `AddPanel` also sets
+of `secrets.env`, so it starts without that file. It holds no token and never calls GitHub, so it changes GitHub only
+through an outbox action that the worker carries out. It writes to Postgres only for a command and a stop, on the two
+routes of [Commands and the stop](#commands-and-the-stop), and for an action on an item, on the route of
+[Actions of an item](#actions-of-an-item). It applies no migration. `AddPanel` also sets
 `ThrowOnBadRequest` of `RouteHandlerOptions` to false, so that a body that cannot be read answers 400 in every environment.
 
 `RunEventReaderService` in `src/Cade.Panel/Hosting/RunEventReaderService.cs` appends every event of
@@ -119,9 +124,9 @@ installed ones, so the client loads nothing from another host.
 | Folder under `src/app/` | What it holds |
 |---|---|
 | `api/` | the types of the answers, the read and write requests, the poll, the reader that asks once and the feed |
-| `shared/` | the words, the colours of the pills, the roles, the turns, the link back, the rule of a stopped run, the small components, the [command box](#the-command-box) and the [stop bar](#the-stop-bar) |
+| `shared/` | the words, the colours of the pills, the roles, the turns, the link back, the rule of a stopped run, the small components, the [command box](#the-command-box), the [stop bar](#the-stop-bar) and the [buttons of an item](#the-buttons-of-an-item) |
 | `markdown/` | the components and functions that show a text as [Markdown](#markdown) |
-| `now/`, `decisions/`, `agents/`, `night/`, `tasks/`, `task/`, `run/`, `statistics/` | the page and its parts |
+| `now/`, `decisions/`, `agents/`, `night/`, `tasks/`, `task/`, `run/`, `repositories/`, `statistics/` | the page and its parts |
 
 #### Routes
 
@@ -134,6 +139,7 @@ installed ones, so the client loads nothing from another host.
 | `/tasks` | Tasks |
 | `/tasks/:key` | a task |
 | `/runs/:id` | a run |
+| `/repositories` | Repositories, with what is picked in [its query](#the-page-repositories) |
 | `/statistics/:period` | Statistics |
 | `/statistics` | redirects to `/statistics/week` |
 | `/` and every other path | redirects to `/now` |
@@ -145,7 +151,7 @@ The router of Angular keeps a component while only a part of its address changes
 run to another. `PagePerAddress` in `src/app/page-per-address.ts` turns that off, so another task, run or period gets a new
 page with a new poll and, for a run, a new follow.
 
-The shell in `src/app/app.ts` is the top bar with six tabs and the page below it. The tab Now carries the number of
+The shell in `src/app/app.ts` is the top bar with seven tabs and the page below it. The tab Now carries the number of
 [working agents](#the-page-now) and the tab Decisions the number `waiting` of `/api/now`. A number of 0 is not drawn.
 
 A page with a tab stands under its own tab. A task or a run that was opened from such a page stands under that tab, also
@@ -154,11 +160,12 @@ the browser goes back to it after a click on a tab. In every other case a task s
 That covers an address that is opened directly, and a reload of a page that was opened from a task or a run. Every address
 below `/statistics` stands under the tab Statistics, which opens the week.
 
-`fromHere` in `src/app/shared/back-link.ts` gives a link to a task or a run the address it was clicked on, as the state
-of the new history entry. `cade-back` goes one step back in the history when that state is there, so the page it returns
-to still has its own. Otherwise it leads to its `fallback`. Its words name the page it leads to. The fallback of the page
-of a task is Tasks. The one of the page of a run is its task, or Agents when the answer names none. A period that the panel
-does not know has the week as its fallback.
+`fromHere` in `src/app/shared/back-link.ts` gives a link to a task or a run, and the link of a card to Repositories, the
+address it was clicked on, with its query, as the state of the new history entry. `cade-back` goes one step back in the
+history when that state is there, so the page it returns to still has its own. Otherwise it leads to its `fallback`. Its
+words name the page it leads to. They and the marked tab read the path of an address without its query. The fallback of
+the page of a task is Tasks. The one of the page of a run is its task, or Agents when the answer names none. A period
+that the panel does not know has the week as its fallback.
 
 #### The poll
 
@@ -171,13 +178,17 @@ The answer of a failed poll can be JSON with a text in `error`, as the 500 of [a
 is. `readAnswer` in `panel-api.ts` then throws `AnswerFailed` with that text, and `pollError` gives the text of a failing
 poll that has one. The shell shows it in place of "The panel does not answer."
 
-A 404 is no failed poll, because `/api/tasks/{key}`, `/api/runs/{id}` and `/api/statistics/{period}` give it for what the
-panel does not have.
+A 404 is no failed poll, because `/api/tasks/{key}`, `/api/runs/{id}`, `/api/statistics/{period}` and the
+[routes of a list and of an item](#the-routes-of-the-repositories) give it for what the panel does not have.
 `polled` returns `value`, `missing` and `refresh`. `missing` is true from a 404 until the next good answer. The last good
 answer stays also then, so a page reads `missing` before it shows the value. The poll goes on.
 
 `refresh` asks at once. While an answer is on its way, it asks once more right behind that answer. That answer can be
 older than a write that was just taken, so `value` does not take it.
+
+`polled` takes a path, or a function that gives a path or null. With a function it asks a new path at once when the
+function gives another string. The poll of the old path stops then, and `value` is empty and `missing` false at once. A
+function that gives the same string again starts no request, and one that gives null asks nothing.
 
 `polled` is called where Angular can inject, such as in a field of a component, and the poll ends with that component.
 
@@ -197,7 +208,8 @@ way is stopped and its late answer is dropped. The request also stops when the c
 
 `sendJson` in `src/app/api/panel-api.ts` sends a body as JSON with `POST`, within the same ten seconds as a read. It gives
 null for a status of success. For another status whose body holds a text in `error` it gives that text, which is the refusal
-of the panel. Everything else throws. The routes are in [Commands and the stop](#commands-and-the-stop).
+of the panel. Everything else throws. The routes are in [Commands and the stop](#commands-and-the-stop) and
+[Actions of an item](#actions-of-an-item).
 
 #### The feed
 
@@ -271,18 +283,25 @@ link to the task, or to Night for a finding. A finding has no title.
 | Kind | What it quotes | What the hint says |
 |---|---|---|
 | `question` | `text`, or `reason` without one | the answer goes to the issue as a comment |
-| `merge` | `reviewReasons` | merge it on GitHub |
+| `merge` | `reviewReasons` | merge it here or on GitHub, and without `item` merge it on GitHub |
 | `split` | nothing, its `children` stand as a numbered list | `/approve` or `/reject` |
 | `failure` | `reason`, then `failedRungs`, or `reviewReasons` without them | `/retry` |
 | `held-change` | `reason` | there is none |
-| `finding` | `text`, with `path` under it | close the issue or give it the label `agent` |
+| `finding` | `text`, with `path` under it | make it a task or reject the finding, and without `item` close the issue or give it the label `agent` |
 
 The hints of `question`, `split` and `failure` speak of the issue, so they show only on a card with a `link`. A task from a
 task file has none.
 
-A card of a task with `commands` has the [command box](#the-command-box) under its hint, without `open`. When the box emits
-`changed`, the card passes it on and the page calls `refresh` of its poll. The `link` of a card opens in a new tab. It leads
-to the issue, or to the pull request for a merge.
+A merge card and a card of a finding whose `item` is not null have the [buttons of its item](#the-buttons-of-an-item)
+under the hint, with `item` as their offer. Their main link leads to [Repositories](#the-page-repositories), with `at`,
+`list`, `state` set to `open` and `item` of that item in the query, in place of the link to GitHub. A card whose item
+the copy does not have keeps the hint and the link of a card without `item`.
+
+A card of a task with `commands` has the [command box](#the-command-box) under its hint and those buttons, without
+`open`. When the box or the buttons emit `changed`, the card passes it on and the page calls `refresh` of its poll. On a
+card without `item` the main link is its `link`, which opens in a new tab. It leads to the issue, or to the pull request
+for a merge. "Open pull request #N" is the text of the main link of a merge card, and "Open the issue" that of every
+other card.
 
 #### The page Agents
 
@@ -344,6 +363,85 @@ until the first answer. A row leads to its task, and the title is the link for t
 | Runs | `runs`, the finished ones |
 | Cost | `costUsd`. "open" while an agent works on a task without a finished run |
 | Changed | The time since `stateSince`, which is the last change of the state, as of the last poll |
+
+#### The page Repositories
+
+`RepositoriesPage` in `src/app/repositories/` shows the [repository copy](repository-copy.md). It has one address,
+`/repositories`, and its query says what is picked.
+
+| Key | Value | When it is missing |
+|---|---|---|
+| `at` | The repository, as `<owner>/<name>`, in any case | The first repository of the answer |
+| `list` | `issues` or `pulls` | `issues` |
+| `state` | `open` or `closed` | `open` |
+| `item` | The number of the picked item | The first row of the list when the list answers, and nothing when that answer has no row |
+
+Another word in `list` or `state` counts as a missing one. For an `at` that the answer does not have, the page shows the
+first repository and takes no `item` from the query.
+
+The page keeps the four picks in signals. It takes them from the query when the router brings it to the address, and again
+when the router brings another query to the page that is open, which it reads through `ActivatedRoute.queryParamMap`. A
+click on a repository or a switch takes `item` away, and a click on a row sets it. A pick is written into the address with
+`Location.replaceState`, with the state that the entry of the history already has. The router does not navigate, because a
+navigation runs the view transition and scrolls to the top, so one step back leaves the page. The router therefore does
+not know of a pick. A click on the tab Repositories can leave the picks in place and take them out of the address.
+
+A pick never moves by itself. The first row is picked when a list answers and nothing is picked yet. A later answer of
+that list picks nothing, so a new first row does not move the pick, and an item that left its list stays in the third pane.
+
+| Pane | What it shows |
+|---|---|
+| `cade-repository-list` | One button for each repository, with its branch, its open issues and pull requests, and the agents that work and the decisions that wait, where there are some |
+| `cade-item-list` | When the copy was read and why the last reading failed, the switches between issues and pull requests and between open and closed, the search and the rows |
+| `cade-item-pane` | The picked item and what it takes |
+
+A row has the number, the title, the pill, the labels and the time since the last change. The pill of an item with a task
+is the pill of that task. Without one it says night finding, rejected finding, merged, closed or not a task. The search
+hides each row whose number and title do not hold the typed text, in any case of letters, and a pick does not clear it. A
+list that was cut says that only the 500 with the highest numbers are listed.
+
+The third pane shows, in this order, the pill and the age, the title with its repository, number and opener, the text as
+[Markdown](#markdown), the labels, for a pull request its facts, the part that decides, the
+[command box](#the-command-box) when the item has `commands`, the comment box and a link to GitHub. The facts are its
+branches, the first seven characters of its commit, its checks, whether it is a draft, the reasons of the review while
+`offer.merge` has some, and its task. The checks are left out for a pull request that another account opened, because
+CADE does not read them. An item that the panel answers with 404 reads "Nothing is picked.".
+
+The part that decides of a pull request is headed "Your decision" and holds the
+[buttons of an item](#the-buttons-of-an-item). It is left out while they show nothing. The
+[stop bar](#the-stop-bar) stands below it while the line of the task has `canStop`.
+
+The part that decides of an issue is headed "In CADE". From top to bottom it holds these.
+
+| When | What |
+|---|---|
+| The issue has a task | its finished runs, their cost and a link to the task |
+| The line of the task has `canStop` | "An agent works on this issue. A close ends its task only when the agent has finished its step. Stop the agent to end it now." and the [stop bar](#the-stop-bar) |
+| `takes` holds `reject_finding` | "The night run found this. It becomes a task once you accept it." |
+| `takes` holds `start` and not `reject_finding` | "CADE does not work on this issue." |
+| The issue is closed and has no task | "You rejected this finding." for a finding, else "This issue is closed." |
+| Always | the [buttons of an item](#the-buttons-of-an-item) |
+
+`cade-item-labels` in `item-labels.ts` shows the labels. While `takes` holds `change_labels` it has the link "Change the
+labels" under them, or "Add a label" when the item has none. The link opens the picker, which shows each label of
+`repositoryLabels` as a chip that is ticked or not, at first those of the item. "Save the labels" sends `change_labels`
+with the names that were ticked since the picker opened as `add` and the names that were unticked as `remove`. It is
+disabled while both are empty. "Cancel" closes the picker, and so does a save that was taken. Under it stands "CADE
+writes its own labels itself, so they are not offered.". A repository without another label reads "This repository has no
+label to pick. Make one on GitHub first.". While the offer takes no `change_labels`, the picker is hidden and keeps its
+ticks.
+
+`cade-item-comment` in `item-comment.ts` is the comment box, which shows while `takes` holds `comment`. "Comment" is
+disabled while the text is blank or while it is on its way. It sends `comment` with the text. A comment that was taken
+empties the box, unless the text changed while it was on its way. While the offer takes no `comment`, the box is hidden
+and keeps its text.
+
+The page reads `/api/repositories` and `/api/now` by a fixed path, and the list and the item by a path that follows the
+picks, see [The poll](#the-poll). It draws nothing until the first answer of `/api/repositories`. While no repository has
+a copy, it says that the worker reads them once `Cade:RepositoryCopy:PollSeconds` is above 0. `workingAgentsOf` counts the
+agents of a repository by the rule of [working agents](#the-page-now). After an action, a command or a stop that was taken,
+the page calls `refresh` of the polls of the item and of the list. The words of the page stand in `item-words.ts` and, for the
+buttons of an item, in `src/app/shared/item-action-words.ts`.
 
 #### The page of a task
 
@@ -516,9 +614,9 @@ state and the kind of the task, so an epic in `running` has the planner.
 #### The command box
 
 `cade-command-box` in `src/app/shared/command-box.ts` takes the key of a task, its
-[offer of commands](#the-offer-of-commands) and `open`. A card of Decisions uses it without `open` and the reply box of
-[the conversation](#the-conversation) with it. From top to bottom it shows what became of the sent command, a
-retry that is held back and what the task takes.
+[offer of commands](#the-offer-of-commands) and `open`. A card of Decisions uses it without `open`, the reply box of
+[the conversation](#the-conversation) and the third pane of [Repositories](#the-page-repositories) with it. From top to
+bottom it shows what became of the sent command, a retry that is held back and what the task takes.
 
 | The offer | What the box shows |
 |---|---|
@@ -551,7 +649,8 @@ other kinds. When the offer took nothing for a while, the form can come back ope
 #### The stop bar
 
 `cade-stop-bar` in `src/app/shared/stop-bar.ts` takes the key of a task, an `attempt` and `queued`. It stands in the reply
-box of [the conversation](#the-conversation) and in the side of [the page of a run](#the-page-of-a-run).
+box of [the conversation](#the-conversation), in the side of [the page of a run](#the-page-of-a-run) and in the third pane
+of [Repositories](#the-page-repositories).
 
 It first shows one button, "Stop the agent", or "Stop the task" for a queued task. A click asks before anything is sent.
 
@@ -565,6 +664,59 @@ buttons are disabled while the send is on its way. After a stop that was taken t
 `changed`, on which the page calls `refresh` of its poll. A refusal of the panel stands under the buttons, and so does
 "The panel did not answer. Try again." for a send without an answer. The question stays open over the polls and closes
 when a poll brings another attempt, which also takes the refusal away.
+
+#### The buttons of an item
+
+`cade-item-decision` in `src/app/shared/item-decision.ts` takes the [offer of an item](#what-an-item-takes). The third
+pane of [Repositories](#the-page-repositories) uses it, and so do the merge cards and the cards of a finding on
+[Decisions](#the-page-decisions). From top to bottom it shows what became of the last action, the
+sentence of the `hold` and the buttons. It shows nothing when the offer takes none of the kinds below and has no `hold`
+and no `sent`, unless it has to say that a question closed.
+
+| Button | `takes` holds | What a click sends |
+|---|---|---|
+| "Merge pull request" | `merge` | nothing, it opens the question |
+| "Close without a merge" | `close_pull_request` | `close_pull_request` |
+| "Give it to CADE", or "Make it a task" on a finding | `start` | `start` |
+| "Reject the finding" | `reject_finding` | `reject_finding` |
+| "Close the issue" | `close_issue` | `close_issue` |
+
+The question stands in place of the buttons and shows these lines.
+
+1. "Merge pull request #N of the repository into the base branch?"
+2. The title.
+3. The first seven characters of the commit and the link "See the changes on GitHub".
+4. "Its checks passed." or "No check ran on this commit, so nothing checked it."
+5. "The gate put it in the category X.", or "CADE did not review this pull request." without a gate.
+6. With a gate, "The reviewer read this commit." or "The reviewer read an older commit.", and nothing when no reviewer
+   read it.
+7. The reasons of the review, one in a line.
+
+"Yes, merge it" sends `merge` with the `head` and the `baseBranch` that the question shows. "Not now" closes it. The
+question keeps what the offer and the title held at the click, so a newer answer of the poll changes no line of it. A
+newer offer of the same item that takes no `merge`, or that has another head or base branch, closes it. An action of the
+item that starts to wait does that too. "The pull request changed while the question was open. Read it again before you
+merge." then stands in its place, until the next click on one of the buttons. The question does not close while its own
+send is on its way.
+
+| `sent.state` | The pill | With it |
+|---|---|---|
+| `waiting` | "The action waits for the worker" | the name of the action |
+| `done` | "Done on GitHub" | the name, the link "Open the comment" for a comment and "Open on GitHub" otherwise, and "The item shows its new state once the worker has read it again." |
+| `failed` | "Not done" | the name and `sent.error` when there is one |
+
+The name of an action is the text of its button, and "Change the labels" and "Comment" for the other two. A `start` reads
+"Give it to CADE" also on a finding.
+
+The buttons, the label picker and the comment box each send through an `itemSender` of their own, from
+`src/app/shared/item-sender.ts`, which posts to the [action route](#actions-of-an-item). It holds the `form` id and takes a
+new one after every send that was taken. A send also takes a new one first when the `sent.since` of the offer is another
+than at the send before, and no `sent` counts as a value of its own. So a send without an answer goes out again with its id
+while the offer holds the same `sent.since` at both sends. A refusal stands with the part that sent, and a send without an
+answer puts "The panel did not answer. Try again." there. The buttons and chips of that part are disabled while its send is
+on its way. The comment field is not. After a send that was taken, the part emits `changed`, and the buttons of
+`cade-item-decision` stay away until the next offer. Each of the three keeps its sender and what was asked, typed or ticked
+for one item, so nothing of it reaches another.
 
 #### A text of an agent
 
@@ -626,13 +778,14 @@ can open. `quoteWork` in `quotes.ts` adds up these costs, and more than 1,000,00
 checks bound the memory of `marked` as well as its time. Other hostile texts pass them, such as thousands of nested
 marks, and the times of the queue end their reading.
 
-`linkOf` in `links.ts` reads the address of a link with `URL`.
+`linkOf` in `links.ts` reads the address of a link with `URL`. The character references above are decoded in the address
+before that.
 
 - An address with the protocol `https:` is a link that opens in a new tab, with `rel="noopener noreferrer"`. It leads to
   the address as the browser asks for it, so a host of another alphabet shows in its plain form.
 - Behind the words stands that address. It is left out when the words are the address. A link around a picture always
   shows its address.
-- Any other address is no link. Its words and that address are shown the same way.
+- Any other address is no link. Its words and that address, as the text has it, are shown the same way.
 
 `pictureAddress` in `pictures.ts` shows a picture only when it names a file of the run whose id and names `cade-markdown`
 got, with or without a leading `pictures/`. The address of the picture is then `/api/runs/<id>/pictures/<name>`. Any
@@ -718,7 +871,8 @@ port, `IStatisticsQueries`, gives the facts of the Statistics page, see
 [What the Statistics page reads](database.md#what-the-statistics-page-reads), and
 [the route of the Statistics page](#the-statistics-page) sums them. The fourth port, `ICommandQueries`, gives the command
 that was sent for a task, the text of a sent form and the notes of a task, see
-[What is read of commands](#what-is-read-of-commands).
+[What is read of commands](#what-is-read-of-commands). The fifth port, `IRepositoryCopyQueries`, gives the repositories
+and items of the [repository copy](repository-copy.md#the-read-port) and the last [action of an item](#actions-of-an-item).
 
 A read that needs more than one statement and compares their results runs them in one `REPEATABLE READ` transaction, so
 all of them see the database as it was at one moment. That is so for the nights, for what waits, for one task and for the
@@ -733,11 +887,14 @@ facts of the Statistics page. The evidence of a failed task is read after that t
 | `ListRunsAsync` | the runs that started at or after a time, the newest first | `runs`, with `tasks`, `issues` and `jobs` |
 | `ListNightsAsync` | the jobs of the newest nights, one for each repository of a night, the newest night first, each with its runs and findings, the oldest first | `jobs`, `runs`, `findings` and `issues` |
 | `ListTasksAsync` | the tasks whose state changed last by `tasks.state_since`, the last change first | `tasks`, `issues`, `runs` and `decisions` |
+| `ListTasksAmongAsync` | those of the given tasks that exist, in the order of `ListTasksAsync` | `tasks`, `issues`, `runs` and `decisions` |
 | `FindTaskAsync` | one task with its text, every run of it, the oldest first, and the text of its pull request, or null | `tasks`, `issues`, `runs`, `decisions` and `outbox_actions` |
+| `FindOpenMergeDecisionAsync` | the `merge` decision of a task that has no answer yet, in whatever state the task is, or null | `decisions` and `runs` |
 | `FindRunAsync` | one run, or null while it works, because its row is written when it ends | `runs`, with `tasks`, `issues` and `jobs` |
 | `EndedAmongAsync` | those of the given runs that have a row | `runs` |
 
-`ListTasksAsync` and `ListNightsAsync` send the same number of statements however many rows they return.
+`ListTasksAsync`, `ListTasksAmongAsync` and `ListNightsAsync` send the same number of statements however many rows they
+return.
 `ListWaitingAsync` sends one more for each task in `needs_human`, through `IRunEvidenceStore.ReadAttemptAsync`.
 
 - `ActiveTaskRow.HasLiveLease` is true while `lease_expires_at` is after the `now()` of the database.
@@ -769,7 +926,7 @@ separates `Split` from `HeldChange`.
 |---|---|---|
 | `Question` | the task is in `awaiting_answer` | the task, and the question of the newest run of the current attempt that holds one, with its time and the kind of that run |
 | `Failure` | the task is in `needs_human` | the task, and the failed rungs and the reasons of the reviewer of the current attempt, read with `IRunEvidenceStore.ReadAttemptAsync` |
-| `Merge` | the task is `delivered` and its pull request is open | the task, and of its open `merge` decision the category, the proposal, its time and the reasons of the verdict of its run |
+| `Merge` | the task is `delivered` and its pull request is open | the task, and of its open `merge` decision the category, the proposal, its time, the reasons of the verdict of its run and `reviewed_sha`, the commit that the reviewer read |
 | `Split` | the task is in `awaiting_decision` and has an open `approve_split` decision | the task and the children of the split in the payload of that decision |
 | `HeldChange` | the task is in `awaiting_decision` and has no such decision | the task |
 | `Finding` | a finding has an open `file_finding` decision | the finding with its repository, the reason of the triage, and its issue once the outbox has created it |
@@ -846,16 +1003,18 @@ died leaves the task in a leased state, and only the time of the lease tells.
 
 ### The API
 
-`PanelEndpoints` in `src/Cade.Panel/Api/PanelEndpoints.cs` maps these `GET` routes and the two `POST` routes of
-[Commands and the stop](#commands-and-the-stop). The handler of a `GET` route only reads. It is in the folder of its page
+`PanelEndpoints` in `src/Cade.Panel/Api/PanelEndpoints.cs` maps these thirteen `GET` routes and three `POST` routes, which
+are the two of [Commands and the stop](#commands-and-the-stop) and the one of [Actions of an item](#actions-of-an-item).
+The handler of a `GET` route only reads. It is in the folder of its page
 under `src/Cade.Panel/Api/`, for example `NowEndpoints` in `Now/`. The two [routes of a document](#the-routes-of-a-document)
-belong to no page, and `AgentDocumentEndpoints` in `AgentDocuments/` handles them. The log in the table is the
-`RunEventLog`.
+and the three [routes of the repositories](#the-routes-of-the-repositories) belong to no page. `AgentDocumentEndpoints`
+in `AgentDocuments/` handles the first two and `RepositoriesEndpoints` in `Repositories/` the other three. The log in the
+table is the `RunEventLog`.
 
 | Route | Answers | Built from |
 |---|---|---|
 | `/api/now` | `liveEvents`, `brokerConfigured`, the tasks on the line, the number of things that wait and one line for each repository of the newest night | `ListActiveAsync`, `ListNightsAsync` of one night, `ListWaitingAsync`, the log with `EndedAmongAsync`, and `IRunEventSource.IsReachable` and `IsConfigured` |
-| `/api/decisions` | one card for each thing that waits for the owner, the longest wait first, a card of a task with its [offer of commands](#the-offer-of-commands) | `ListWaitingAsync` and `LastSentAsync` |
+| `/api/decisions` | one card for each thing that waits for the owner, the longest wait first, a card of a task with its [offer of commands](#the-offer-of-commands), a merge card and a card of a finding with [what its item takes](#what-an-item-takes) | `ListWaitingAsync`, `ListItemsAmongAsync` and the `LastSentAsync` of both `ICommandQueries` and `IRepositoryCopyQueries` |
 | `/api/agents` | the runs of the last seven days with the lines of their checks, the live ones first and then the newest first | `ListRunsAsync`, the log with `EndedAmongAsync`, `ListActiveAsync` and `ListNightsAsync`, and `ListTasksAsync` for the task of a run without a row |
 | `/api/nights` | the last fourteen nights with their runs, findings and timeline | `ListNightsAsync`, the log and `ListTracesAsync` |
 | `/api/tasks` | the 500 tasks whose state changed last | `ListTasksAsync` |
@@ -864,6 +1023,9 @@ belong to no page, and `AgentDocumentEndpoints` in `AgentDocuments/` handles the
 | `/api/statistics/{period}` | the numbers of a period, see [The Statistics page](#the-statistics-page), or 404 | `IStatisticsQueries.ReadAsync` |
 | `/api/runs/{id}/document` | `text` and `pictures` of the kept copy of the [document of a run](#the-routes-of-a-document), or 404 | `FindRunAsync` and `IAgentDocumentStore.FindCopy` |
 | `/api/runs/{id}/pictures/{name}` | the bytes of one picture of that copy, or 404 | `FindRunAsync` and `IAgentDocumentStore.FindPicture` |
+| `/api/repositories` | the repositories that have a copy, see [The routes of the repositories](#the-routes-of-the-repositories) | `IRepositoryCopyQueries.ListRepositoriesAsync` and `ListWaitingAsync` |
+| `/api/repositories/{owner}/{name}/lists/{list}/{state}` | one list of one repository, or 404 | `ListRepositoriesAsync`, `ListItemsAsync` and `ListTasksAmongAsync` |
+| `/api/repositories/{owner}/{name}/items/{number}` | one item with its text, [what it takes](#what-an-item-takes) and its offer of commands, or 404 | `FindItemAsync`, `ListTasksAmongAsync`, `FindOpenMergeDecisionAsync` and the `LastSentAsync` of both `IRepositoryCopyQueries` and `ICommandQueries` |
 
 An answer is a record in a folder under `src/Cade.Panel/Api/` whose name ends in `Dto`, made of strings, numbers,
 booleans, dates and other such records. A name is written in camelCase and a time in ISO 8601 in UTC. A state, a kind
@@ -902,6 +1064,50 @@ The route of a picture also answers 404 in these cases.
 - `name` is no `PictureName`.
 - The file is not there, cannot be read, is a link, has no byte or is over the limit of a picture.
 - The first bytes of the file name no format that fits the ending of its name.
+
+### The routes of the repositories
+
+Three routes answer from the [repository copy](repository-copy.md), and `RepositoriesEndpoints` in
+`src/Cade.Panel/Api/Repositories/` handles them. [The page Repositories](#the-page-repositories) asks for them.
+`{owner}/{name}` names a repository in any case.
+
+`/api/repositories` answers `repositories`, one for each repository that has a copy, in the order of their names.
+
+| Member | Meaning |
+|---|---|
+| `repository`, `branch` | The repository as the copy spells it and its base branch |
+| `openIssues`, `openPullRequests` | How many open items of each kind the copy holds |
+| `decisionsWaiting` | How many of the things that [wait for the owner](#what-waits-for-the-owner) belong to the repository |
+| `readAt`, `failedAt`, `failure` | When the last reading started, and when and why a reading failed, or null |
+
+`/api/repositories/{owner}/{name}/lists/{list}/{state}` answers `items` and `cut`. `list` is `issues` or `pulls`, and
+`state` is `open` or `closed`, where `closed` holds the merged pull requests too. The items come by number, the highest
+first, at most `RepositoriesEndpoints.ItemsListed`, which is 500. `cut` is true when the copy holds more.
+
+| Member of an item of a list | Meaning |
+|---|---|
+| `number`, `title`, `labels`, `changedAt` | As the copy holds them |
+| `kind`, `state` | The words of `RepositoryItemKindNames` and `RepositoryItemStateNames` |
+| `finding` | True for an issue of a finding |
+| `task` | The line of the task of the item, as `/api/tasks` has it, or null |
+
+`/api/repositories/{owner}/{name}/items/{number}` answers one item.
+
+| Member | Meaning |
+|---|---|
+| `line` | The item as a list has it |
+| `repository`, `url` | The repository and the address of the item on GitHub |
+| `text` | The text of the item |
+| `author` | The login of the account that opened it |
+| `openedBy` | `cade` for a pull request with a task and for an issue of a finding. Otherwise `you` when the owner of the copy opened it and `other` when not |
+| `pullRequest` | `headBranch`, `baseBranch`, `head`, `draft` and `checks`, which is a word of `CommitChecksStatusNames` or null when the checks of the head are not read. It is null for an issue and for a pull request that was never read with its detail |
+| `repositoryLabels` | The labels of the repository without the six labels of CADE, compared without regard to case. `line.labels` holds every label of the item |
+| `offer` | [What the item takes](#what-an-item-takes) |
+| `commands` | [The offer of commands](#the-offer-of-commands) of the task of the item, or null |
+
+All three routes answer 404 when `{owner}/{name}` is no `RepositoryId`. The route of a list also answers 404 for another
+word in `{list}` or `{state}` and for a repository without a copy. The route of an item answers 404 when the copy has no
+such item.
 
 ### Runs without a row
 
@@ -1087,11 +1293,11 @@ off.
 
 ### Commands and the stop
 
-Two routes write, and `CommandEndpoints` in `src/Cade.Panel/Api/Commands/CommandEndpoints.cs` handles both. A command is an
-[outbox action](outbox.md). The worker posts it as a comment of the owner, and the issue poller applies it as it applies a
-comment typed on GitHub, see [Intake](intake.md#owner-commands). A stop is one call of `ITaskQueue.StopAsync`, see
-[Task queue](task-queue.md#stop). The panel has no sign-in, so every program of the machine that reaches the port can send
-both.
+Two routes write a command or a stop, and `CommandEndpoints` in `src/Cade.Panel/Api/Commands/CommandEndpoints.cs` handles
+both. A command is an [outbox action](outbox.md). The worker posts it as a comment of the owner, and the issue poller
+applies it as it applies a comment typed on GitHub, see [Intake](intake.md#owner-commands). A stop is one call of
+`ITaskQueue.StopAsync`, see [Task queue](task-queue.md#stop). The panel has no sign-in, so every program of the machine
+that reaches the port can send both.
 
 | Route | Body | When it succeeds |
 |---|---|---|
@@ -1213,6 +1419,110 @@ The line of a task, `TaskLineDto`, has `canStop`, which is `OwnerStop.Takes` of 
 leased states. It has `stoppedByOwner`, which is `OwnerStop.IsStopped` of its state and `reason`, so true for a task in
 `needs_human` with the reason `OwnerStop.Reason`. `/api/tasks`, `/api/tasks/{key}` and `/api/runs/{id}` carry the line.
 
+### Actions of an item
+
+One route writes an action of an item, and `ItemActionEndpoints` in
+`src/Cade.Panel/Api/ItemActions/ItemActionEndpoints.cs` handles it. An item is an issue or a pull request of the
+[repository copy](repository-copy.md). The route stores one [outbox action](outbox.md#actions-of-an-item), and the worker
+carries it out on GitHub. The panel has no sign-in, so every program of the machine that reaches the port can send one.
+
+| Route | Body | When it succeeds |
+|---|---|---|
+| `POST /api/repositories/{owner}/{name}/items/{number}/actions` | `kind`, `text`, `add`, `remove`, `head`, `baseBranch` and `form` | 204, also when the same form is sent again with the same content |
+
+`{owner}/{name}` names a repository in any case. `form` is a UUID in the form `D` that names the filled in form. The route
+needs the own origin and host, see [A request](#a-request). A refusal of the route has the body `{"error": "<words>"}`.
+
+`kind` is a word of `ItemActionKindNames`. A field that the kind does not read is ignored.
+
+| `kind` | Type of the action | What the route reads beside it |
+|---|---|---|
+| `merge` | `merge_pull_request` | `head` and `baseBranch`, which must be those of the copy |
+| `close_pull_request` | `close_pull_request` | nothing |
+| `close_issue` | `close_issue_silently` | nothing |
+| `reject_finding` | `close_issue_silently` | nothing |
+| `comment` | `post_owner_comment` | `text`, which `OwnerCommentText.Compose` trims and checks |
+| `change_labels` | `change_labels` | `add` and `remove`, the names of labels |
+| `start` | `start_issue` | nothing |
+
+| Case | Status | `error` |
+|---|---|---|
+| a `form` that is no UUID | 400 | `This request did not come from a page of the panel.` |
+| no `kind`, or a word that is no kind | 400 | `The panel knows no such action.` |
+| `{owner}/{name}` is no `RepositoryId`, or the copy has no such item | 404 | none |
+| the item does not take the kind, and the copy does not show it as open | 409 | `The copy no longer shows this item as open.` |
+| the item does not take the kind, and another action of it waits | 409 | `Another action waits for this item.` |
+| the item does not take the kind for another reason | 409 | `The item does not take this now.` |
+| a merge whose `head` or `baseBranch` is not that of the copy | 409 | `The pull request changed since the page showed it. Look at it again.` |
+| an empty comment | 400 | `Write the comment first.` |
+| a comment that holds `OutboxMarker.Prefix` | 400 | `The text cannot hold a marker of CADE.` |
+| a comment above 8 KiB | 400 | `The text is too long. A comment takes 8 KiB.` |
+| a comment that `OwnerComment.Parse` does not read as a `PlainComment` | 400 | `CADE would read this text as a command. A command goes through the form of its task.` |
+| no name in `add` and none in `remove` | 400 | `Tick a label to add or to remove first.` |
+| a name that `OwnerLabel` refuses, such as a label of CADE | 400 | `'<name>' is no label that the page can change.` |
+| a name that the repository does not have | 400 | `The repository has no label '<name>'.` |
+| a name in both lists | 400 | `'<name>' cannot be added and removed at once.` |
+| the copy stopped showing the item as open between the read and the write | 409 | `The copy no longer shows this item as open.` |
+| another action of the item was written between the read and the write | 409 | `Another action waits for this item.` |
+| the same form with another content | 409 | `Your first request was already taken, so this one was not sent.` |
+| a body that is no JSON | 400 | none, the framework answers |
+| a content type that is not JSON | 415 | none, the framework answers |
+
+Names of labels are compared without regard to case.
+
+The route reads the item from the copy, its task and its last action. A form that is stored already passes although the
+item takes nothing by now, which `FindSentAsync` finds by the key of the action. Its body is still checked, so a merge
+that is sent again after the head or the base branch moved gets 409, and labels that the repository lost since get 400.
+The key is `OutboxKeys.ForItem` of the item as the copy spells it, the type and the purpose `form-<id>`. Before the write
+the route clears `Activity.Current`, as the route of the commands does.
+
+#### What an item takes
+
+The answer of an item carries `offer`, an `ItemOfferDto`, and so do some cards. `ItemOffer` in
+`src/Cade.Panel/Api/ItemActions/ItemOffer.cs` fills it from the row of the copy, the task of the item and its last action.
+The worker checks again against GitHub, so these rules only keep away a button whose action would be refused.
+
+| Member | What it holds |
+|---|---|
+| `repository`, `number`, `kind`, `title` | the item |
+| `finding` | true for an issue of a finding |
+| `takes` | the words of the kinds that the item takes now |
+| `hold` | a word of `ItemHoldNames` that says why the item takes no `merge` or no `start`, or null |
+| `merge` | for an open pull request that was read with its detail the facts below, else null |
+| `sent` | the last action of the item, see below, or null |
+
+`merge` has `head`, `baseBranch`, `checks`, `gate`, `reviewReasons`, `readThisCommit` and `changesUrl`, the address of the
+files of the pull request on GitHub. `gate` is the category of the open `merge` decision of the task and `reviewReasons`
+are its reasons. `readThisCommit` says whether the reviewer read the head. A pull request whose task has no open `merge`
+decision has no gate, no reasons and a null `readThisCommit`, which is null too when the decision names no commit.
+
+1. An item that is not open takes nothing, and so does an item whose last action waits.
+2. An open pull request takes `comment` and `change_labels`. It takes `close_pull_request` unless
+   `PullRequestHolds.HeldByCade` is true for the state of its task. It takes `merge` when it has no `hold`.
+3. The `hold` of an open pull request is the first of `cade_works`, for such a task, `other_account`, when the owner of the
+   copy did not open it, `draft`, `checks_failed`, `checks_running` and `checks_not_read`.
+4. An open night finding takes `start`, `reject_finding`, `comment` and `change_labels`. It is an open issue without a task
+   and without the label `agent`, whose finding still waits for the answer of the owner.
+5. Any other open issue takes `close_issue`, `comment` and `change_labels`. It takes `start` when it has no task, the owner
+   of the copy opened it and it does not carry the label `agent`.
+6. The `hold` of an open issue without a task is `labelled` when it carries the label `agent`, else `other_account` when
+   another account opened it, and else null. An issue with a task has no `hold`.
+7. An item whose task is in `awaiting_answer` takes no `comment`.
+
+`sent` carries the `kind`, a `state`, `since`, an `error` and a `url`. It is the newest action of the item while that waits,
+and for `ItemOffer.SentShownFor`, one hour, after it ended. `since` is the last write of its row. The `kind` comes from the
+type, and `close_issue_silently` reads as `reject_finding` on an issue of a finding and as `close_issue` otherwise.
+
+| The action | `state` | `error` | `url` |
+|---|---|---|---|
+| `pending` | `waiting` | null | null |
+| `done` | `done` | null | the comment for a comment, and else the item |
+| `failed` or `skipped` | `failed` | the `last_error` of the row, or null | null |
+
+A merge card of `/api/decisions` carries `item`, the offer of its pull request, and a card of a finding that of its issue.
+`item` is null for every other card and for a card whose item the copy does not have. The repository of a card is matched
+without regard to case. A merge card takes the decision of its item from the list of what waits.
+
 ## Configuration
 
 The panel reads `panelsettings.json` next to the executable and then the environment, so a `Cade__...` variable wins
@@ -1243,8 +1553,8 @@ and the section `Logging`, which mean what they mean for the worker, see
 | The reading of the run events ends with an exception | `RunEventReaderService` logs what `FailureText` returns and reads again after five seconds |
 | The copy of a kept document is gone from the folder of its run or cannot be read | The [route of the file](#the-routes-of-a-document) answers 404, and the [note of the agent](#the-note-of-an-agent) says that the document is no longer in the record |
 | A read of a document fails with another status than 404 or gets no answer within ten seconds | The note says "Reading the document." and the client [asks again](#the-reader-that-asks-once) five seconds later |
-| A write is refused | The status and the `error` of [Commands and the stop](#commands-and-the-stop), and nothing is written |
-| No worker runs | A command is written and stays `waiting` until a worker runs its action or a stop skips it. A stop changes the task at once |
+| A write is refused | The status and the `error` of [Commands and the stop](#commands-and-the-stop) or of [Actions of an item](#actions-of-an-item), and nothing is written |
+| No worker runs | A command is written and stays `waiting` until a worker runs its action or a stop skips it. A stop changes the task at once. An [action of an item](#actions-of-an-item) is written and waits too, and a worker that takes it after more than ten minutes refuses it |
 | A request throws, such as one for a file of the client folder that cannot be read | 500 with the headers of the panel, or a closed connection when the answer has started, see [A request that fails](#a-request-that-fails) |
 | No broker is named | `brokerConfigured` and `liveEvents` of `/api/now` are false, no event ever comes and the page Now shows no notice |
 | The named broker does not answer | `liveEvents` of `/api/now` is false and `brokerConfigured` true, the page Now shows its notice and the log stays without new events, see [Run events](run-events.md#failure-modes) |
@@ -1254,6 +1564,8 @@ and the section `Logging`, which mean what they mean for the worker, see
 | A poll of the client is answered 404 | `missing` is true and the shell shows no notice. The page of a task or a run says that there is none, and the page Statistics that there is no such period |
 | The panel refuses a command of the client with a text in `error` | The [command box](#the-command-box) shows that text, and an open form keeps what was typed |
 | A command of the client gets no answer within ten seconds, or a failed one without `error` | The box says "The panel did not answer. Try again." and the same request can go out again with its `form` id. When the first send had written the command after all, a send of that id writes nothing while the task has not moved. It answers 204 with the same text and 409 with another one. A form that comes back, and "Approve the split" after another `sent.since`, send a new id |
+| The panel refuses an action of the client with a text in `error` | The [part that sent it](#the-buttons-of-an-item) shows that text. The question of a merge stays open while the offer still matches it, the comment box keeps its text and the picker its ticks |
+| An action of the client gets no answer within ten seconds, or a failed one without `error` | The part says "The panel did not answer. Try again." and the same request can go out again. A send at the same `sent.since` keeps the `form` id. When the first send had written the action after all, such a send answers 204 with the same content and 409 with another one. A send after another `sent.since` has a new id |
 | The panel refuses a stop of the client with a text in `error` | The [stop bar](#the-stop-bar) shows that text under its buttons, and the question stays open |
 | A stop of the client gets no answer within ten seconds, or a failed one without `error` | The stop bar says "The panel did not answer. Try again." and the stop can be sent again |
 | The stream of a run ends before its `run-finished` | The client follows the run again after a second |
@@ -1284,6 +1596,31 @@ row of the decision, because the payload is the split that the run recorded.
 | `PostgresPanelQueriesTests.Everything_that_waits_is_listed_once` | one task or finding of each case is listed once and in the order of its wait, and tasks in the other states, a merged task, a closed task with an open split and a decided filing are not. A held change with an open `merge` decision is not a split, and a question comes from the current attempt |
 | `PostgresPanelQueriesTests.A_run_row_carries_its_document` | each run row of a task carries how its document ended, and a run without a document carries null |
 | `PostgresPanelQueriesTests.A_task_carries_the_newest_text_of_its_pull_request` | the text comes from the done `open_pull_request` action that ended last and not from a pending one, and a task without such an action has null |
+| `PostgresRepositoryCopyQueriesTests` | what the read port gives of items, their tasks, their checks and their findings, see [Repository copy](repository-copy.md#tests) |
+| `RepositoriesEndpointTests.A_long_list_is_cut_at_500` | of 501 open issues the list holds 500, the highest number first, and `cut` is true |
+| `RepositoriesEndpointTests.An_unknown_word_or_repository_is_not_found` | another state, another list and a repository without a copy get 404, and the known words get 200 |
+| `RepositoriesEndpointTests.An_item_says_who_opened_it` | an issue of the owner is `you`, one of another account `other`, and an issue of a finding and a pull request with a task are `cade` |
+| `RepositoriesEndpointTests.A_repository_counts_its_waiting_decisions` | two waiting tasks count for their repository, although they spell it in another case, and not for the other one |
+| `ItemOfferTests.A_pull_request_of_the_owner_takes_a_merge_with_passed_or_no_checks` | with checks `passed` and `none` it takes `merge`, `close_pull_request`, `comment` and `change_labels` and has no `hold` |
+| `ItemOfferTests.A_pull_request_is_held_by_its_first_reason` | a held task, another account, a draft and checks that failed, run or are not read each give their `hold` and no `merge`, and only the held task takes no `close_pull_request` |
+| `ItemOfferTests.An_open_finding_takes_start_and_reject` | it takes `start`, `reject_finding`, `comment` and `change_labels`, and no `close_issue` |
+| `ItemOfferTests.A_finding_with_the_label_or_with_an_answer_takes_no_reject` | a finding with the label `agent` is `labelled` and takes no `start`, and an answered one takes `close_issue` and `start` |
+| `ItemOfferTests.An_issue_of_the_owner_without_a_task_takes_start` | it takes `start` and `close_issue` |
+| `ItemOfferTests.An_issue_with_the_label_or_of_another_account_takes_no_start` | neither takes `start`, and their holds are `labelled` and `other_account` |
+| `ItemOfferTests.An_issue_whose_task_waits_for_an_answer_takes_no_comment` | the kinds lack `comment` |
+| `ItemOfferTests.A_closed_item_and_an_item_with_a_waiting_action_take_nothing` | neither takes a kind |
+| `ItemOfferTests.A_sent_action_is_shown_for_an_hour` | a failure of 59 minutes ago is in `sent`, one of 61 minutes ago is not, and the kinds are back both times |
+| `ItemActionEndpointTests.A_click_becomes_one_outbox_action` | a form sent twice, and once more after the action is done and the issue closed, answers 204 three times and writes one `close_issue_silently` with its item, no task and no `traceparent` |
+| `ItemActionEndpointTests.The_same_form_with_another_text_is_refused` | it gets 409, and the stored text stays the first one |
+| `ItemActionEndpointTests.A_merge_of_another_commit_is_refused` | another head and another base branch get 409 and write nothing |
+| `ItemActionEndpointTests.A_merge_stores_the_commit_and_the_base_of_the_copy` | the payload holds both |
+| `ItemActionEndpointTests.A_kind_that_the_item_does_not_take_is_refused` | a merge of a draft, a kind on a closed item and a second kind while the first waits get 409, each with its sentence |
+| `ItemActionEndpointTests.A_comment_that_reads_as_a_command_or_holds_a_marker_is_refused` | `/retry` and a marker get 400 with their sentence and write nothing |
+| `ItemActionEndpointTests.A_label_of_CADE_an_unknown_label_and_a_label_in_both_lists_are_refused` | each gets 400 with its sentence and writes nothing |
+| `ItemActionEndpointTests.An_unknown_kind_a_bad_form_and_an_unknown_item_are_refused` | they get 400, 400 and 404 |
+| `ItemActionEndpointTests.The_origin_rule_holds_for_the_action_route` | a foreign origin gets 403 and writes nothing |
+| `ItemActionEndpointTests.An_item_answer_carries_its_offer` | a pull request with a delivered task takes `merge` with the gate and `readThisCommit`, and so it does once the task is in `needs_human` |
+| `ItemActionEndpointTests.A_card_carries_what_its_item_takes` | the merge card of a pull request in the copy takes `merge`, and the one of a pull request that is not there has no `item` |
 | `CommandOfferTests.A_state_offers_what_the_design_names` | each state offers its kinds, and a merged pull request, an epic without an open split and a running task offer none |
 | `CommandOfferTests.A_task_without_an_issue_gets_no_offer` | there is no offer and no kind |
 | `CommandOfferTests.A_retry_waits_a_minute_after_a_stop` | 59 seconds after a stop there is no `retry` and `retryFrom` is set, and at 60 seconds `retry` is offered |
@@ -1324,12 +1661,13 @@ row of the decision, because the payload is the split that the run recorded.
 | `ConversationNotesTests.A_note_of_an_agent_stands_before_the_first_later_note` | the note of an agent has the time at which its run ended and stands before the first later note of CADE, or at the end |
 | `ConversationNotesTests.The_order_of_the_other_notes_is_kept` | two notes of CADE whose times run backwards keep their order, behind the note of the agent |
 
-The tests of the host, `CommandEndpointTests`, `TimelineAnswerTests`, `AgentDocumentEndpointTests` and the last of the
-`StatisticsAnswerTests` in the table start a panel through `PanelFixture` in `tests/Cade.Tests/Support/Panel/` on a free
-port with a trial database. The other
+The tests of the host, `CommandEndpointTests`, `TimelineAnswerTests`, `AgentDocumentEndpointTests`,
+`RepositoriesEndpointTests`, `ItemActionEndpointTests` and the last of the `StatisticsAnswerTests` in the table start a
+panel through
+`PanelFixture` in `tests/Cade.Tests/Support/Panel/` on a free port with a trial database. The other
 `StatisticsAnswerTests` call `StatisticsEndpoints.StatisticsAsync` on a trial database with a `FixedClock`, because the
-panel runs on the clock of the system. All of them need `cade-postgres` and carry the Postgres trait. `CommandOfferTests`
-and `ConversationNotesTests` need no database. The fixture passes
+panel runs on the clock of the system. All of them need `cade-postgres` and carry the Postgres trait. `CommandOfferTests`,
+`ItemOfferTests` and `ConversationNotesTests` need no database. The fixture passes
 `urls` and `preferHostingUrls` that would move the listener, so every test with it depends on `PreferHostingUrls(false)`.
 The fixture names no broker, so no test of the panel draws a live run. No test covers an answer that has started or a
 request that the browser ends, which would need a route made for the test.

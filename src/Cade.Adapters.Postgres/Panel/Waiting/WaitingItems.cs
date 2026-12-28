@@ -29,6 +29,19 @@ internal static class WaitingItems
         return [.. items.OrderBy(item => item.Since)];
     }
 
+    internal static OpenMergeDecision ToMergeDecision(MergeSelectRow row) => new(
+        Category: row.Category,
+        Proposal: row.Proposal is { } proposal
+            ? Word<MergeRecommendation>(
+                MergeRecommendationNames.TryParse, table: DecisionsTable, key: TaskSql.KeyOf(row.TaskId), column: "proposal",
+                value: proposal)
+            : null,
+        ProposedAt: row.ProposedAt is { } proposed ? TaskSql.ToUtc(proposed) : null,
+        ReviewReasons: row is { ProposalRunId: { } run, Verdict: { } verdict }
+            ? RunEvidenceCodec.ReadVerdict(run: run, json: verdict).Reasons
+            : [],
+        ReviewedHead: row.ReviewedSha);
+
     private static async Task<WaitingItem> ToWaitingTaskAsync(
         TaskSelectRow row, WaitingRead read, IRunEvidenceStore evidence, CancellationToken ct)
     {
@@ -80,18 +93,6 @@ internal static class WaitingItems
         return new WaitingItem.Failure(
             since, task, attempt.Verification?.Failures ?? [], attempt.Verdict?.Reasons ?? []);
     }
-
-    private static OpenMergeDecision ToMergeDecision(MergeSelectRow row) => new(
-        Category: row.Category,
-        Proposal: row.Proposal is { } proposal
-            ? Word<MergeRecommendation>(
-                MergeRecommendationNames.TryParse, table: DecisionsTable, key: TaskSql.KeyOf(row.TaskId), column: "proposal",
-                value: proposal)
-            : null,
-        ProposedAt: row.ProposedAt is { } proposed ? TaskSql.ToUtc(proposed) : null,
-        ReviewReasons: row is { ProposalRunId: { } run, Verdict: { } verdict }
-            ? RunEvidenceCodec.ReadVerdict(run: run, json: verdict).Reasons
-            : []);
 
     private static IReadOnlyList<SplitChild> ToChildren(TaskRow task, SplitSelectRow row)
     {

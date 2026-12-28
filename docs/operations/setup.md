@@ -181,10 +181,11 @@ exists and fails for one that is not running. The command keeps the volume `cade
 
 ## The panel
 
-The [panel](../architecture/panel.md) is a second process that shows the work of CADE and takes your commands and stops.
-It listens on `127.0.0.1:18080` and needs the
-database of [Start the proxy and the database](#start-the-proxy-and-the-database). Its client is built with Node and npm,
-and CI uses Node 26. Build the client from the repository root.
+The [panel](../architecture/panel.md) is a second process that shows the work of CADE and takes your commands, your
+stops and your actions on an issue or a pull request, such as a merge. It holds no token and never calls GitHub. It
+changes GitHub only through an outbox action that the worker carries out. It listens on `127.0.0.1:18080` and needs the
+database of [Start the proxy and the database](#start-the-proxy-and-the-database). Its client is built with Node and
+npm, and CI uses Node 26. Build the client from the repository root.
 
 ```bash
 (cd src/Cade.Panel/Client && npm ci && npm run build)
@@ -205,6 +206,26 @@ restart it after the first build of the client. A later build shows when you rel
 
 `dotnet publish src/Cade.Panel -c Release -o <folder>` builds the client itself and puts it into `wwwroot`, so the
 published `<folder>/Cade.Panel` needs no `Cade:Panel:ClientRoot`.
+
+### The page Repositories
+
+The page Repositories shows the issues and pull requests of the repositories that intake reads, see
+[Enable intake for a repository](#enable-intake-for-a-repository). The worker copies them into the database, see
+[Repository copy](../architecture/repository-copy.md). The copy is off at first. To switch it on, add its variable to the
+environment of the worker and restart the worker.
+
+```bash
+export Cade__RepositoryCopy__PollSeconds=60
+```
+
+`Cade:RepositoryCopy:PollSeconds` is the wait after each pass, 0 or from 30 to 3600. With 60 a watched repository costs
+about 122 requests an hour for its lists and labels while each list fits in one page of 100. Each open pull request of
+your account costs 12 more an hour for its checks, or 120 while a check of it runs and for ten minutes after it changed,
+see [What it costs](../architecture/repository-copy.md#what-it-costs).
+
+For a private repository the token also needs the permission "Commit statuses" set to read. The worker reads both the
+check runs and the commit statuses of a commit. The panel offers no merge where the worker cannot read the checks, so
+merge such a pull request on GitHub.
 
 ## Upgrade an existing installation
 
@@ -283,8 +304,9 @@ files byte for byte into `.github/` of that repository.
 | `harness/templates/ISSUE_TEMPLATE/cade-task.yml` | `.github/ISSUE_TEMPLATE/cade-task.yml` |
 | `harness/templates/pull_request_template.md` | `.github/pull_request_template.md` |
 
-Commit them on the default branch, because GitHub shows a template only from there. The form applies no label. Add the
-label `agent` to an issue yourself when the issue is ready. After a later change of a template in `harness/templates/`,
+Commit them on the default branch, because GitHub shows a template only from there. The form applies no label. When an
+issue is ready, add the label `agent` to it yourself on GitHub, or use "Give it to CADE" on
+[the page Repositories](#the-page-repositories) of the panel. After a later change of a template in `harness/templates/`,
 copy the file again. To check a copy, compare it with the original.
 
 ```bash
@@ -303,8 +325,9 @@ turn it on for one repository, for example `Zambrzyckii/Claushh`.
 2. Make sure the repository has a line in `harness/projects.json`, see [Harness](../architecture/harness.md#router). A
    repository without one gets a comment on each issue and no task.
 3. Create the six labels in the repository. CADE adds and removes the middle four on its own. It puts `agent:proposed` on
-   an epic it proposes and removes it once you start the epic with `agent`. The label `agent` starts work, and CADE puts it
-   only on the issues of a split that you approved, see [Intake](../architecture/intake.md#issues-cade-creates).
+   an epic it proposes and removes it once you start the epic with `agent`. The label `agent` starts work. CADE puts it on
+   the issues of a split that you approved, see [Intake](../architecture/intake.md#issues-cade-creates). On an issue that
+   exists, CADE writes it only when you gave that issue to CADE in the panel.
 
    ```bash
    gh label create agent --repo Zambrzyckii/Claushh --color 1d76db --description "CADE may start this issue"
@@ -322,8 +345,8 @@ turn it on for one repository, for example `Zambrzyckii/Claushh`.
    export Cade__Intake__Repositories__0__Repository=Zambrzyckii/Claushh
    ```
 
-5. Open an issue from the form that [Add the templates to a project](#add-the-templates-to-a-project) copied, and add the
-   label `agent` when it is ready.
+5. Open an issue from the form that [Add the templates to a project](#add-the-templates-to-a-project) copied. When it is
+   ready, add the label `agent`, or give it to CADE in the panel.
 
 Within a minute the worker reads the issue. A ready issue becomes the task `<project>-issue-<number>`. An issue that is
 not ready gets a comment that lists the problems and the label `agent:needs-spec`, and CADE reads it again after every
@@ -332,9 +355,10 @@ edit. The poller ignores issues and pull requests of other authors, whatever lab
 
 ### The night
 
-A repository that intake reads can also have a night. Between 01:00 and 05:00 CADE reads the repository once, judges what it
-found and files the findings worth an issue with the label `agent:proposed`. In the morning add `agent` to an issue that you
-want, or close it. **The night starts paid runs without asking**, up to the caps in
+A repository that intake reads can also have a night. Between 01:00 and 05:00 CADE reads the repository once, judges
+what it found and files the findings worth an issue with the label `agent:proposed`. In the morning start an issue that
+you want, with "Make it a task" in the panel or by adding `agent` on GitHub. Refuse another one with "Reject the
+finding" in the panel or by closing it. **The night starts paid runs without asking**, up to the caps in
 [Configuration](configuration.md#the-night-window).
 
 A repository has a night when all of these hold.
@@ -503,6 +527,19 @@ shell starts such a command with both signals ignored, so stop it with SIGTERM (
 loss the sandbox keeps running and the task keeps its lease until it expires. The reaper of the next worker returns the
 task to the queue, and the startup sweep of that worker removes the orphan sandbox and archives the leftover workspace,
 see [Troubleshooting](troubleshooting.md#what-the-startup-sweep-cleans-up-after-a-crash).
+
+## Go back to an older worker
+
+A worker from before the actions on issues and pull requests does not know their types. Its outbox stops at the first
+pending action of an item, and no action behind it runs. Stop the worker and the panel. Then fail every pending action
+of an item with this statement, and only then start the older worker.
+
+```bash
+docker exec cade-postgres psql -U cade -d cade -c "update outbox_actions set status = 'failed', last_error = 'CADE went back to an older worker, which cannot carry out this action.', updated_at = now() where status = 'pending' and item_repo is not null"
+```
+
+The statement changes no action of a task, of an issue of CADE or of a finding. An action that the worker already tried
+may have reached GitHub, so check its item there.
 
 ## Exit codes
 

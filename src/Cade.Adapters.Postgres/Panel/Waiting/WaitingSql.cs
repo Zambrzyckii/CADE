@@ -43,15 +43,7 @@ internal static class WaitingSql
             new { ids },
             snapshot,
             ct);
-        var merges = await connection.QueryAsync<MergeSelectRow>(
-            """
-            select d.task_id, d.category, d.proposal, d.proposed_at, d.proposal_run_id, (r.result->'verdict')::text as verdict
-            from decisions d left join runs r on r.id = d.proposal_run_id
-            where d.task_id = any(@ids) and d.action = @mergeAction and d.decision is null
-            """,
-            new { ids, mergeAction = DecisionNames.MergeAction },
-            snapshot,
-            ct);
+        var merges = await MergesAsync(connection, snapshot, ids, ct);
         var splits = await connection.QueryAsync<SplitSelectRow>(
             """
             select task_id, proposal_run_id, payload::text as payload from decisions
@@ -80,4 +72,17 @@ internal static class WaitingSql
             Splits: splits.ToDictionary(row => row.TaskId),
             Findings: [.. findings]);
     }
+
+    internal static Task<IEnumerable<MergeSelectRow>> MergesAsync(
+        NpgsqlConnection connection, NpgsqlTransaction? transaction, long[] tasks, CancellationToken ct) =>
+        connection.QueryAsync<MergeSelectRow>(
+            """
+            select d.task_id, d.category, d.proposal, d.proposed_at, d.proposal_run_id, (r.result->'verdict')::text as verdict,
+                d.reviewed_sha
+            from decisions d left join runs r on r.id = d.proposal_run_id
+            where d.task_id = any(@tasks) and d.action = @mergeAction and d.decision is null
+            """,
+            new { tasks, mergeAction = DecisionNames.MergeAction },
+            transaction,
+            ct);
 }
