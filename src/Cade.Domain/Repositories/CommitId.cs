@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Cade.Domain.Errors;
 
 namespace Cade.Domain.Repositories;
@@ -11,6 +12,20 @@ public sealed record CommitId
     private CommitId(string value) => Value = value;
 
     public string Value { get; }
+
+    public static bool TryParse(string value, [NotNullWhen(true)] out CommitId? id, [NotNullWhen(false)] out string? rule)
+    {
+        if (!Follows(value))
+        {
+            id = null;
+            rule = Rule;
+            return false;
+        }
+
+        id = new CommitId(value);
+        rule = null;
+        return true;
+    }
 
     public static CommitId Parse(string value) =>
         Follows(value)
