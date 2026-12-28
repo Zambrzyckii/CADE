@@ -19,6 +19,12 @@ internal static class GitHubLinks
             ? PullRequestOf(repository, new PullRequestNumber(number.Value))!
             : IssueOf(repository, number)!;
 
+    public static string ChangesOf(RepositoryId repository, IssueNumber number) =>
+        $"{ItemOf(repository, RepositoryItemKind.PullRequest, number)}/files";
+
+    public static string ItemCommentOf(RepositoryId repository, RepositoryItemKind kind, IssueNumber number, long comment) =>
+        $"{ItemOf(repository, kind, number)}#issuecomment-{comment}";
+
     // A comment on a pull request has its address under pull, and every other comment under issues.
     public static string CommentOf(RepositoryId repository, OwnerCommandKind kind, IssueNumber number, long comment)
     {
