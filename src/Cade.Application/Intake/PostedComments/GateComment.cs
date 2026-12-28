@@ -6,7 +6,8 @@ namespace Cade.Application.Intake.PostedComments;
 public static class GateComment
 {
     private const string Closing =
-        "CADE does not merge at level Ask. Merge or close the pull request, or reply /fix and the change you want.";
+        "CADE does not merge by itself at level Ask. Merge or close the pull request, on GitHub or in the panel, "
+        + "or reply /fix and the change you want.";
 
     public static string For(GateResult gate, MergeProposal? proposal)
     {
