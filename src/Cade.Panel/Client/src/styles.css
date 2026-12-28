@@ -66,6 +66,7 @@ code, .code { font: 15px/1.5 var(--mono); overflow-wrap: anywhere; }
 .rolechip, .pill { --c: var(--dust); display: inline-flex; align-items: center; gap: 8px; padding: 2px 12px 2px 10px; border-radius: 14px; font-size: 14px; line-height: 22px; font-weight: 500; white-space: nowrap; color: var(--c); background: color-mix(in srgb, var(--c) 13%, transparent); border: 1px solid color-mix(in srgb, var(--c) 40%, transparent); }
 .rolechip::before, .pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); }
 .chip { display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 6px; font: 14px/22px var(--mono); color: var(--dust); background: var(--ash); border: 1px solid var(--rule); white-space: nowrap; }
+.chip[aria-pressed="true"] { color: var(--paper); border-color: var(--paper); }
 
 .pip { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--c, var(--ok)); box-shadow: 0 0 10px var(--c, var(--ok)); }
 @keyframes twinkle { 50% { opacity: .25; } }
