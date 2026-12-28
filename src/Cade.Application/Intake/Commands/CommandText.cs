@@ -6,8 +6,8 @@ namespace Cade.Application.Intake.Commands;
 
 public static class CommandText
 {
-    private const string MarkerRefusal = "The text cannot hold a marker of CADE.";
-    private const string SizeRefusal = "The text is too long. A comment takes 8 KiB.";
+    internal const string MarkerRefusal = "The text cannot hold a marker of CADE.";
+    internal const string SizeRefusal = "The text is too long. A comment takes 8 KiB.";
     private const string SlashRefusal = "An answer cannot start with a slash, because CADE would read it as a command.";
     private const string MismatchRefusal = "CADE would not read this text as the command you chose.";
 
