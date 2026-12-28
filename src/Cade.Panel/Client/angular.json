@@ -58,6 +58,7 @@
               "src/statistics.css",
               "src/timeline.css",
               "src/commands.css",
+              "src/markdown.css",
               "src/overrides.css"
             ],
             "outputPath": "dist/cade-panel"
