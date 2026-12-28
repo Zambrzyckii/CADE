@@ -609,12 +609,12 @@ The worker draws one text at a time, in the order of the calls. One drawing has 
 gets the text, which includes the start of the worker and the loading of Mermaid. All drawings that wait in one go share
 20 seconds. The sum counts the time spent drawing and starts again at zero when no drawing is left. A drawing never has
 more than what is left of the 20 seconds, and when they are used up, every text that still waits is rejected without
-being drawn. A text whose block is gone or has another text by its turn is not drawn either. A drawing that has started
-runs to its end or to its limit.
+being drawn. A text whose block is gone or has another text by its turn is not drawn either. A drawing whose block goes,
+or gets another text, ends at once.
 
 A worker that has drawn a text is kept for the next one. A drawing that gives no picture ends its worker, and the next
-text gets a new one. That holds for a text that Mermaid refuses, for a drawing over its time and for a worker that
-cannot start or reports an error.
+text gets a new one. That holds for a text that Mermaid refuses, for a drawing over its time, for a drawing that ends
+because its block has gone or got another text and for a worker that cannot start or reports an error.
 
 The drawing is shown as a picture. `render` of Mermaid gives it as a string of SVG, which the worker sends to the page.
 The component makes a `Blob` of the type `image/svg+xml` from the string and shows an `img` with a `blob:` address of

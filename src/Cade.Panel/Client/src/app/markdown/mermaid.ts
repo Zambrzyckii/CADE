@@ -24,7 +24,7 @@ async function drawInTurn(before: Promise<unknown>, text: string, replaced: Abor
 
     const started = performance.now();
     try {
-      return await drawInWorker(text, limitMs);
+      return await drawInWorker(text, limitMs, replaced);
     } finally {
       spentMs += performance.now() - started;
     }
@@ -36,17 +36,22 @@ async function drawInTurn(before: Promise<unknown>, text: string, replaced: Abor
   }
 }
 
-function drawInWorker(text: string, limitMs: number): Promise<string> {
+function drawInWorker(text: string, limitMs: number, replaced: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
     const drawer = (worker ??= new Worker(new URL('./drawing', import.meta.url), { type: 'module' }));
-    const fail = () => {
+    const stopWatching = () => {
       clearTimeout(timer);
+      replaced.removeEventListener('abort', fail);
+    };
+    const fail = () => {
+      stopWatching();
       drawer.terminate();
       worker = undefined;
       reject(new Error('The diagram was not drawn'));
     };
     const timer = setTimeout(fail, limitMs);
 
+    replaced.addEventListener('abort', fail);
     drawer.onerror = fail;
     drawer.onmessage = ({ data }: MessageEvent<string | null>) => {
       if (data === null) {
@@ -54,7 +59,7 @@ function drawInWorker(text: string, limitMs: number): Promise<string> {
         return;
       }
 
-      clearTimeout(timer);
+      stopWatching();
       resolve(data);
     };
     drawer.postMessage(text);
