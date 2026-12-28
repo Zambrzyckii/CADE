@@ -3,22 +3,32 @@ import { lineBreaks, spacesOnly } from './lines';
 const possibleQuoteLead = /^(?:[>\s]|[-*+]\s|\d{1,9}[.)]\s)*/;
 const certainQuoteLead = /^(?: {0,3}> ?)*/;
 
-export function quotesFall(text: string, deeperThan: number): boolean {
-  let above = 0;
+export function quoteWork(text: string, stopAbove: number): number {
+  let earlierRuns = 0;
+  let thisRun = 0;
+  let length = 0;
+  let deepest = 0;
+  let falls = false;
   for (const line of text.split(lineBreaks)) {
     if (spacesOnly.test(line)) {
-      above = 0;
+      earlierRuns += thisRun;
+      thisRun = 0;
+      length = 0;
+      deepest = 0;
+      falls = false;
       continue;
     }
 
-    if (above > deeperThan && quoteMarks(line, certainQuoteLead) < above) {
-      return true;
+    falls ||= quoteMarks(line, certainQuoteLead) < deepest;
+    deepest = Math.max(deepest, quoteMarks(line, possibleQuoteLead));
+    length += line.length + 1;
+    thisRun = falls ? length * 2 ** deepest : 0;
+    if (earlierRuns + thisRun > stopAbove) {
+      break;
     }
-
-    above = quoteMarks(line, possibleQuoteLead);
   }
 
-  return false;
+  return earlierRuns + thisRun;
 }
 
 function quoteMarks(line: string, lead: RegExp): number {

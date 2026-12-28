@@ -4,10 +4,11 @@ import { cellBound } from './cells';
 import { linkOf } from './links';
 import type { Block, BlockKind, Cell, Inline, InlineKind, Item } from './nodes';
 import { type PictureSource, pictureAddress } from './pictures';
-import { quotesFall } from './quotes';
+import { quoteWork } from './quotes';
 
 export const maxDepth = 12;
 export const maxCells = 20_000;
+export const maxQuoteWork = 1_000_000;
 
 const references = new Map([
   ['&lt;', '<'],
@@ -21,7 +22,7 @@ const references = new Map([
 const kindsShownAsWords: InlineKind[] = ['text', 'strong', 'em', 'del', 'code'];
 
 export function lex(text: string, pictures: PictureSource | null, breaks: boolean): Block[] {
-  if (cellBound(text, maxCells) > maxCells || quotesFall(text, maxDepth)) {
+  if (cellBound(text, maxCells) > maxCells || quoteWork(text, maxQuoteWork) > maxQuoteWork) {
     return wholeText(text);
   }
 
