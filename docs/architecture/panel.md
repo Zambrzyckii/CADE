@@ -38,9 +38,10 @@ address. A `Kestrel` section of the settings is not read.
 `AddPostgres` and `AddKafkaRunEventSource`, in this order, and registers `FailureText` and `RunEventReaderService`.
 The host also adds
 routing and SignalR, and maps the routes of the [API](#the-api) and the [hub](#the-hub). The panel never resolves the store
-of `secrets.env`, so it starts without that file. It holds no token and never calls GitHub. It writes to Postgres only for
-the two routes of [Commands and the stop](#commands-and-the-stop) and the route of
-[Actions of an item](#actions-of-an-item), and it applies no migration. `AddPanel` also sets
+of `secrets.env`, so it starts without that file. It holds no token and never calls GitHub, so it changes GitHub only
+through an outbox action that the worker carries out. It writes to Postgres only for a command and a stop, on the two
+routes of [Commands and the stop](#commands-and-the-stop), and for an action on an item, on the route of
+[Actions of an item](#actions-of-an-item). It applies no migration. `AddPanel` also sets
 `ThrowOnBadRequest` of `RouteHandlerOptions` to false, so that a body that cannot be read answers 400 in every environment.
 
 `RunEventReaderService` in `src/Cade.Panel/Hosting/RunEventReaderService.cs` appends every event of
@@ -159,12 +160,12 @@ the browser goes back to it after a click on a tab. In every other case a task s
 That covers an address that is opened directly, and a reload of a page that was opened from a task or a run. Every address
 below `/statistics` stands under the tab Statistics, which opens the week.
 
-`fromHere` in `src/app/shared/back-link.ts` gives a link to a task or a run the address it was clicked on, with its query,
-as the state of the new history entry. `cade-back` goes one step back in the history when that state is there, so the page
-it returns to still has its own. Otherwise it leads to its `fallback`. Its words name the page it leads to. They and the
-marked tab read the path of an address without its query. The fallback of the page of a task is Tasks. The one of the page
-of a run is its task, or Agents when the answer names none. A period that the panel does not know has the week as its
-fallback.
+`fromHere` in `src/app/shared/back-link.ts` gives a link to a task or a run, and the link of a card to Repositories, the
+address it was clicked on, with its query, as the state of the new history entry. `cade-back` goes one step back in the
+history when that state is there, so the page it returns to still has its own. Otherwise it leads to its `fallback`. Its
+words name the page it leads to. They and the marked tab read the path of an address without its query. The fallback of
+the page of a task is Tasks. The one of the page of a run is its task, or Agents when the answer names none. A period
+that the panel does not know has the week as its fallback.
 
 #### The poll
 
@@ -282,18 +283,25 @@ link to the task, or to Night for a finding. A finding has no title.
 | Kind | What it quotes | What the hint says |
 |---|---|---|
 | `question` | `text`, or `reason` without one | the answer goes to the issue as a comment |
-| `merge` | `reviewReasons` | merge it on GitHub |
+| `merge` | `reviewReasons` | merge it here or on GitHub, and without `item` merge it on GitHub |
 | `split` | nothing, its `children` stand as a numbered list | `/approve` or `/reject` |
 | `failure` | `reason`, then `failedRungs`, or `reviewReasons` without them | `/retry` |
 | `held-change` | `reason` | there is none |
-| `finding` | `text`, with `path` under it | close the issue or give it the label `agent` |
+| `finding` | `text`, with `path` under it | make it a task or reject the finding, and without `item` close the issue or give it the label `agent` |
 
 The hints of `question`, `split` and `failure` speak of the issue, so they show only on a card with a `link`. A task from a
 task file has none.
 
-A card of a task with `commands` has the [command box](#the-command-box) under its hint, without `open`. When the box emits
-`changed`, the card passes it on and the page calls `refresh` of its poll. The `link` of a card opens in a new tab. It leads
-to the issue, or to the pull request for a merge.
+A merge card and a card of a finding whose `item` is not null have the [buttons of its item](#the-buttons-of-an-item)
+under the hint, with `item` as their offer. Their main link leads to [Repositories](#the-page-repositories), with `at`,
+`list`, `state` set to `open` and `item` of that item in the query, and it shows no link to GitHub. A card whose item
+the copy does not have keeps the hint and the link of a card without `item`.
+
+A card of a task with `commands` has the [command box](#the-command-box) under its hint and those buttons, without
+`open`. When the box or the buttons emit `changed`, the card passes it on and the page calls `refresh` of its poll. On a
+card without `item` the main link is its `link`, which opens in a new tab. It leads to the issue, or to the pull request
+for a merge. "Open pull request #N" is the text of the main link of a merge card, and "Open the issue" that of every
+other card.
 
 #### The page Agents
 
@@ -660,7 +668,8 @@ when a poll brings another attempt, which also takes the refusal away.
 #### The buttons of an item
 
 `cade-item-decision` in `src/app/shared/item-decision.ts` takes the [offer of an item](#what-an-item-takes). The third
-pane of [Repositories](#the-page-repositories) uses it. From top to bottom it shows what became of the last action, the
+pane of [Repositories](#the-page-repositories) uses it, and so do the merge cards and the cards of a finding on
+[Decisions](#the-page-decisions). From top to bottom it shows what became of the last action, the
 sentence of the `hold` and the buttons. It shows nothing when the offer takes none of the kinds below and has no `hold`
 and no `sent`, unless it has to say that a question closed.
 

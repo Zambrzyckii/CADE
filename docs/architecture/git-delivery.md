@@ -687,6 +687,10 @@ hold its task, and the checks of the commit must have passed or not exist. The h
 GitHub refuses the merge when a commit arrived in the meantime. The call names no base branch, so only the handler
 compares it, before the call. The order of the checks and their refusals are under [Outbox](outbox.md#handlers).
 
+So a merge can come from the outbox, after a click of the owner in the panel, as well as from GitHub itself.
+`MergeObserver` records a merge from the outbox as it records a merge on GitHub, because it reads the open pull request of
+a task from GitHub either way, see [Worker](worker.md#merge-observer).
+
 No call replaces the labels of an item as a set. Octokit does not escape a label name in the address of a removal, so
 `GitHubItemWrites` passes `Uri.EscapeDataString` of the name. A 404 to one removal counts as removed. After the last
 removal the adapter reads the item once and compares the removed names with its labels without regard to case.

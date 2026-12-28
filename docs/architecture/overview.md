@@ -3,7 +3,7 @@
 ## Purpose
 
 CADE is one worker process in front of a Postgres queue, and a [panel](panel.md), a second process that shows the work
-and takes commands and stops of the owner. The
+and takes commands, stops and [actions on an issue or a pull request](panel.md#actions-of-an-item) of the owner. The
 operator enqueues task files, or opens issues in a
 repository that intake reads, see [Intake](intake.md). The worker claims the tasks, runs each one in a Docker sandbox
 through the task pipeline and delivers the result as a pull request. This page shows
@@ -53,8 +53,10 @@ exit. The state of the queue lives in Postgres, so a worker that stops or dies l
 [Task queue](task-queue.md) and [Worker](worker.md).
 
 The panel is not part of the diagram. It is the process of `src/Cade.Panel`, started on its own, and a second reader of
-`Cade:Postgres` and of `Cade:Kafka`. It reads the database and the run events that the worker sends to Kafka, and it
-writes a command or a stop of the owner to the database, see [Panel](panel.md#commands-and-the-stop).
+`Cade:Postgres` and of `Cade:Kafka`. It reads the database and the run events that the worker sends to Kafka. It writes
+to the database for a command, for a stop and for an action on an item, see [Panel](panel.md#commands-and-the-stop) and
+[Actions of an item](panel.md#actions-of-an-item). It holds no token and never calls GitHub. It changes GitHub only
+through an outbox action that the worker carries out.
 
 ### The commands
 
