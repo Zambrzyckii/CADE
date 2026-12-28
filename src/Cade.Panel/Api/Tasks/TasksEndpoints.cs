@@ -47,7 +47,8 @@ internal static class TasksEndpoints
             Spec: detail.Spec,
             Attempts: AttemptDto.ListFor(detail, unfinished, spans, now),
             Commands: CommandOffer.Of(detail.Task, sent.GetValueOrDefault(detail.Task.Key), now),
-            Notes: [.. notes.Select(NoteDto.For)]);
+            Notes: ConversationNotes.Of(notes, detail.Runs),
+            PullRequestText: detail.PullRequestText);
         return Results.Ok(answer);
     }
 }

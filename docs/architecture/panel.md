@@ -677,7 +677,7 @@ belong to no page, and `AgentDocumentEndpoints` in `AgentDocuments/` handles the
 | `/api/agents` | the runs of the last seven days with the lines of their checks, the live ones first and then the newest first | `ListRunsAsync`, the log with `EndedAmongAsync`, `ListActiveAsync` and `ListNightsAsync`, and `ListTasksAsync` for the task of a run without a row |
 | `/api/nights` | the last fourteen nights with their runs, findings and timeline | `ListNightsAsync`, the log and `ListTracesAsync` |
 | `/api/tasks` | the 500 tasks whose state changed last | `ListTasksAsync` |
-| `/api/tasks/{key}` | one task with its text, its attempts, each with its timeline, its offer of commands and its [notes](#notes-and-what-can-be-stopped), or 404 | `FindTaskAsync`, the log, `ListTracesAsync`, `LastSentAsync` and `ListNotesAsync` |
+| `/api/tasks/{key}` | one task with its text, its attempts, each with its timeline, its offer of commands, its [notes](#notes-and-what-can-be-stopped) and the text of its pull request, or 404 | `FindTaskAsync`, the log, `ListTracesAsync`, `LastSentAsync` and `ListNotesAsync` |
 | `/api/runs/{id}` | one run with its task and what the log holds of it, or 404 | `FindRunAsync` and the log, `FindTaskAsync` or `ListTasksAsync` for the task |
 | `/api/statistics/{period}` | the numbers of a period, see [The Statistics page](#the-statistics-page), or 404 | `IStatisticsQueries.ReadAsync` |
 | `/api/runs/{id}/document` | `text` and `pictures` of the kept copy of the [document of a run](#the-routes-of-a-document), or 404 | `FindRunAsync` and `IAgentDocumentStore.FindCopy` |
@@ -688,6 +688,9 @@ booleans, dates and other such records. A name is written in camelCase and a tim
 and an outcome are the words of their name tables. A member without a value is written as `null`. A link to GitHub is
 built by `GitHubLinks` from the repository and the number that Postgres holds. A picture of a document is the one answer
 that is no such record, because it is sent as its bytes.
+
+`pullRequestText` of `/api/tasks/{key}` is the newest text that CADE sent for the pull request of the task, which is
+`TaskDetail.PullRequestText` of [The lists](#the-lists). It is null for a task without one.
 
 ### The routes of a document
 
@@ -1006,9 +1009,22 @@ is under `pull` for a `fix` and under `issues` for every other kind.
 
 #### Notes and what can be stopped
 
-`notes` of `/api/tasks/{key}` are what CADE wrote for the task and the comments of the owner that it applied, in the order
-of `ListNotesAsync`. Each note has `who`, which is `cade` or `you`, `at`, `command` and `text`. `command` is the word of the
-kind for a line of the owner and null for a note of CADE.
+`notes` of `/api/tasks/{key}` are what CADE wrote for the task, the comments of the owner that it applied and one note for
+each run of the task that left a [document](run-records.md#the-document-of-an-agent). `ConversationNotes` in
+`src/Cade.Panel/Api/Tasks/` puts them together. Each note has `who`, which is `cade`, `you` or `agent`, `at`, `command`,
+`text` and `document`. `command` is the word of the kind for a line of the owner and null for every other note. `document`
+is null for a note of CADE and of the owner.
+
+A note of an agent stands for a run row whose `document` holds a word. Its `at` is the start of the run plus its duration,
+and its `text` is empty. Its `document` holds `role`, which is the role of the kind of the run, `run`, which is the id of
+the run, `attempt`, and `outcome`, which is the stored word.
+
+The order of the notes follows three rules.
+
+- The notes of CADE and of the owner keep the order of `ListNotesAsync`. That order comes from the clock of the database
+  and can differ from the times that the notes show.
+- A note of an agent stands before the first of them whose `at` is later than its own, and at the end when there is none.
+- Two notes of agents with the same place keep the order of their runs, which is by their start and then by their id.
 
 The line of a task, `TaskLineDto`, has `canStop`, which is `OwnerStop.Takes` of its state, so true for `queued` and the
 leased states. It has `stoppedByOwner`, which is `OwnerStop.IsStopped` of its state and `reason`, so true for a task in
@@ -1119,13 +1135,16 @@ row of the decision, because the payload is the split that the run recorded.
 | `AgentDocumentEndpointTests.A_file_that_is_no_picture_is_not_served` | a text file under the name of a picture gets 404, and so does a link to a PNG outside the copy |
 | `AgentDocumentEndpointTests.A_run_that_does_not_exist_is_not_found` | a word that is no run id and a run id without a row get 404 on both routes |
 | `AgentDocumentEndpointTests.The_handoff_folder_is_never_served` | a run whose files stand only under `handoff` gets 404 on both routes |
+| `ConversationNotesTests.A_run_without_a_document_gives_no_note` | two notes of CADE and a run without a document give the two notes alone |
+| `ConversationNotesTests.A_note_of_an_agent_stands_before_the_first_later_note` | the note of an agent has the time at which its run ended and stands before the first later note of CADE, or at the end |
+| `ConversationNotesTests.The_order_of_the_other_notes_is_kept` | two notes of CADE whose times run backwards keep their order, behind the note of the agent |
 
 The tests of the host, `CommandEndpointTests`, `TimelineAnswerTests`, `AgentDocumentEndpointTests` and the last of the
 `StatisticsAnswerTests` in the table start a panel through `PanelFixture` in `tests/Cade.Tests/Support/Panel/` on a free
 port with a trial database. The other
 `StatisticsAnswerTests` call `StatisticsEndpoints.StatisticsAsync` on a trial database with a `FixedClock`, because the
 panel runs on the clock of the system. All of them need `cade-postgres` and carry the Postgres trait. `CommandOfferTests`
-need no database. The fixture passes
+and `ConversationNotesTests` need no database. The fixture passes
 `urls` and `preferHostingUrls` that would move the listener, so every test with it depends on `PreferHostingUrls(false)`.
 The fixture names no broker, so no test of the panel draws a live run. No test covers an answer that has started or a
 request that the browser ends, which would need a route made for the test.
