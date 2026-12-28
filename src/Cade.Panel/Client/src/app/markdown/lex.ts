@@ -145,7 +145,7 @@ function inlinesFrom(token: MarkedToken, pictures: PictureSource | null, depth: 
 }
 
 function anchorOf({ href, tokens }: Tokens.Link, pictures: PictureSource | null, depth: number): Inline {
-  const address = linkOf(href);
+  const address = linkOf(plain(href));
   const parts = inlinesOf(tokens, pictures, depth + 1);
   const kind = address === null ? 'address' : 'link';
   return inlineOf(kind, { address: address ?? href, parts, text: wordsOf(parts) });
