@@ -78,6 +78,13 @@ internal sealed class PostgresPanelQueries(NpgsqlDataSource db, IRunEvidenceStor
         return new TaskDetail(TaskRowSql.ToTask(row), spec, [.. runs.Select(RunRowSql.ToRun)], pullRequestText);
     }
 
+    public async Task<OpenMergeDecision?> FindOpenMergeDecisionAsync(TaskKey task, CancellationToken ct)
+    {
+        await using var connection = await db.OpenAsync(ct);
+        var rows = await WaitingSql.MergesAsync(connection, transaction: null, [task.Value], ct);
+        return rows.Select(WaitingItems.ToMergeDecision).SingleOrDefault();
+    }
+
     public async Task<RunRow?> FindRunAsync(RunId run, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
