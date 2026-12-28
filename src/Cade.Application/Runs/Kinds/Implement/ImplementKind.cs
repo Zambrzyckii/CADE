@@ -8,12 +8,13 @@ using Cade.Domain.Secrets;
 namespace Cade.Application.Runs.Kinds.Implement;
 
 public sealed class ImplementKind(
-    CreateWorkspaceStep workspace, RunAgentStep agent, CommitChangesStep commit, ScanCommitStep scan, FinishCommittedStep finish)
+    CreateWorkspaceStep workspace, RunAgentStep agent, KeepDocumentStep document, CommitChangesStep commit, ScanCommitStep scan,
+    FinishCommittedStep finish)
     : RunKindDefinition(
         RunKind.Implement,
         AgentProfileOptions.AgentSectionName,
         new RunKindShape(Workspace: true, Sidecars: true, Answer: null, Skill: SkillNeed.None),
-        [workspace, agent, commit, scan, finish])
+        [workspace, agent, document, commit, scan, finish])
 {
     public override bool Serves(RunRequest request) => request is ImplementRequest;
 

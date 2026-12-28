@@ -262,8 +262,8 @@ public sealed class RunPreparationTests
         Assert.Equal(PromptKind.Implement, implement.PromptKindFor(request));
         Assert.Equal(
             [
-                typeof(CreateWorkspaceStep), typeof(RunAgentStep), typeof(CommitChangesStep), typeof(ScanCommitStep),
-                typeof(FinishCommittedStep)
+                typeof(CreateWorkspaceStep), typeof(RunAgentStep), typeof(KeepDocumentStep), typeof(CommitChangesStep),
+                typeof(ScanCommitStep), typeof(FinishCommittedStep)
             ],
             implement.Steps.Select(step => step.GetType()));
     }

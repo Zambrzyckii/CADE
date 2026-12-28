@@ -108,6 +108,7 @@ const runStepNames = new Map([
   ['CreateWorkspaceStep', 'Workspace'],
   ['RunAgentStep', 'Agent'],
   ['AnswerStep', 'Agent'],
+  ['KeepDocumentStep', 'Document'],
   ['ScanCommitStep', 'Secret scan'],
   ['CommitChangesStep', 'Commit'],
   ['FinishCommittedStep', 'Finish'],
