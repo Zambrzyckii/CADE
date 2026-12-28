@@ -6,6 +6,7 @@ using Cade.Adapters.Postgres.Night;
 using Cade.Adapters.Postgres.Outbox;
 using Cade.Adapters.Postgres.Panel;
 using Cade.Adapters.Postgres.Panel.Commands;
+using Cade.Adapters.Postgres.Panel.Items;
 using Cade.Adapters.Postgres.Panel.Statistics;
 using Cade.Adapters.Postgres.Panel.Timelines;
 using Cade.Adapters.Postgres.Queue;
@@ -60,6 +61,7 @@ public static class PostgresServiceCollectionExtensions
         services.AddSingleton<ISpanQueries, PostgresSpanQueries>();
         services.AddSingleton<IStatisticsQueries, PostgresStatisticsQueries>();
         services.AddSingleton<ICommandQueries, PostgresCommandQueries>();
+        services.AddSingleton<IRepositoryCopyQueries, PostgresRepositoryCopyQueries>();
         services.Decorate<IRunRecordStore>((provider, inner) =>
             new PostgresRunRecordStore(inner, provider.GetRequiredService<NpgsqlDataSource>()));
         return services;
