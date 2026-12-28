@@ -1,10 +1,12 @@
 import { marked, type MarkedToken, type Token, type Tokens } from 'marked';
 
+import { cellBound } from './cells';
 import { linkOf } from './links';
 import type { Block, BlockKind, Cell, Inline, InlineKind, Item } from './nodes';
 import { type PictureSource, pictureAddress } from './pictures';
 
 export const maxDepth = 12;
+export const maxCells = 20_000;
 
 const references = new Map([
   ['&lt;', '<'],
@@ -18,15 +20,23 @@ const references = new Map([
 const kindsShownAsWords: InlineKind[] = ['text', 'strong', 'em', 'del', 'code'];
 
 export function lex(text: string, pictures: PictureSource | null, breaks: boolean): Block[] {
+  if (cellBound(text, maxCells) > maxCells) {
+    return wholeText(text);
+  }
+
   try {
     return blocksOf(marked.lexer(text, { gfm: true, breaks }), pictures, 1);
   } catch {
-    return [blockOf('code', { text })];
+    return wholeText(text);
   }
 }
 
 export function plain(text: string): string {
   return text.replace(/&(?:lt|gt|amp|quot|apos|nbsp);/g, reference => references.get(reference) ?? reference);
+}
+
+function wholeText(text: string): Block[] {
+  return [blockOf('code', { text })];
 }
 
 function blocksOf(tokens: Token[], pictures: PictureSource | null, depth: number): Block[] {
