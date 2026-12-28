@@ -50,6 +50,15 @@ picked=${picked%$'\r'}
 scenario=$(cat "$state/script" 2>/dev/null || cat /workspace/.cade-fake-script 2>/dev/null || echo "$picked")
 branch=$(sed 's,^ref: refs/heads/,,' /workspace/.git/HEAD)
 
+# Joined here, so no file holds this token as one string that a secret scan matches.
+made_up_token="ghp_"
+made_up_token+="0123456789abcdefghijklmnopqrstuvwxyz"
+
+fill_tokens() {
+  local line=${1//@CLAUDE_TOKEN@/"$CLAUDE_CODE_OAUTH_TOKEN"}
+  printf '%s\n' "${line//@MADE_UP_TOKEN@/"$made_up_token"}"
+}
+
 case "$scenario" in
   success)
     cat /opt/fake-claude/success.jsonl
@@ -69,17 +78,43 @@ case "$scenario" in
     done
     ;;
   slow)
-    # Joined here, so no file holds this token as one string that a secret scan matches.
-    made_up_token="ghp_"
-    made_up_token+="0123456789abcdefghijklmnopqrstuvwxyz"
     pause=0
     while IFS= read -r line; do
       sleep "$pause"
       pause=5
-      line=${line//@CLAUDE_TOKEN@/"$CLAUDE_CODE_OAUTH_TOKEN"}
-      printf '%s\n' "${line//@MADE_UP_TOKEN@/"$made_up_token"}"
+      fill_tokens "$line"
     done < /opt/fake-claude/slow.jsonl
     echo "changed by the fake agent on $branch" > /workspace/fake-change.txt
+    ;;
+  document | document-hostile | document-token | document-large | document-other-kind | document-link)
+    cat /opt/fake-claude/success.jsonl
+    echo "changed by the fake agent on $branch" > /workspace/fake-change.txt
+    case "$scenario" in
+      document)
+        cp /opt/fake-claude/document.md /handoff/document.md
+        mkdir -p /handoff/pictures
+        cp /opt/fake-claude/paging.png /handoff/pictures/paging.png
+        ;;
+      document-hostile)
+        cp /opt/fake-claude/document-hostile.md /handoff/document.md
+        ;;
+      document-token)
+        fill_tokens "$(cat /opt/fake-claude/document-token.md)" > /handoff/document.md
+        ;;
+      document-large)
+        head -c 70000 /dev/zero | tr '\0' a > /handoff/document.md
+        ;;
+      document-other-kind)
+        cp /opt/fake-claude/document.md /handoff/document.md
+        mkdir -p /handoff/pictures
+        echo "this is no picture" > /handoff/pictures/paging.png
+        ;;
+      document-link)
+        cp /opt/fake-claude/document.md /handoff/document.md
+        mkdir -p /handoff/pictures
+        ln -sf /etc/hostname /handoff/pictures/paging.png
+        ;;
+    esac
     ;;
   leak)
     printf '%s\n' "$CLAUDE_CODE_OAUTH_TOKEN" > /workspace/leak.txt

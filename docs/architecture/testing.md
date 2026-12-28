@@ -239,7 +239,8 @@ token and make no outbound calls. Each container joins the run network of its ru
 The `Dockerfile` starts `FROM ${SANDBOX_IMAGE}`, and the build script passes `SANDBOX_IMAGE` as a build argument, so
 the fake agent runs in the same environment as the real one. It removes the launcher `/home/agent/.local/bin/claude`, puts `fake-claude.sh` at that path and the
 files `success.jsonl`, `failure.jsonl`, `review-approve.jsonl`, `review-findings.jsonl`, `plan-split.jsonl`,
-`sweep-findings.jsonl` and `slow.jsonl` in `/opt/fake-claude/`. The script that builds the image checks first that `cade/sandbox:2.1.356` exists and
+`sweep-findings.jsonl`, `slow.jsonl`, `document.md`, `document-hostile.md`, `document-token.md` and `paging.png` in
+`/opt/fake-claude/`. The script that builds the image checks first that `cade/sandbox:2.1.356` exists and
 exits with `build-test-images.sh: run scripts/build-sandbox-image.sh first` when it does not. It builds with `--pull=false`, because the
 `cade` namespace on Docker Hub belongs to someone else and a missing local image must never be pulled.
 
@@ -289,6 +290,14 @@ own lines, so a trial writes that line into the text of the issue.
 | `fail` | Prints `failure.jsonl` and exits 1 |
 | `hang` | Prints the first line of `success.jsonl` and then sleeps for an hour |
 | `slow` | Prints the nine lines of `slow.jsonl` with five seconds between two lines, writes the file of `success` and exits 0 |
+| `document` | Does what `success` does, copies `document.md` to `/handoff/document.md` and copies `paging.png` to `/handoff/pictures/paging.png` |
+| `document-hostile` | Does what `success` does and copies `document-hostile.md` to `/handoff/document.md`. Its text holds tags, links, pictures and diagrams that name other hosts |
+| `document-token` | Does what `success` does and writes `document-token.md` to `/handoff/document.md`, with `@CLAUDE_TOKEN@` and `@MADE_UP_TOKEN@` replaced as in `slow` |
+| `document-large` | Does what `success` does and writes a `/handoff/document.md` of 70,000 bytes, each the letter `a` |
+| `document-other-kind` | Does what `success` does, copies `document.md` to `/handoff/document.md` and writes the line `this is no picture` to `/handoff/pictures/paging.png` |
+| `document-link` | Does what `success` does, copies `document.md` to `/handoff/document.md` and makes `/handoff/pictures/paging.png` a link to `/etc/hostname` |
+
+Both players, `fake-claude.sh` and `ScriptedSandboxRuntime`, know the six `document` scenarios.
 
 The script reads the branch from `/workspace/.git/HEAD`. The content differs where a second run has to change something.
 
