@@ -13,4 +13,7 @@ public enum OutboxActionType
     CloseIssueSilently,
     MergePullRequest,
     ClosePullRequest,
+    PostOwnerComment,
+    ChangeLabels,
+    StartIssue,
 }

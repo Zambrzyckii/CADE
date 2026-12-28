@@ -9,6 +9,10 @@ internal sealed record CloseIssueSilentlyDto(string Repository, int Number)
     public static CloseIssueSilentlyDto From(CloseIssueSilentlyPayload payload) => new(
         Repository: payload.Item.Repository.ToString(), Number: payload.Item.Number.Value);
 
-    public CloseIssueSilentlyPayload ToPayload() =>
-        new(new RepositoryItemId(RepositoryId.Parse(Repository), new IssueNumber(Number)));
+    public CloseIssueSilentlyPayload ToPayload()
+    {
+        var item = new RepositoryItemId(RepositoryId.Parse(Repository), new IssueNumber(Number));
+
+        return new CloseIssueSilentlyPayload(item);
+    }
 }

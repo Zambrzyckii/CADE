@@ -35,6 +35,9 @@ internal static class OutboxPayloadCodec
         CloseIssueSilentlyPayload p => Write(CloseIssueSilentlyDto.From(p)),
         MergePullRequestPayload p => Write(MergePullRequestDto.From(p)),
         ClosePullRequestPayload p => Write(ClosePullRequestDto.From(p)),
+        PostOwnerCommentPayload p => Write(PostOwnerCommentDto.From(p)),
+        ChangeLabelsPayload p => Write(ChangeLabelsDto.From(p)),
+        StartIssuePayload p => Write(StartIssueDto.From(p)),
         _ => throw new InvalidOperationException($"Outbox payload type {payload.GetType().FullName} is not supported."),
     };
 
@@ -55,6 +58,9 @@ internal static class OutboxPayloadCodec
                 OutboxActionType.CloseIssueSilently => Read<CloseIssueSilentlyDto>(key: key, json: json).ToPayload(),
                 OutboxActionType.MergePullRequest => Read<MergePullRequestDto>(key: key, json: json).ToPayload(),
                 OutboxActionType.ClosePullRequest => Read<ClosePullRequestDto>(key: key, json: json).ToPayload(),
+                OutboxActionType.PostOwnerComment => Read<PostOwnerCommentDto>(key: key, json: json).ToPayload(),
+                OutboxActionType.ChangeLabels => Read<ChangeLabelsDto>(key: key, json: json).ToPayload(),
+                OutboxActionType.StartIssue => Read<StartIssueDto>(key: key, json: json).ToPayload(),
                 _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
             };
         }
