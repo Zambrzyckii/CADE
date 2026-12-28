@@ -8,6 +8,7 @@ internal sealed class DocumentReader(string handoff, Func<string, string> redact
 {
     private const string TextFile = "document.md";
     private const string PicturesFolder = "pictures";
+    private const char ByteOrderMark = '\uFEFF';
 
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
@@ -34,6 +35,11 @@ internal sealed class DocumentReader(string handoff, Func<string, string> redact
             return new DocumentReadResult.Refused(AgentDocumentOutcome.NotText);
         }
 
+        if (text.Length == 0)
+        {
+            return new DocumentReadResult.Missing();
+        }
+
         try
         {
             return ReadWithPictures(text);
@@ -48,7 +54,8 @@ internal sealed class DocumentReader(string handoff, Func<string, string> redact
     {
         try
         {
-            var text = StrictUtf8.GetString(bytes);
+            var decoded = StrictUtf8.GetString(bytes);
+            var text = decoded.StartsWith(ByteOrderMark) ? decoded[1..] : decoded;
             return text.Contains('\0', StringComparison.Ordinal) ? null : text;
         }
         catch (DecoderFallbackException)

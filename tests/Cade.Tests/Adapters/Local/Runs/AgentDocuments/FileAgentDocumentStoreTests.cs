@@ -84,6 +84,18 @@ public sealed class FileAgentDocumentStoreTests : IDisposable
     }
 
     [Fact]
+    public void A_byte_order_mark_is_not_kept()
+    {
+        File.WriteAllBytes(TextFile, [.. Encoding.UTF8.Preamble]);
+        Assert.Null(Keep());
+        Assert.False(Directory.Exists(CopyFolder));
+
+        File.WriteAllBytes(TextFile, [.. Encoding.UTF8.Preamble, .. Encoding.UTF8.GetBytes(Text)]);
+        Assert.Equal(AgentDocumentOutcome.Kept, Keep());
+        Assert.Equal(Encoding.UTF8.GetBytes(Text), File.ReadAllBytes(Path.Combine(CopyFolder, "document.md")));
+    }
+
+    [Fact]
     public void A_picture_that_holds_a_secret_is_refused()
     {
         File.WriteAllText(TextFile, Text);

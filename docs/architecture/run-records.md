@@ -344,8 +344,8 @@ the folder `pictures` beside it. The port `IAgentDocumentStore` in
 `Keep(run, redact)` reads the handoff folder of the run and writes the copy.
 
 - The sandbox of the run is removed before the call.
-- It returns `null` when there is no `document.md` or it has no byte, and then nothing is kept, whatever `pictures`
-  holds.
+- It returns `null` when there is no `document.md`, or it has no byte or nothing but a byte order mark, and then nothing
+  is kept, whatever `pictures` holds.
 - It returns `Kept` when the copy is written.
 - Any other value is the reason why nothing of the document was copied.
 - The first line of the table below that applies decides.
@@ -353,6 +353,7 @@ the folder `pictures` beside it. The port `IAgentDocumentStore` in
 - It follows no link.
 - It never opens a file that has no byte, so it cannot wait on a pipe.
 - It reads `pictures` one level deep, and it opens no entry when there are too many.
+- A byte order mark at the start of `document.md` is dropped, one and no more, before anything else is done with the text.
 - The text of the copy is the text of the agent passed through `redact`, written as UTF-8.
 - A picture is copied byte for byte.
 - A picture holds a secret when `redact` changes its name or its bytes, which are read as Latin-1 text for that.
@@ -365,7 +366,7 @@ the folder `pictures` beside it. The port `IAgentDocumentStore` in
 
 | What the store finds | `AgentDocumentOutcome` |
 |---|---|
-| No `document.md`, or one without a byte | none, `Keep` returns `null` |
+| No `document.md`, one without a byte or one that holds a byte order mark alone | none, `Keep` returns `null` |
 | `document.md` is a link | `Linked` |
 | `document.md` is a folder | `NotText` |
 | `document.md` is longer than `AgentDocumentLimits.MaxTextBytes`, 64 KiB | `TextTooLarge` |
