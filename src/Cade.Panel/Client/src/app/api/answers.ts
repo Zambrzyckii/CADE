@@ -159,10 +159,11 @@ export interface TaskResponse {
   pullRequestText: string | null;
 }
 export interface Note {
-  who: 'cade' | 'you';
+  who: 'cade' | 'you' | 'agent';
   at: string;
   command: CommandKind | null;
   text: string;
+  document: DocumentNote | null;
 }
 export type DocumentOutcome =
   | 'kept' | 'text_too_large' | 'not_text' | 'linked' | 'too_many_pictures' | 'picture_too_large'
