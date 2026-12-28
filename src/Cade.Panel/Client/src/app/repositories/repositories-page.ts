@@ -6,6 +6,7 @@ import { ActivatedRoute, ParamMap } from '@angular/router';
 import type { NowResponse } from '../api/answers';
 import { polled } from '../api/polled';
 import type { ItemResponse, ItemsResponse, RepositoriesResponse } from '../api/repository-answers';
+import { repositoryApi } from '../shared/item-sender';
 import { ItemList, ListKey, StateKey } from './item-list';
 import { ItemPane } from './item-pane';
 import { frameWords } from './item-words';
@@ -69,16 +70,21 @@ export class RepositoriesPage {
     this.location.replaceState('/repositories', queryOf(picks), this.location.getState());
   }
 
+  protected refresh(): void {
+    this.item.refresh();
+    this.list.refresh();
+  }
+
   private listPath(): string | null {
     const repository = this.repository()?.repository;
     const { list, state } = this.picks();
-    return repository ? `${apiOf(repository)}/lists/${list}/${state}` : null;
+    return repository ? `${repositoryApi(repository)}/lists/${list}/${state}` : null;
   }
 
   private itemPath(): string | null {
     const repository = this.repository()?.repository;
     const item = this.picked();
-    return repository && item ? `${apiOf(repository)}/items/${item}` : null;
+    return repository && item ? `${repositoryApi(repository)}/items/${item}` : null;
   }
 }
 
@@ -101,8 +107,4 @@ function queryOf({ at, list, state, item }: Picks): string {
   }
 
   return query.toString();
-}
-
-function apiOf(repository: string): string {
-  return `/api/repositories/${repository.split('/').map(encodeURIComponent).join('/')}`;
 }

@@ -19,7 +19,10 @@
         (stated)="show({ state: $event })"
         (picked)="pick({ item: $event })"
         (searched)="search.set($event)" />
-      <cade-item-pane [item]="item.value()" [nothingPicked]="picked() === null || item.missing()" />
+      <cade-item-pane
+        [item]="item.value()"
+        [nothingPicked]="picked() === null || item.missing()"
+        (changed)="refresh()" />
     </div>
   } @else {
     <div class="empty">
