@@ -547,7 +547,7 @@ facts of the Statistics page. The evidence of a failed task is read after that t
 | `ListRunsAsync` | the runs that started at or after a time, the newest first | `runs`, with `tasks`, `issues` and `jobs` |
 | `ListNightsAsync` | the jobs of the newest nights, one for each repository of a night, the newest night first, each with its runs and findings, the oldest first | `jobs`, `runs`, `findings` and `issues` |
 | `ListTasksAsync` | the tasks whose state changed last by `tasks.state_since`, the last change first | `tasks`, `issues`, `runs` and `decisions` |
-| `FindTaskAsync` | one task with its text and every run of it, the oldest first, or null | the same |
+| `FindTaskAsync` | one task with its text, every run of it, the oldest first, and the text of its pull request, or null | `tasks`, `issues`, `runs`, `decisions` and `outbox_actions` |
 | `FindRunAsync` | one run, or null while it works, because its row is written when it ends | `runs`, with `tasks`, `issues` and `jobs` |
 | `EndedAmongAsync` | those of the given runs that have a row | `runs` |
 
@@ -561,6 +561,11 @@ facts of the Statistics page. The evidence of a failed task is read after that t
   whether the checks of that run failed, the decision of its verdict and whether the task has an open split.
 - `RunRow` takes the report of the checks, the verdict, the question and whether there is a split from `runs.result`, see
   [Result document](database.md#result-document). `RunEvidenceCodec` reads the report and the verdict.
+- `RunRow.Document` says how the [document of the agent](run-records.md#the-document-of-an-agent) ended, as
+  `runs.document` holds it. It is null for a run without a document.
+- `TaskDetail.PullRequestText` is the text of the newest done `open_pull_request` action of the task, by
+  `outbox_actions.updated_at` and then by its id, and null for a task without one. An update of the pull request is an
+  action of the same type. An edit that a person made on GitHub is not read.
 - The repository of the run of a task comes from `tasks.repo` and the one of a job from `jobs.repo`.
 - `NightRow.IsWindowOver` is true once the end of the window plus the given time limit of a run has passed, by the clock
   of the database. `ListNightsAsync` counts nights by their date, so two repositories of one night count once.
@@ -1037,6 +1042,8 @@ row of the decision, because the payload is the split that the run recorded.
 | `PanelHostTests.Every_answer_carries_the_policy` | the health answer, the page, a script, two refused requests and a failed one carry the headers, and the policy holds no `unsafe`. The page holds the nonce of its own header and never the placeholder, also under `/index.html`, a foreign host gets no script, and the failed request gets 500 with its one line |
 | `PanelCompositionTests.The_panel_starts_without_the_secrets_file` | the panel starts and answers with `Cade:Storage:SecretsFile` on a path that does not exist |
 | `PostgresPanelQueriesTests.Everything_that_waits_is_listed_once` | one task or finding of each case is listed once and in the order of its wait, and tasks in the other states, a merged task, a closed task with an open split and a decided filing are not. A held change with an open `merge` decision is not a split, and a question comes from the current attempt |
+| `PostgresPanelQueriesTests.A_run_row_carries_its_document` | each run row of a task carries how its document ended, and a run without a document carries null |
+| `PostgresPanelQueriesTests.A_task_carries_the_newest_text_of_its_pull_request` | the text comes from the done `open_pull_request` action that ended last and not from a pending one, and a task without such an action has null |
 | `CommandOfferTests.A_state_offers_what_the_design_names` | each state offers its kinds, and a merged pull request, an epic without an open split and a running task offer none |
 | `CommandOfferTests.A_task_without_an_issue_gets_no_offer` | there is no offer and no kind |
 | `CommandOfferTests.A_retry_waits_a_minute_after_a_stop` | 59 seconds after a stop there is no `retry` and `retryFrom` is set, and at 60 seconds `retry` is offered |

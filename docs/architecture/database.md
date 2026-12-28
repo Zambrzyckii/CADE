@@ -12,8 +12,8 @@ store writes `runs`, see [Run records](run-records.md#runs-table), and the run e
 `decisions` and the merge observer sets the decision of a `merge` row, see [Trust ladder](trust-ladder.md#shadow-decisions).
 The issue ledger sets the decision of an `approve_split` row when the owner answers a split, see
 [Task queue](task-queue.md#owner-commands).
-The queries of the panel read `tasks`, `issues`, `runs`, `decisions`, `findings` and `jobs` and never write, see
-[Panel](panel.md). The span store writes `spans` and the span queries read it, see [`spans`](#spans). The statistics
+The queries of the panel read `tasks`, `issues`, `runs`, `decisions`, `findings`, `jobs` and `outbox_actions` and never
+write, see [Panel](panel.md). The span store writes `spans` and the span queries read it, see [`spans`](#spans). The statistics
 queries read six tables and never write, see [What the Statistics page reads](#what-the-statistics-page-reads). The
 command queries read `tasks`, `issues`, `outbox_actions` and `owner_commands` and never write, see
 [What is read of commands](panel.md#what-is-read-of-commands). The panel itself writes only through

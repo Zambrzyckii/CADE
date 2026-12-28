@@ -1,8 +1,16 @@
+using Cade.Adapters.Postgres.Outbox;
+using Cade.Adapters.Postgres.Outbox.Payloads;
 using Cade.Adapters.Postgres.Panel;
 using Cade.Adapters.Postgres.Runs;
 using Cade.Adapters.Postgres.Runs.Evidence;
+using Cade.Application.Outbox;
+using Cade.Application.Outbox.Comments;
+using Cade.Application.Outbox.Issues;
+using Cade.Application.Outbox.PullRequests;
 using Cade.Application.Panel;
 using Cade.Domain.Planning;
+using Cade.Domain.Repositories;
+using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Runs.AgentDocuments;
 using Cade.Domain.Tasks;
 using Dapper;
@@ -86,6 +94,26 @@ public sealed class PostgresPanelQueriesTests : IAsyncLifetime
             detail!.Runs.Select(run => run.Document));
     }
 
+    [Fact]
+    [Trait("Category", "Postgres")]
+    public async Task A_task_carries_the_newest_text_of_its_pull_request()
+    {
+        var task = await TaskAsync("text", "delivered", hours: 1);
+        var other = await TaskAsync("no-text", "delivered", hours: 1);
+        var update = new UpdatePullRequestPayload(Draft("second"), Number: 1);
+        var open = new OpenPullRequestPayload(Draft("first"));
+        var waiting = new UpdatePullRequestPayload(Draft("third"), Number: 1);
+        var comment = new PostCommentPayload(RepositoryId.Parse("test/sample"), IssueTarget.Issue(1), "A comment");
+
+        await ActionAsync(task, seq: 2, OutboxActionType.OpenPullRequest, update, OutboxStatusNames.Done);
+        await ActionAsync(task, seq: 1, OutboxActionType.OpenPullRequest, open, OutboxStatusNames.Done);
+        await ActionAsync(task, seq: 3, OutboxActionType.OpenPullRequest, waiting, OutboxStatusNames.Pending);
+        await ActionAsync(other, seq: 1, OutboxActionType.PostComment, comment, OutboxStatusNames.Done);
+
+        Assert.Equal("second", (await _queries.FindTaskAsync(new TaskKey(task), Ct))!.PullRequestText);
+        Assert.Null((await _queries.FindTaskAsync(new TaskKey(other), Ct))!.PullRequestText);
+    }
+
     private static string Described(WaitingItem item) => item switch
     {
         WaitingItem.Question question => $"question {question.Task.Id}",
@@ -133,6 +161,25 @@ public sealed class PostgresPanelQueriesTests : IAsyncLifetime
             new { id, task, kind, attempt, question, hoursAgo, document });
         return id;
     }
+
+    private static PullRequestDraft Draft(string body) => new(
+        RepositoryId.Parse("test/sample"), AgentBranch.Parse("agent/text"), BranchName.Parse("main"),
+        TaskTitle.Parse("Show the text"), body);
+
+    private Task ActionAsync(long task, int seq, OutboxActionType type, object payload, string status) => Execute(
+        """
+        insert into outbox_actions (task_id, attempt, seq, type, idempotency_key, payload, status, updated_at)
+        values (@task, 1, @seq, @type, @key, @payload::jsonb, @status, now() + make_interval(mins => @seq))
+        """,
+        new
+        {
+            task,
+            seq,
+            type = OutboxActionTypeNames.Name(type),
+            key = $"{task}/{seq}",
+            payload = OutboxPayloadCodec.Serialize(payload),
+            status,
+        });
 
     private Task MergeDecisionAsync(long task, string reviewRun) => Execute(
         """
