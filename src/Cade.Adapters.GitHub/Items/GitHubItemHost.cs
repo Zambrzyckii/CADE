@@ -1,3 +1,4 @@
+using Cade.Application.Outbox.Labels;
 using Cade.Application.Ports.Repositories;
 using Cade.Domain.Repositories;
 using Cade.Domain.Repositories.Items;
@@ -47,4 +48,15 @@ internal sealed class GitHubItemHost : IItemHost
 
     public Task ClosePullRequestAsync(RepositoryItemId item, SecretSet secrets, CancellationToken ct) =>
         _writes.ClosePullRequestAsync(item, secrets, ct);
+
+    public Task AddOwnerLabelsAsync(
+        RepositoryItemId item, IReadOnlyList<OwnerLabel> labels, SecretSet secrets, CancellationToken ct) =>
+        _writes.AddOwnerLabelsAsync(item, labels, secrets, ct);
+
+    public Task RemoveOwnerLabelsAsync(
+        RepositoryItemId item, IReadOnlyList<OwnerLabel> labels, SecretSet secrets, CancellationToken ct) =>
+        _writes.RemoveOwnerLabelsAsync(item, labels, secrets, ct);
+
+    public Task AddStartLabelAsync(RepositoryItemId item, SecretSet secrets, CancellationToken ct) =>
+        _writes.AddStartLabelAsync(item, secrets, ct);
 }

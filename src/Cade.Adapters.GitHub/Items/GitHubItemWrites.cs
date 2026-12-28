@@ -1,3 +1,5 @@
+using Cade.Application.Intake.Labels;
+using Cade.Application.Outbox.Labels;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Repositories.Items;
@@ -32,5 +34,75 @@ internal sealed class GitHubItemWrites(GitHubClients clients)
             .WaitAsync(ct);
 
         await GitHubCalls.Guard(close, GitHubCalls.Subject(repository, number.Value), ct);
+    }
+
+    public async Task AddOwnerLabelsAsync(
+        RepositoryItemId item, IReadOnlyList<OwnerLabel> labels, SecretSet secrets, CancellationToken ct)
+    {
+        foreach (var label in labels)
+        {
+            await AddLabelAsync(item, label.Value, secrets, ct);
+        }
+    }
+
+    public async Task RemoveOwnerLabelsAsync(
+        RepositoryItemId item, IReadOnlyList<OwnerLabel> labels, SecretSet secrets, CancellationToken ct)
+    {
+        foreach (var label in labels)
+        {
+            await RemoveLabelAsync(item, label, secrets, ct);
+        }
+
+        await EnsureRemovedAsync(item, labels, secrets, ct);
+    }
+
+    public Task AddStartLabelAsync(RepositoryItemId item, SecretSet secrets, CancellationToken ct) =>
+        AddLabelAsync(item, AgentLabels.Start, secrets, ct);
+
+    private async Task AddLabelAsync(RepositoryItemId item, string name, SecretSet secrets, CancellationToken ct)
+    {
+        var (repository, number) = item;
+        var add = () => clients.For(secrets).Issue.Labels
+            .AddToIssue(repository.Owner, repository.Name, number.Value, [name])
+            .WaitAsync(ct);
+
+        await GitHubCalls.Guard(add, GitHubCalls.Subject(repository, number.Value), ct);
+    }
+
+    private async Task RemoveLabelAsync(RepositoryItemId item, OwnerLabel label, SecretSet secrets, CancellationToken ct)
+    {
+        var (repository, number) = item;
+        var name = Uri.EscapeDataString(label.Value);
+        Func<Task<IReadOnlyList<Label>>> remove = async () =>
+        {
+            try
+            {
+                return await clients.For(secrets).Issue.Labels
+                    .RemoveFromIssue(repository.Owner, repository.Name, number.Value, name)
+                    .WaitAsync(ct);
+            }
+            catch (NotFoundException)
+            {
+                return [];
+            }
+        };
+
+        await GitHubCalls.Guard(remove, GitHubCalls.Subject(repository, number.Value), ct);
+    }
+
+    private async Task EnsureRemovedAsync(
+        RepositoryItemId item, IReadOnlyList<OwnerLabel> labels, SecretSet secrets, CancellationToken ct)
+    {
+        var (repository, number) = item;
+        var subject = GitHubCalls.Subject(repository, number.Value);
+        var read = () => clients.For(secrets).Issue.Get(repository.Owner, repository.Name, number.Value).WaitAsync(ct);
+        var issue = await GitHubCalls.Guard(read, subject, ct);
+
+        var left = GitHubItemSnapshots.Of(issue).Labels;
+        var kept = labels.FirstOrDefault(label => left.Contains(label.Value, StringComparer.OrdinalIgnoreCase));
+        if (kept is not null)
+        {
+            throw new StateChangedException($"GitHub kept the label '{kept}' on {subject}.");
+        }
     }
 }

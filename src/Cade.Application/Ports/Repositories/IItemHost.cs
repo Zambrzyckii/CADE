@@ -1,3 +1,4 @@
+using Cade.Application.Outbox.Labels;
 using Cade.Domain.Repositories;
 using Cade.Domain.Repositories.Items;
 using Cade.Domain.Secrets;
@@ -29,4 +30,13 @@ public interface IItemHost
     Task MergePullRequestAsync(RepositoryItemId item, CommitId head, SecretSet secrets, CancellationToken ct);
 
     Task ClosePullRequestAsync(RepositoryItemId item, SecretSet secrets, CancellationToken ct);
+
+    Task AddOwnerLabelsAsync(
+        RepositoryItemId item, IReadOnlyList<OwnerLabel> labels, SecretSet secrets, CancellationToken ct);
+
+    Task RemoveOwnerLabelsAsync(
+        RepositoryItemId item, IReadOnlyList<OwnerLabel> labels, SecretSet secrets, CancellationToken ct);
+
+    // The one way the label agent reaches an issue that exists.
+    Task AddStartLabelAsync(RepositoryItemId item, SecretSet secrets, CancellationToken ct);
 }

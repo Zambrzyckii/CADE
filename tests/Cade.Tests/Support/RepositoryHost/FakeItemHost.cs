@@ -1,3 +1,5 @@
+using Cade.Application.Intake.Labels;
+using Cade.Application.Outbox.Labels;
 using Cade.Application.Ports.Repositories;
 using Cade.Domain.Errors;
 using Cade.Domain.Issues;
@@ -80,6 +82,17 @@ public sealed class FakeItemHost(FakeRepositoryHost host) : IItemHost
     public Task ClosePullRequestAsync(RepositoryItemId item, SecretSet secrets, CancellationToken ct) =>
         Enter(nameof(ClosePullRequestAsync), item.Repository, () => Close(item));
 
+    public Task AddOwnerLabelsAsync(
+        RepositoryItemId item, IReadOnlyList<OwnerLabel> labels, SecretSet secrets, CancellationToken ct) =>
+        Enter(nameof(AddOwnerLabelsAsync), item.Repository, () => AddLabels(item, labels.Select(label => label.Value)));
+
+    public Task RemoveOwnerLabelsAsync(
+        RepositoryItemId item, IReadOnlyList<OwnerLabel> labels, SecretSet secrets, CancellationToken ct) =>
+        Enter(nameof(RemoveOwnerLabelsAsync), item.Repository, () => RemoveLabels(item, labels.Select(label => label.Value)));
+
+    public Task AddStartLabelAsync(RepositoryItemId item, SecretSet secrets, CancellationToken ct) =>
+        Enter(nameof(AddStartLabelAsync), item.Repository, () => AddLabels(item, [AgentLabels.Start]));
+
     private static bool IsOpen(RepositoryItemSnapshot item) => item.State == RepositoryItemState.Open;
 
     private static IReadOnlyList<RepositoryItemSnapshot> WithoutDetail(IEnumerable<RepositoryItemSnapshot> items) =>
@@ -123,6 +136,20 @@ public sealed class FakeItemHost(FakeRepositoryHost host) : IItemHost
             host.SetState(number, new PullRequestSnapshot(PullRequestState.Closed, detail.Head, DateTimeOffset.UtcNow));
         }
 
+        return 0;
+    }
+
+    private int AddLabels(RepositoryItemId item, IEnumerable<string> names)
+    {
+        var issue = host.IssueOf(item.Number.Value);
+        host.AddIssue(issue with { Labels = [.. issue.Labels.Union(names, StringComparer.OrdinalIgnoreCase)] });
+        return 0;
+    }
+
+    private int RemoveLabels(RepositoryItemId item, IEnumerable<string> names)
+    {
+        var issue = host.IssueOf(item.Number.Value);
+        host.AddIssue(issue with { Labels = [.. issue.Labels.Except(names, StringComparer.OrdinalIgnoreCase)] });
         return 0;
     }
 
