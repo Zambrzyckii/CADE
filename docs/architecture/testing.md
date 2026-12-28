@@ -404,7 +404,7 @@ The line of the prompt that picks a scenario is no scenario either and has no ca
 
 To add a scenario, add a method to `RunScenario` that changes one thing of the world, write the test in
 `RunScenarioTests` with the usual three parts and name it as a sentence. A scenario that needs a new agent behavior
-needs a case in `fake-claude.sh` and in `ScriptedSandboxRuntime`. `RunScenarioDockerTests` runs four of the same cases, a review run
+needs a case in `fake-claude.sh` and in `ScriptedSandboxRuntime`. `RunScenarioDockerTests` runs six of the same cases, a review run
 and a run whose task picks the scenario `question` against the real container.
 
 ### Task pipeline

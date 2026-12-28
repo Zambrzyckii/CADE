@@ -330,7 +330,7 @@ log scopes, so a line shows the task, the attempt and during a run the run id.
 The scenarios in `tests/Cade.Tests/Application/Runs/RunScenarioTests.cs` are the executable specification of a run. Each
 name is a sentence about a run, and each body sets the world up, runs one task and checks the result. They run
 the real `RunService`, the real Local adapters and a `ScriptedSandboxRuntime`, so they need no Docker. The driver is
-`RunScenario`, see [Testing](testing.md). `RunScenarioDockerTests` runs four of the same cases against the image
+`RunScenario`, see [Testing](testing.md). `RunScenarioDockerTests` runs six of the same cases against the image
 `cade/fake-claude:test` and carries `[Trait("Category", "Docker")]`. A run pushes nothing and opens no pull request, and
 `FakeRepositoryHost` stands in for GitHub. The command line has its own tests, see [Testing](testing.md).
 `RunPreparationTests` uses `SpyRuntime`, which throws when a container is started.
