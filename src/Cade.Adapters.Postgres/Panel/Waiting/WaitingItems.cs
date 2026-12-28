@@ -91,7 +91,8 @@ internal static class WaitingItems
         ProposedAt: row.ProposedAt is { } proposed ? TaskSql.ToUtc(proposed) : null,
         ReviewReasons: row is { ProposalRunId: { } run, Verdict: { } verdict }
             ? RunEvidenceCodec.ReadVerdict(run: run, json: verdict).Reasons
-            : []);
+            : [],
+        ReviewedHead: row.ReviewedSha);
 
     private static IReadOnlyList<SplitChild> ToChildren(TaskRow task, SplitSelectRow row)
     {

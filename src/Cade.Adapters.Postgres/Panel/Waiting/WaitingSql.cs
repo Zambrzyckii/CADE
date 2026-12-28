@@ -45,7 +45,8 @@ internal static class WaitingSql
             ct);
         var merges = await connection.QueryAsync<MergeSelectRow>(
             """
-            select d.task_id, d.category, d.proposal, d.proposed_at, d.proposal_run_id, (r.result->'verdict')::text as verdict
+            select d.task_id, d.category, d.proposal, d.proposed_at, d.proposal_run_id, (r.result->'verdict')::text as verdict,
+                d.reviewed_sha
             from decisions d left join runs r on r.id = d.proposal_run_id
             where d.task_id = any(@ids) and d.action = @mergeAction and d.decision is null
             """,
