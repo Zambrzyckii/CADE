@@ -19,6 +19,12 @@ public interface IRepositoryCopyStore
 
     Task RemoveItemAsync(RepositoryItemId item, CancellationToken ct);
 
+    Task<IReadOnlyList<ChecksDue>> ListChecksDueAsync(RepositoryId repository, DateTimeOffset now, CancellationToken ct);
+
+    // A null status says that the checks could not be read.
+    Task RecordChecksAsync(
+        RepositoryItemId item, CommitId head, CommitChecksStatus? status, DateTimeOffset readAt, CancellationToken ct);
+
     Task RecordFailureAsync(WatchedRepository watched, string failure, DateTimeOffset at, CancellationToken ct);
 
     Task RemoveUnwatchedAsync(IReadOnlyList<RepositoryId> watched, CancellationToken ct);

@@ -52,6 +52,21 @@ internal sealed class PostgresRepositoryCopyStore(NpgsqlDataSource dataSource) :
         await CopyReadingSql.RemoveItemAsync(connection, item, ct);
     }
 
+    public async Task<IReadOnlyList<ChecksDue>> ListChecksDueAsync(
+        RepositoryId repository, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenAsync(ct);
+        return await CopyChecksSql.ListDueAsync(connection, repository, now, ct);
+    }
+
+    public async Task RecordChecksAsync(
+        RepositoryItemId item, CommitId head, CommitChecksStatus? status, DateTimeOffset readAt, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenAsync(ct);
+        await CopyChecksSql.RecordAsync(
+            connection: connection, item: item, head: head, status: status, readAt: readAt, ct: ct);
+    }
+
     public async Task RecordFailureAsync(WatchedRepository watched, string failure, DateTimeOffset at, CancellationToken ct)
     {
         await using var connection = await dataSource.OpenAsync(ct);

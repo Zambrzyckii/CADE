@@ -54,6 +54,15 @@ public sealed class PostgresRepositoryCopyStoreTests : IAsyncLifetime
         return [.. await connection.QueryAsync<T>(sql)];
     }
 
+    private async Task ExecuteAsync(string sql)
+    {
+        await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
+        await connection.ExecuteAsync(sql);
+    }
+
+    private Task RecordChecksAsync(int number, CommitId head, CommitChecksStatus? status, DateTimeOffset readAt) =>
+        Store().RecordChecksAsync(new RepositoryItemId(Widgets, new IssueNumber(number)), head, status, readAt, Ct);
+
     private Task<IReadOnlyList<int>> NumbersAsync() => QueryAsync<int>("select number from repository_items order by number");
 
     private Task<IReadOnlyList<string>> LabelsAsync() =>
@@ -166,5 +175,52 @@ public sealed class PostgresRepositoryCopyStoreTests : IAsyncLifetime
         await Store().RecordItemAsync(Widgets, Issue(1), Noon, Ct);
 
         Assert.Empty(await NumbersAsync());
+    }
+
+    [Fact]
+    public async Task Checks_are_due_while_they_can_change()
+    {
+        var old = Noon.AddHours(-1);
+        var recent = Noon.AddMinutes(-1);
+        RepositoryItemSnapshot Changed(int number, DateTimeOffset at) => PullRequest(number) with { ChangedAt = at };
+        await Store().RecordReadingAsync(
+            Reading(
+                Noon, Changed(1, old), Changed(2, old), Changed(3, old), Changed(4, Noon.AddMinutes(-9)), Changed(5, old),
+                Changed(6, Noon.AddMinutes(-10))),
+            Ct);
+        await ExecuteAsync("update repository_items set checks_sha = head_sha where number = 1");
+        await RecordChecksAsync(2, CommitId.Parse(new string('b', 40)), CommitChecksStatus.Passed, recent);
+        await RecordChecksAsync(3, Head, CommitChecksStatus.Running, recent);
+        await RecordChecksAsync(4, Head, CommitChecksStatus.Passed, recent);
+        await RecordChecksAsync(5, Head, CommitChecksStatus.Passed, Noon.AddMinutes(-10));
+        await RecordChecksAsync(6, Head, CommitChecksStatus.Passed, Noon.AddMinutes(-9));
+
+        var due = await Store().ListChecksDueAsync(Widgets, Noon, Ct);
+
+        Assert.Equal([1, 2, 3, 4, 5], due.Select(checks => checks.Item.Number.Value));
+        Assert.Equal(new ChecksDue(new RepositoryItemId(Widgets, new IssueNumber(1)), Head), due[0]);
+    }
+
+    [Fact]
+    public async Task Checks_of_another_account_or_a_closed_pull_request_are_never_due()
+    {
+        var foreign = PullRequest(1) with { Author = new HostUser(Id: 8, Login: "other") };
+        var closed = PullRequest(2) with { State = RepositoryItemState.Closed, ClosedAt = Noon };
+        var headless = PullRequest(3) with { PullRequest = null };
+        await Store().RecordReadingAsync(Reading(Noon, foreign, closed, headless), Ct);
+
+        Assert.Empty(await Store().ListChecksDueAsync(Widgets, Noon, Ct));
+    }
+
+    [Fact]
+    public async Task A_check_reading_without_a_status_is_stored_as_not_read()
+    {
+        await Store().RecordReadingAsync(Reading(Noon, PullRequest(1)), Ct);
+
+        await RecordChecksAsync(1, Head, status: null, Noon);
+
+        Assert.Equal([null], await QueryAsync<string?>("select checks from repository_items"));
+        Assert.Equal([Head.Value], await QueryAsync<string>("select checks_sha from repository_items"));
+        Assert.Equal([Noon.UtcDateTime], await QueryAsync<DateTime?>("select checks_read_at from repository_items"));
     }
 }
