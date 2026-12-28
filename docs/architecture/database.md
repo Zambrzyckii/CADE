@@ -16,7 +16,9 @@ The queries of the panel read `tasks`, `issues`, `runs`, `decisions`, `findings`
 write, see [Panel](panel.md). The span store writes `spans` and the span queries read it, see [`spans`](#spans). The statistics
 queries read six tables and never write, see [What the Statistics page reads](#what-the-statistics-page-reads). The
 command queries read `tasks`, `issues`, `outbox_actions` and `owner_commands` and never write, see
-[What is read of commands](panel.md#what-is-read-of-commands). The panel itself writes only through
+[What is read of commands](panel.md#what-is-read-of-commands). The repository copy store writes `repository_copies`,
+`repository_labels` and `repository_items`, see [Repository copy](repository-copy.md).
+The panel itself writes only through
 `IOutboxStore.EnqueueForTaskAsync` and `ITaskQueue.StopAsync`, see [Panel](panel.md#commands-and-the-stop).
 
 ## How it works
@@ -76,7 +78,7 @@ a wrong password, passes unchanged.
 
 ### Schema
 
-The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`, changed by nine migrations.
+The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`, changed by eleven migrations.
 `0002_review_outcome.sql` adds `reviewed` to the `check` constraint `runs_outcome_check` of `runs.outcome`.
 `0003_intake.sql` adds the tables `issues` and `owner_commands`, the columns `tasks.labels` and `tasks.state_since`,
 and the actions of an issue and the type `remove_labels` in `outbox_actions`.
@@ -110,6 +112,8 @@ table `findings`, and with the verdicts of a triage also `outbox_actions.finding
 panel writes.
 `0011_agent_document.sql` adds the nullable column `runs.document`, how the document of the agent ended, see
 [Run records](run-records.md#the-document-of-an-agent).
+`0012_repository_copy.sql` adds the tables `repository_copies`, `repository_labels` and `repository_items`, see
+[`repository_copies`](#repository_copies).
 Table and column names are snake_case. Every enumeration is a `text` column with a `check` constraint that lists its values. A column that a later
 stage of CADE fills is named as such in the tables below.
 
@@ -515,6 +519,50 @@ stay when the days are set back to 0.
 that is neither a string nor a number, and a document that is JSON `null` or has another shape, throw
 `StoredDataException` with the table `spans` and both ids.
 
+#### `repository_copies`
+
+One row per repository that has a copy. `PostgresRepositoryCopyStore` writes this table and the two below, see
+[Repository copy](repository-copy.md). No check ties two of its columns together.
+
+| Column | Meaning |
+|---|---|
+| `repo` | The repository as `<owner>/<name>` in lower case. It is the key |
+| `repository` | The repository as the last reading or failure spelled it |
+| `base_branch` | The base branch that the last reading or failure named |
+| `owner_id`, `owner_login` | The account of the owner that the last reading or failure named |
+| `read_at` | When the last reading started, or null when the repository was never read |
+| `full_read_at` | When the last full reading started, or null |
+| `failed_at`, `failure` | When a reading failed and why. A later reading clears both |
+
+#### `repository_labels`
+
+One row per label of a repository.
+
+| Column | Meaning |
+|---|---|
+| `repo` | The repository. It references `repository_copies`, and the row goes with it |
+| `name` | The name of the label. The pair of `repo` and `name` is the key |
+
+#### `repository_items`
+
+One row per issue or pull request of a repository.
+
+| Column | Meaning |
+|---|---|
+| `repo`, `number` | The repository and the number of the item. The pair is the key. `repo` references `repository_copies`, and the row goes with it |
+| `kind` | `issue` or `pull_request` |
+| `state` | `open`, `closed` or `merged` |
+| `title`, `body` | The title and the text, without NUL characters |
+| `author_id`, `author_login` | The account that opened the item |
+| `labels` | The names of its labels, a `text[]` |
+| `created_at`, `changed_at`, `closed_at` | The times that the repository host reported. `closed_at` is null when it reported none |
+| `head_sha`, `head_branch`, `base_branch`, `draft` | The detail of a pull request. All are null for an issue and for a pull request that was never read with its detail |
+| `checks` | `none`, `running`, `passed` or `failed`, or null when the checks were never read or could not be read |
+| `checks_sha`, `checks_read_at` | The commit that the checks were read for and when |
+| `read_at` | When the item was last read |
+
+The index `repository_items_list` orders the items by `repo`, `kind`, `state` and `number`, the highest number first.
+
 ### What the Statistics page reads
 
 `IStatisticsQueries` in `src/Cade.Application/Ports/Panel/IStatisticsQueries.cs` has the one method `ReadAsync`, and
@@ -607,6 +655,8 @@ null and no constraint changes.
 `0011_agent_document.sql` has no guard. It adds one nullable column without a default and its check
 `runs_document_check`, so every existing row holds null and passes it.
 
+`0012_repository_copy.sql` has no guard. It creates three tables and one index and changes no other table.
+
 Migrations are the one place where SQL is not a raw string literal next to the method that runs it. Every other
 statement is written in the adapter's code, in a raw string literal beside the method. The reason is readability.
 A statement that decides which task runs next and who owns it must be readable whole where it runs, not assembled
@@ -638,7 +688,7 @@ the value.
 
 `AddPostgres` also registers `ISchemaMigrator`, `ITaskQueue`, `IDeliveryLedger`, `IIssueLedger`, `IOutboxStore`,
 `IRepositoryLock`, `IRunEvidenceStore`, `IFindingStore`, `IJobLedger`, `IPanelQueries`, `ISpanStore`, `ISpanQueries`,
-`IStatisticsQueries`, `ICommandQueries` and the data source.
+`IStatisticsQueries`, `ICommandQueries`, `IRepositoryCopyStore` and the data source.
 `Program.cs` of the Worker calls it after the other modules, and `AddPanel` of the [panel](panel.md#the-host) calls it too.
 
 The compose service reads its password file from `$XDG_CONFIG_HOME/cade/postgres.env` or
@@ -650,7 +700,9 @@ change both.
 An enum crosses the database boundary only through its own name table, never through Dapper's enum mapping. The
 table is a static class beside the enum over one `EnumNames<T>`, such as `TaskStateNames` in `src/Cade.Domain/Tasks/Lifecycle/`
 or `OutboxActionTypeNames` in `src/Cade.Application/Outbox/`. Its `Name` turns a value into its snake_case text and
-its `TryParse` reads the text back, so the text matches the `check` constraints above. A reader that finds a text no
+its `TryParse` reads the text back, so the text matches the `check` constraints above. `PostgresRepositoryCopyStore`
+writes the words of `RepositoryItemKindNames`, `RepositoryItemStateNames` and `CommitChecksStatusNames`.
+A reader that finds a text no
 table knows throws `StoredDataException` with the table, the key of the row and a reason that names the column and the
 text, for example `The tasks row <slug> cannot be read, its status '<text>' is unknown.` The key of a `tasks` row is its
 slug, or its id where the reader holds only the id. The key of an `outbox_actions` row is its idempotency key, the key of
@@ -699,11 +751,13 @@ JSON `null` throws `its <what> is empty`.
 | `PostgresSpanQueriesTests` | a search by a task, by a run and by a night reads each picked trace whole and ordered by start, and an empty search reads nothing |
 | `PostgresStatisticsQueriesTests` | a pull request with several done actions is one fact at the earliest and a pending action is none, an answer is paired with the question of its own attempt and left out when that question has no `askedAt` or one later than the comment, a decided merge and a decided split are waits and an open merge and a filing are not, a decided pull request keeps the number of its own delivery, and a stage span is a fact while an `attempt` span and an unknown stage word are not |
 | `PostgresCommandQueriesTests` | the newest sent command of the attempt and the waiting period, no entry for a task without one, each status as its case, and the notes of a task in the order of the database clock, see [Panel](panel.md#tests) |
-| `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a decision before its proposal. On a database at `0004_retried_at.sql`, `0005_names_and_outcomes.sql`, `0006_stage_2_day.sql`, `0007_stage_2_night.sql`, `0008_outbox_traceparent.sql`, `0009_spans.sql`, `0010_post_command.sql` and `0011_agent_document.sql` apply in this order, and the first fills `agent_cli`, `agent_version` and the `reviewed_sha` of the open decision only, keeps the decided one and makes a second open `merge` decision violate `decisions_open`, and its guard refuses an `approve_split` decision and leaves the database at `0004_retried_at.sql` |
+| `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a decision before its proposal. On a database at `0004_retried_at.sql`, `0005_names_and_outcomes.sql`, `0006_stage_2_day.sql`, `0007_stage_2_night.sql`, `0008_outbox_traceparent.sql`, `0009_spans.sql`, `0010_post_command.sql`, `0011_agent_document.sql` and `0012_repository_copy.sql` apply in this order, and the first fills `agent_cli`, `agent_version` and the `reviewed_sha` of the open decision only, keeps the decided one and makes a second open `merge` decision violate `decisions_open`, and its guard refuses an `approve_split` decision and leaves the database at `0004_retried_at.sql` |
+| `PostgresRepositoryCopyStoreTests` | the writes of the repository copy and which checks are due, see [Repository copy](repository-copy.md#tests) |
 | `PostgresConnectionTests` | the data source connects with the password file, and the error for a wrong password does not contain it |
 
 `IntakeSchemaTests`, `StateSinceTests`, `PostgresSpanStoreTests`, `PostgresSpanQueriesTests`,
-`PostgresStatisticsQueriesTests`, `PostgresCommandQueriesTests` and the last two classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The
+`PostgresStatisticsQueriesTests`, `PostgresCommandQueriesTests`, `PostgresRepositoryCopyStoreTests` and the last two
+classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The
 queue and the lock have their own classes, see [Task queue](task-queue.md#tests), and the outbox store is covered by `OutboxDispatcherTests`, see [Outbox](outbox.md#tests). `PostgresRunRecordStoreTests` also
 needs `cade-postgres`, and [Run records](run-records.md#tests) lists its tests. So does `PostgresRunEvidenceStoreTests`, which
 stores a report and a verdict on a `runs` row, checks the database time of `recordedAt`, checks that a verdict keeps an
