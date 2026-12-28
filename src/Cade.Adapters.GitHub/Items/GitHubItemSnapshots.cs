@@ -31,7 +31,6 @@ internal static class GitHubItemSnapshots
 
     public static RepositoryItemSnapshot Of(PullRequest pullRequest)
     {
-        // Octokit types this time as never null, so a time that GitHub did not send reads as the default.
         var changedAt = pullRequest.UpdatedAt == default ? pullRequest.CreatedAt : pullRequest.UpdatedAt;
 
         return new RepositoryItemSnapshot(

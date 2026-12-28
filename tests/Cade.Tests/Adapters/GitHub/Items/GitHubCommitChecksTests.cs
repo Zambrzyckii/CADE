@@ -76,8 +76,9 @@ public sealed class GitHubCommitChecksTests : IAsyncLifetime
     [Fact]
     public async Task Runs_that_did_not_all_come_back_are_unavailable()
     {
-        var refusal = await Assert.ThrowsAsync<UnavailableException>(
-            () => ChecksOfAsync($$"""{"total_count":3,"check_runs":[{{Passed}}]}""", NoStatus));
+        var read = () => ChecksOfAsync($$"""{"total_count":3,"check_runs":[{{Passed}}]}""", NoStatus);
+
+        var refusal = await Assert.ThrowsAsync<UnavailableException>(read);
 
         Assert.Equal("GitHub gave 1 of 3 check runs for test/sample.", refusal.Message);
     }
