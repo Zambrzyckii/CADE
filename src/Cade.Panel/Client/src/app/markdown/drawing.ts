@@ -28,7 +28,16 @@ async function render(text: string): Promise<string> {
 
 async function load() {
   const { default: mermaid } = await import('@mermaid-js/mermaid-base');
-  mermaid.initialize({ securityLevel: 'stricter', theme: 'dark', output: { cssVariables: false } });
+  mermaid.initialize({
+    securityLevel: 'stricter',
+    theme: 'dark',
+    output: { cssVariables: false },
+    flowchart: { useMaxWidth: false },
+    sequence: { useMaxWidth: false },
+    state: { useMaxWidth: false },
+    class: { useMaxWidth: false },
+    er: { useMaxWidth: false },
+  });
   await mermaid.registerPlugins(kinds);
   return mermaid;
 }

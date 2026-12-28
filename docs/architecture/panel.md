@@ -596,13 +596,14 @@ answer that carries its script.
 The builder of Angular bundles the worker, and `tsconfig.app.json` leaves `drawing.ts` out. `npm run build` checks that
 file first with `tsc -p tsconfig.worker.json`, which gives it the types of a worker and gives them to no other file.
 
-`initialize` gets three settings.
+`initialize` gets four settings.
 
 | Setting | What it does |
 |---|---|
 | `securityLevel: 'stricter'` | A link or a picture address with a scheme or to another host is taken out of the drawing. A relative address and a raster `data:` picture stay |
 | `theme: 'dark'` | The dark colours, unless the text chooses another theme |
 | `output: { cssVariables: false }` | The colours are written into the drawing itself |
+| `useMaxWidth: false` in `flowchart`, `sequence`, `state`, `class` and `er` | The drawing has its width and height in pixels. A text can set this back, and its drawing then has no size of its own |
 
 The worker draws one text at a time, in the order of the calls. One drawing has 5 seconds from the moment the worker
 gets the text, which includes the start of the worker and the loading of Mermaid. All drawings that wait in one go share
@@ -617,8 +618,9 @@ cannot start or reports an error.
 
 The drawing is shown as a picture. `render` of Mermaid gives it as a string of SVG, which the worker sends to the page.
 The component makes a `Blob` of the type `image/svg+xml` from the string and shows an `img` with a `blob:` address of
-it. A browser runs no script inside a picture and lets it load nothing, and no markup of the drawing enters the page.
-The component revokes the address when the block gets another text and when the component goes.
+it. A browser runs no script inside a picture and lets it load nothing, and no markup of the drawing enters the page. A
+picture that is wider than its column is scaled down to it. The component revokes the address when the block gets
+another text and when the component goes.
 
 While a drawing is on its way, the page shows the text of the block as code. A block that cannot be drawn keeps that
 text, with the sentence "The diagram could not be drawn, so its text is shown." above it. That happens for a text with a
