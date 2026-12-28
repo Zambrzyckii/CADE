@@ -99,7 +99,7 @@ marked, and its tree hash does not describe what actually ran.
 | `Identity` | `RunIdentity` | the `RunId`, the `TaskId`, the `RepositoryId`, the base `BranchName`, the base `CommitId`, which is `null` when the failure came before the workspace existed, the `RunKind`, the `JobKey` of the job that owns the run, which is `null` for the run of a task, and the attempt of the lease, which is `null` for the run of a job |
 | `Provenance` | `RunProvenance` | the `HarnessVersion`, the image id, the runtime name, the `AgentVersion` and the model |
 | `Telemetry` | `AgentTelemetry` | the session, the result line, the tool call count, the exit code and the `Termination`. It is `null` when the agent never started |
-| `Result` | `RunResult` | the `RunOutcome`, the list of error messages, the start time and the duration |
+| `Result` | `RunResult` | the `RunOutcome`, the list of error messages, the start time, the duration and how the document of the run ended |
 
 `RunKind` in `src/Cade.Domain/Runs/RunKind.cs` is `Implement`, `Review`, `Fix`, `Plan`, `Sweep` or `Triage`.
 `Run.Start` maps `Plan` to `RunRole.Plan`, whose id ends in `-plan-<sequence>`, and `Sweep` and `Triage` to the roles of
@@ -135,7 +135,7 @@ indented, and an enum is written as its name, for example `"outcome": "NoChanges
 the order of the file, under the names of the properties of `RunRecordDocument`. The first letter is lower case in
 the file.
 
-Seven changes of `record.json` need a reader of the file to change.
+Eight changes of `record.json` need a reader of the file to change.
 
 - The field `kind`, written right after `runId`, is new.
 - The outcome `Committed` replaces the earlier outcome of a run that opened a pull request. The run now ends after the
@@ -148,8 +148,9 @@ Seven changes of `record.json` need a reader of the file to change.
 - The fields `agentCli` and `agentVersion` replace `claudeVersion`.
   `RunRecordDocument.Parse(json)` still reads an older file with `claudeVersion` and no `agentVersion`, as the CLI
   `Claude Code` with that version.
-- The field `jobId`, written last, is new, so the file has 27 fields. `RunRecordDocument.Parse(json)` reads an older file
-  without it as a run of a task.
+- The field `jobId` is new. `RunRecordDocument.Parse(json)` reads an older file without it as a run of a task.
+- The field `document`, written last, is new, so the file has 28 fields. `RunRecordDocument.Parse(json)` reads an older
+  file without it as a run without a document.
 
 | Field | Taken from | Meaning |
 |---|---|---|
@@ -180,6 +181,7 @@ Seven changes of `record.json` need a reader of the file to change.
 | `Outcome` | `Result.Outcome` | One of the outcomes below |
 | `Error` | `Result.Errors` | The error messages joined as described below, or `null` when there are none |
 | `JobId` | `Identity.Job` | The key of the job that owns the run, a number, or `null` for the run of a task. Nothing reads it at this commit |
+| `Document` | `Result.Document` | How the [document of the agent](#the-document-of-an-agent) ended, written as the name of the `AgentDocumentOutcome`, for example `Kept`, or `null` for a run without a document |
 
 `SessionId`, `Subtype`, `IsError`, `NumTurns` and `TotalCostUsd` have the same meaning as the fields of
 `SessionStarted` and `SessionFinished` in [Agent run](agent-run.md).
@@ -489,7 +491,7 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Verifier_run_id_carries_its_sequence` | sequence 2 gives `t1-20261212120000-verify-2` and sequence 0 throws `ArgumentOutOfRangeException` |
 | `Success_and_retention_are_opposite` | for each outcome except `BranchMoved`, `Planned`, `Swept` and `Triaged`, `IsSuccess` is true for `Committed`, `NoChanges` and `Reviewed` only, and `ArchivesWorkspace` is its opposite |
 | `Only_a_committed_run_keeps_its_git_directory` | `KeepsGitDirectory` is true for `Committed` and false for the other outcomes except `BranchMoved`, `Planned`, `Swept` and `Triaged`, which it does not cover |
-| `Record_is_written_with_the_documented_field_names` | `record.json` has the 27 property names in the documented order, with the values taken from the four parts, the outcome `Committed` and no `pullRequest` |
+| `Record_is_written_with_the_documented_field_names` | `record.json` has the 28 property names in the documented order, with the values taken from the four parts, the outcome `Committed` and no `pullRequest` |
 | `Record_names_its_kind` | `record.json` has `"kind": "Implement"` right after `runId` |
 | `Outcome_is_written_as_a_string` | `record.json` has `"outcome": "NoChanges"` |
 | `Reviewed_outcome_is_written_by_name` | `record.json` has `"outcome": "Reviewed"` |
@@ -497,6 +499,7 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `No_errors_write_null` | an empty error list writes `null` |
 | `Missing_agent_writes_nulls_and_zero_tool_calls` | without a base commit and without telemetry, `baseCommit` is an empty string, the session and result fields and the exit code are `null` and `toolCalls` is 0 |
 | `Save_returns_the_record_path` | `SaveAsync` returns `<runs>/<runId>/record.json` and the file exists |
+| `The_record_file_carries_the_document` | a record with the outcome `Linked` of a document writes `"document": "Linked"` and reads back as `Linked`, and the same file without the field `document` reads as `null` |
 | `Record_with_claude_version_still_reads` | a saved record rewritten with `claudeVersion` in place of `agentCli` and `agentVersion` reads back through `RunRecordDocument.Parse` as `Claude Code` with that version, equal to the record |
 | `Body_has_task_text_and_run_table` | the body starts with `## Task`, holds the task text and has the table rows, with the cost as `0.12` under the `pl-PL` culture |
 | `Missing_cost_shows_not_reported` | a result line without a cost shows `not reported` |

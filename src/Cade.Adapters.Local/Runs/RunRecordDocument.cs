@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Cade.Domain.Harness;
 using Cade.Domain.Runs;
+using Cade.Domain.Runs.AgentDocuments;
 using Cade.Domain.Runs.Record;
 
 namespace Cade.Adapters.Local.Runs;
@@ -13,7 +14,7 @@ internal sealed record RunRecordDocument(
     string AgentCli, string AgentVersion, string Model, string ImageId, string Runtime,
     string? SessionId, string? Subtype, bool? IsError, int? NumTurns, decimal? TotalCostUsd, int ToolCalls,
     long? ExitCode, DateTimeOffset StartedAt, TimeSpan Duration,
-    RunOutcome Outcome, string? Error, long? JobId = null)
+    RunOutcome Outcome, string? Error, long? JobId = null, AgentDocumentOutcome? Document = null)
 {
     private const string LegacyAgentCli = "Claude Code";
 
@@ -68,6 +69,7 @@ internal sealed record RunRecordDocument(
             Duration: result.Duration,
             Outcome: result.Outcome,
             Error: result.Error,
-            JobId: identity.Job?.Value);
+            JobId: identity.Job?.Value,
+            Document: result.Document);
     }
 }
