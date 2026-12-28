@@ -156,6 +156,7 @@ export interface TaskResponse {
   attempts: Attempt[];
   commands: CommandOffer | null;
   notes: Note[];
+  pullRequestText: string | null;
 }
 export interface Note {
   who: 'cade' | 'you';
@@ -163,6 +164,11 @@ export interface Note {
   command: CommandKind | null;
   text: string;
 }
+export type DocumentOutcome =
+  | 'kept' | 'text_too_large' | 'not_text' | 'linked' | 'too_many_pictures' | 'picture_too_large'
+  | 'not_a_picture' | 'picture_holds_secret' | 'not_stored';
+export interface DocumentNote { role: Role; run: string; attempt: number | null; outcome: DocumentOutcome }
+export interface DocumentAnswer { text: string; pictures: string[] }
 export interface Attempt { number: number; runs: RunLine[]; question: string | null; timeline: Timeline | null }
 
 export interface Timeline { startedAt: string; durationMs: number; bars: TimelineBar[] }
