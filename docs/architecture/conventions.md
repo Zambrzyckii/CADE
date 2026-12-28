@@ -189,10 +189,10 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
   caller needs it (`TaskId`, `TaskTitle`), `ToString` returning `Value`. A record whose rules each keep their own message
   has `private static string? RuleBrokenBy(string value)` in place of `Follows`, which returns the broken rule or null
   (`TaskTitle`, `PathGlob`, `AgentBranch`). A record with no rule has no `Follows` and no `Parse`, and its `For`
-  factories are its only builders (`SandboxName`, `RunNetworkName`). The seventeen records that follow the template are
+  factories are its only builders (`SandboxName`, `RunNetworkName`). The eighteen records that follow the template are
   `TaskId`, `RunId`, `CommitId`, `BranchName`, `RepositoryId`, `AgentBranch`, `SecretKey`, `WorkspaceLocation`,
   `TaskTitle`, `ProjectName`, `ImageReference`, `PathGlob`, `SandboxName`, `RunNetworkName`, `HarnessLocation`,
-  `HandoffLocation` and `WritableLabel`.
+  `HandoffLocation`, `WritableLabel` and `PictureName`.
   A positional record with no rule stays only for free text.
 - A constructor or factory call with more than five arguments, or with two adjacent arguments of the same type, names
   every argument.
