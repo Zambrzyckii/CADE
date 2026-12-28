@@ -16,6 +16,7 @@ public sealed class FileAgentDocumentStoreTests : IDisposable
 
     private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4];
     private static readonly byte[] Jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4];
+    private static readonly byte[] Gif = [.. "GIF89a"u8, 1, 2, 3, 4];
 
     private readonly TempDir _runs = new();
     private readonly TempDir _outside = new();
@@ -41,6 +42,8 @@ public sealed class FileAgentDocumentStoreTests : IDisposable
     private string Pictures => Path.Combine(Handoff, "pictures");
 
     private string CopyFolder => Path.Combine(RunFolder, "document");
+
+    private string RecordPath => Path.Combine(RunFolder, "record.json");
 
     [Fact]
     public void A_run_without_a_document_keeps_nothing()
@@ -140,6 +143,53 @@ public sealed class FileAgentDocumentStoreTests : IDisposable
         Assert.False(Directory.Exists(CopyFolder));
     }
 
+    [Fact]
+    public void A_copy_is_read_through_the_record_path()
+    {
+        KeepADocumentWith(("b.png", Png), ("a.gif", Gif));
+
+        var copy = Store.FindCopy(RecordPath);
+        var picture = Store.FindPicture(RecordPath, PictureName.Parse("b.png"));
+
+        Assert.NotNull(copy);
+        Assert.Equal(Text, copy.Text);
+        Assert.Equal([PictureName.Parse("a.gif"), PictureName.Parse("b.png")], copy.Pictures);
+        Assert.NotNull(picture);
+        Assert.Equal(Png, picture.Content.ToArray());
+        Assert.Equal(PictureFormat.Png, picture.Format);
+    }
+
+    [Fact]
+    public void Only_an_unchanged_copy_is_served()
+    {
+        KeepADocumentWith(("b.png", Png));
+        var name = PictureName.Parse("b.png");
+        var copied = Path.Combine(CopyFolder, "pictures", "b.png");
+
+        Assert.NotNull(Store.FindPicture(RecordPath, name));
+        Assert.Null(Store.FindPicture(RecordPath, PictureName.Parse("c.png")));
+        Assert.Null(Store.FindPicture("record.json", name));
+        Assert.Null(Store.FindCopy("record.json"));
+
+        File.WriteAllText(copied, "not a picture");
+        Assert.Null(Store.FindPicture(RecordPath, name));
+
+        File.Delete(copied);
+        File.CreateSymbolicLink(copied, Outside("real.png", Png));
+        Assert.Null(Store.FindPicture(RecordPath, name));
+
+        File.Delete(copied);
+        File.WriteAllBytes(copied, PictureOverTheLimit());
+        Assert.Null(Store.FindPicture(RecordPath, name));
+
+        File.Delete(Path.Combine(CopyFolder, "document.md"));
+        Assert.Null(Store.FindCopy(RecordPath));
+
+        Directory.Delete(CopyFolder, recursive: true);
+        Assert.Null(Store.FindCopy(RecordPath));
+        Assert.Null(Store.FindPicture(RecordPath, name));
+    }
+
     private Dictionary<string, Action> Flaws => new()
     {
         ["a link as the text"] = () => File.CreateSymbolicLink(FreedTextFile(), Outside("real.md", "# Outside"u8.ToArray())),
@@ -159,6 +209,17 @@ public sealed class FileAgentDocumentStoreTests : IDisposable
         ["a text file named as a picture"] = () => WritePicture("a.png", "not a picture"u8.ToArray()),
         ["a JPEG named as a PNG"] = () => WritePicture("a.png", Jpeg),
     };
+
+    private void KeepADocumentWith(params (string Name, byte[] Content)[] pictures)
+    {
+        File.WriteAllText(TextFile, Text);
+        foreach (var (name, content) in pictures)
+        {
+            WritePicture(name, content);
+        }
+
+        Assert.Equal(AgentDocumentOutcome.Kept, Keep());
+    }
 
     private AgentDocumentOutcome? Keep() => Store.Keep(_run, Redact);
 

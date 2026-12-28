@@ -347,6 +347,7 @@ the folder `pictures` beside it. The port `IAgentDocumentStore` in
 - It returns `Kept` when the copy is written.
 - Any other value is the reason why nothing of the document was copied.
 - The first line of the table below that applies decides.
+- A `document.md` that cannot be opened or read is `NotStored` at once, and `pictures` is not looked at.
 - It follows no link.
 - It never opens a file that has no byte, so it cannot wait on a pipe.
 - It reads `pictures` one level deep, and it opens no entry when there are too many.
@@ -382,8 +383,8 @@ the folder `pictures` beside it. The port `IAgentDocumentStore` in
 
 - Both read the folder `document` beside the file that `recordPath` names, and never the handoff folder.
 - `FindCopy` returns the text of the copy and the names of its pictures in ordinal order.
-- `FindCopy` returns `null` when the text of the copy is not there, cannot be read, is a link or is over the limit of a
-  text.
+- `FindCopy` returns `null` when the text of the copy is not there, cannot be read, is a link, has no byte or is over
+  the limit of a text.
 - `FindPicture` returns the bytes of one picture and its format.
 - `FindPicture` returns `null` when the file is not there, cannot be read, is a link, has no byte or is over the limit of
   a picture.
