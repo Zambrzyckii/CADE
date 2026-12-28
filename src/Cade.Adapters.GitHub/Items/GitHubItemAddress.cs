@@ -46,5 +46,6 @@ internal static class GitHubItemAddress
         return isNumber ? ($"{owner}/{name}", number) : null;
     }
 
-    private static bool IsSameName(string named, string? other) => string.Equals(named, other, StringComparison.OrdinalIgnoreCase);
+    private static bool IsSameName(string named, string? other) =>
+        string.Equals(named, other, StringComparison.OrdinalIgnoreCase);
 }

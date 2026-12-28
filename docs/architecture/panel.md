@@ -710,11 +710,13 @@ The name of an action is the text of its button, and "Change the labels" and "Co
 
 The buttons, the label picker and the comment box each send through an `itemSender` of their own, from
 `src/app/shared/item-sender.ts`, which posts to the [action route](#actions-of-an-item). It holds the `form` id and takes a
-new one after every send that was taken, so a send without an answer can go out again as the same request. A refusal
-stands with the part that sent, and a send without an answer puts "The panel did not answer. Try again." there. The
-buttons and chips of that part are disabled while its send is on its way. The comment field is not. After a send that was
-taken, the part emits `changed`, and the buttons of `cade-item-decision` stay away until the next offer. Each of the three
-keeps its sender and what was asked, typed or ticked for one item, so nothing of it reaches another.
+new one after every send that was taken. A send also takes a new one first when the `sent.since` of the offer is another
+than at the send before, and no `sent` counts as a value of its own. So a send without an answer goes out again with its id
+while the offer holds the same `sent.since` at both sends. A refusal stands with the part that sent, and a send without an
+answer puts "The panel did not answer. Try again." there. The buttons and chips of that part are disabled while its send is
+on its way. The comment field is not. After a send that was taken, the part emits `changed`, and the buttons of
+`cade-item-decision` stay away until the next offer. Each of the three keeps its sender and what was asked, typed or ticked
+for one item, so nothing of it reaches another.
 
 #### A text of an agent
 
@@ -1563,7 +1565,7 @@ and the section `Logging`, which mean what they mean for the worker, see
 | The panel refuses a command of the client with a text in `error` | The [command box](#the-command-box) shows that text, and an open form keeps what was typed |
 | A command of the client gets no answer within ten seconds, or a failed one without `error` | The box says "The panel did not answer. Try again." and the same request can go out again with its `form` id. When the first send had written the command after all, a send of that id writes nothing while the task has not moved. It answers 204 with the same text and 409 with another one. A form that comes back, and "Approve the split" after another `sent.since`, send a new id |
 | The panel refuses an action of the client with a text in `error` | The [part that sent it](#the-buttons-of-an-item) shows that text. The question of a merge stays open while the offer still matches it, the comment box keeps its text and the picker its ticks |
-| An action of the client gets no answer within ten seconds, or a failed one without `error` | The part says "The panel did not answer. Try again." and the same request can go out again with its `form` id. When the first send had written the action after all, the second one answers 204 with the same content and 409 with another one |
+| An action of the client gets no answer within ten seconds, or a failed one without `error` | The part says "The panel did not answer. Try again." and the same request can go out again. A send at the same `sent.since` keeps the `form` id. When the first send had written the action after all, such a send answers 204 with the same content and 409 with another one. A send after another `sent.since` has a new id |
 | The panel refuses a stop of the client with a text in `error` | The [stop bar](#the-stop-bar) shows that text under its buttons, and the question stays open |
 | A stop of the client gets no answer within ten seconds, or a failed one without `error` | The stop bar says "The panel did not answer. Try again." and the stop can be sent again |
 | The stream of a run ends before its `run-finished` | The client follows the run again after a second |

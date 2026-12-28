@@ -4,12 +4,19 @@ import { sendJson } from '../api/panel-api';
 import type { ItemOffer, SendAction } from '../api/repository-answers';
 import { noAnswerWords } from './command-words';
 
-export function itemSender() {
+export function itemSender(offer: () => ItemOffer) {
   let form = crypto.randomUUID();
+  let formSince: string | null = null;
   const sending = signal(false);
   const refusal = signal<string | null>(null);
 
   const send = async (repository: string, number: number, action: SendAction): Promise<boolean> => {
+    const since = offer().sent?.since ?? null;
+    if (since !== formSince) {
+      form = crypto.randomUUID();
+      formSince = since;
+    }
+
     sending.set(true);
     refusal.set(null);
     let words: string | null;

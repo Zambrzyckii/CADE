@@ -94,7 +94,7 @@ export class ItemDecision {
   protected readonly words = decisionWords;
 
   private readonly item = computed(() => itemKey(this.offer()));
-  protected readonly sender = linkedSignal({ source: this.item, computation: () => itemSender() });
+  protected readonly sender = linkedSignal({ source: this.item, computation: () => itemSender(this.offer) });
   protected readonly question = linkedSignal<string, Question | null>({ source: this.item, computation: () => null });
   protected readonly closedByChange = linkedSignal<string, boolean>({ source: this.item, computation: () => false });
 

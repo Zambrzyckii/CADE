@@ -37,7 +37,7 @@ export class ItemComment {
   protected readonly words = commentWords;
 
   private readonly item = computed(() => itemKey(this.offer()));
-  protected readonly sender = linkedSignal({ source: this.item, computation: () => itemSender() });
+  protected readonly sender = linkedSignal({ source: this.item, computation: () => itemSender(this.offer) });
   protected readonly text = linkedSignal<string, string>({ source: this.item, computation: () => '' });
 
   protected readonly box = computed(() => commentBoxWords(this.offer().kind, this.offer().number));

@@ -61,7 +61,7 @@ export class ItemLabels {
   protected readonly words = labelWords;
 
   private readonly item = computed(() => itemKey(this.offer()));
-  protected readonly sender = linkedSignal({ source: this.item, computation: () => itemSender() });
+  protected readonly sender = linkedSignal({ source: this.item, computation: () => itemSender(this.offer) });
   private readonly picker = linkedSignal<string, Picker | null>({ source: this.item, computation: () => null });
 
   private readonly takes = computed(() => this.offer().takes.includes('change_labels'));
