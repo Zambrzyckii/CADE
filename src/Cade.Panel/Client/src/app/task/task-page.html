@@ -65,7 +65,7 @@
   }
   <section class="box mt20">
     <h2>The task</h2>
-    <p class="pre mt20">{{ task.spec }}</p>
+    <div class="mt20"><cade-markdown [text]="task.spec" /></div>
   </section>
   @if (task.conversation; as talk) {
     <h2 class="ph2">You and the agents</h2>

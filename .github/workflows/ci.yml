@@ -33,6 +33,7 @@ jobs:
       - run: |
           git grep --untracked -n -E 'innerHTML|outerHTML|insertAdjacentHTML|bypassSecurityTrust' -- src/Cade.Panel/Client/src && exit 1 || test $? -eq 1
           git grep --untracked -n -P 'https://|http://(?!www\.w3\.org/2000/svg(?![\w./?#-]))' -- src/Cade.Panel/Client/src && exit 1 || test $? -eq 1
+          git grep --untracked -n -E 'DOMParser|createContextualFragment|srcdoc|document\.write|new Function|eval\(' -- src/Cade.Panel/Client/src && exit 1 || test $? -eq 1
       - run: scripts/build-sandbox-image.sh
       - run: scripts/verify-sandbox-image.sh
       - run: scripts/build-test-images.sh

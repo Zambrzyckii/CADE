@@ -3,6 +3,7 @@ import { ActivatedRoute } from '@angular/router';
 
 import type { CommandOffer, Note, RunLine, TaskLine, TaskResponse } from '../api/answers';
 import { polled } from '../api/polled';
+import { Markdown } from '../markdown/markdown';
 import { Avatar } from '../shared/avatar';
 import { BackLink } from '../shared/back-link';
 import { CommandBox } from '../shared/command-box';
@@ -23,7 +24,7 @@ const retryHintWords =
 
 @Component({
   selector: 'cade-task-page',
-  imports: [Avatar, BackLink, CommandBox, Dots, RunRow, StopBar, Thread, TimelineView],
+  imports: [Avatar, BackLink, CommandBox, Dots, Markdown, RunRow, StopBar, Thread, TimelineView],
   templateUrl: './task-page.html',
 })
 export class TaskPage {

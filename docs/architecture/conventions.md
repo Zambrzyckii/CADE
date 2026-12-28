@@ -242,7 +242,8 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
   and a template uses the control flow blocks `@if` and `@for`.
 - One component per file. A selector has the prefix `cade`, and only the root is `app-root`. A file is named after what
   it holds, such as `back-link.ts`, without a suffix for the kind of thing. The indent is two spaces.
-- A folder is one concern, which is `api/`, `shared/` or one page.
+- A folder is one concern, which is `api/`, `shared/`, one page, or one part that several pages share, such as
+  `markdown/`.
 - `api/answers.ts` holds every type of the answers of the panel. A type that only describes what one function or service
   gives stands in its file, as `Feed` in `run-feed.ts`.
 - A text is bound with `{{ }}` or `[textContent]`. Nothing sets HTML.

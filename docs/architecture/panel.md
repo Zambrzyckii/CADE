@@ -120,6 +120,7 @@ installed ones, so the client loads nothing from another host.
 |---|---|
 | `api/` | the types of the answers, the read and write requests, the poll and the feed |
 | `shared/` | the words, the colours of the pills, the roles, the turns, the link back, the rule of a stopped run, the small components, the [command box](#the-command-box) and the [stop bar](#the-stop-bar) |
+| `markdown/` | the components and functions that show a text as [Markdown](#markdown) |
 | `now/`, `decisions/`, `agents/`, `night/`, `tasks/`, `task/`, `run/`, `statistics/` | the page and its parts |
 
 #### Routes
@@ -345,7 +346,7 @@ until the first answer. A row leads to its task, and the title is the link for t
 | Attempts | One box for each entry of `attempts`, the newest first, with one `cade-run-row` for each run and each line of the checks. A box tells when its first run started. Without a run it says "No run to show yet." |
 | Timeline | The `cade-timeline` of the attempt, between the heading of its box and the runs. An attempt with a run or a line of the checks and a `timeline` of null says "No timeline was kept for this attempt." |
 | Without an attempt | "No agent has started on this task yet." A queued task also gets "It is next in line for a free agent." |
-| The task | `spec` as plain text with its line breaks |
+| The task | `spec` as [Markdown](#markdown) |
 | [The conversation](#the-conversation) | "You and the agents", the notes of the task and the reply box |
 
 The page does not read the `question` of an attempt, which stands on the card of [Decisions](#the-page-decisions). The
@@ -360,8 +361,8 @@ shows something when it has a `sent` or a `retryFrom`.
 `cade-thread` in `src/app/task/thread.ts` draws the [notes](#notes-and-what-can-be-stopped), one box each, in the order of
 the answer, so the newest stands at the bottom. A box names "You" or "CADE" and the time, such as "at 13:58". A note of an
 earlier day has the day in front, as "yesterday at 13:58" or "3 days ago at 13:58". A line of the owner with a command has
-its word as a chip, which is `/retry`, `/fix`, `/approve` or `/reject`. An answer has none. The text is plain with its
-line breaks, and an empty text is left out.
+its word as a chip, which is `/retry`, `/fix`, `/approve` or `/reject`. An answer has none. A comment of CADE is shown
+as [Markdown](#markdown), a line of the owner stays plain text with its line breaks, and an empty text is left out.
 
 Under the notes stands at most one reply box. The first row of the table that fits decides.
 
@@ -523,8 +524,56 @@ when a poll brings another attempt, which also takes the refusal away.
 #### A text of an agent
 
 A text of an agent, a reason and a title reach the page through the text binding of Angular only, which is `{{ }}` or
-`[textContent]`. Nothing in the client sets HTML. CI fails when the sources name `innerHTML`, `outerHTML`,
-`insertAdjacentHTML` or `bypassSecurityTrust`.
+`[textContent]`. That holds for a text that is shown as [Markdown](#markdown) too. Nothing in the client sets HTML. CI
+fails when the sources name `innerHTML`, `outerHTML`, `insertAdjacentHTML` or `bypassSecurityTrust`. It also fails when
+they name `DOMParser`, `createContextualFragment`, `srcdoc`, `document.write`, `new Function` or `eval(`.
+
+#### Markdown
+
+The spec of a task and a comment of CADE are Markdown. `cade-markdown` in `src/app/markdown/markdown.ts` takes the text
+and shows it as elements. No HTML string is ever built, so there is nothing to clean.
+
+`lex` in `lex.ts` reads the text with `marked.lexer`, with the rules of GitHub Flavored Markdown, and turns the tokens
+into the nodes of `nodes.ts`. It makes every decision on the way, and `cade-md-blocks` and `cade-md-inline` only choose
+an element for the kind of a node. A single line break counts, as GitHub counts it in an issue and in a comment. The
+input `breaks` of `cade-markdown` turns that off.
+
+| Token | What the page builds |
+|---|---|
+| `heading` | `h3` for depth 1, `h4` for depth 2 and `h5` for every deeper one |
+| `paragraph` | `p`. A paragraph that holds one picture and nothing else is drawn as that picture alone |
+| `text` in a block, as in an item of a tight list | its content, with no element around it |
+| `code` | `pre` with `code`, also for a block of the language `mermaid` |
+| `blockquote` | `blockquote` |
+| `list` | `ol` or `ul`. An item of a task list has a tick, which a screen reader reads as "Done" or "Open" |
+| `table` | a `table` in a box that scrolls sideways, each cell with the side of its column |
+| `hr` | `hr` |
+| `html`, as a block or inside a line | its source as text |
+| `strong`, `em`, `del`, `codespan`, `br` | `strong`, `em`, `del`, `code`, `br` |
+| `link` | the rules of a link below |
+| `image` | the rules of a picture below |
+| `space`, `def`, `checkbox` | nothing |
+| any other | its source as text |
+
+A character reference that `marked` leaves in a text, which is `&lt;`, `&gt;`, `&amp;`, `&quot;`, `&apos;` or `&nbsp;`,
+is shown as its character. That happens once and never in code.
+
+At most 12 levels of blocks inside blocks are mapped, `maxDepth`, and at most 12 of inline content inside inline
+content. What lies deeper is shown as its source. When `marked` or the mapping throws, also for a stack that ran out,
+the whole text is one code block.
+
+`linkOf` in `links.ts` reads the address of a link with `URL`.
+
+- An address with the protocol `https:` is a link that opens in a new tab, with `rel="noopener noreferrer"`. It leads to
+  the address as the browser asks for it, so a host of another alphabet shows in its plain form.
+- Behind the words stands that address. It is left out when the words are the address. A link around a picture always
+  shows its address.
+- Any other address is no link. Its words and that address are shown the same way.
+
+`pictureAddress` in `pictures.ts` shows a picture only when it names a file of the run whose id and names `cade-markdown`
+got, with or without a leading `pictures/`. The address of the picture is then `/api/runs/<id>/pictures/<name>`. Any
+other picture is a sentence that says it is not shown, with its words. The spec and a comment have no run, so they show
+no picture.
 
 ### The read side
 

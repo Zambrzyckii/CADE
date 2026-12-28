@@ -1,12 +1,13 @@
 import { Component, computed, input } from '@angular/core';
 
 import type { Note } from '../api/answers';
+import { Markdown } from '../markdown/markdown';
 import { Avatar } from '../shared/avatar';
 import { daysAgo, timeWord } from '../shared/words';
 
 @Component({
   selector: 'cade-thread',
-  imports: [Avatar],
+  imports: [Avatar, Markdown],
   template: `
     @for (note of lines(); track $index) {
       <article class="box doc" [class.mine]="note.who === 'you'">
@@ -22,7 +23,11 @@ import { daysAgo, timeWord } from '../shared/words';
             <div class="acts"><span class="chip">{{ note.command }}</span></div>
           }
           @if (note.text) {
-            <p class="pre">{{ note.text }}</p>
+            @if (note.who === 'you') {
+              <p class="pre">{{ note.text }}</p>
+            } @else {
+              <cade-markdown [text]="note.text" />
+            }
           }
         </div>
       </article>

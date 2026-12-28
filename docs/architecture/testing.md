@@ -591,7 +591,7 @@ types of its code and of its templates, see [CI](#ci). `dotnet build` and `dotne
 | `actions/setup-dotnet` for `10.0.x` | the SDK |
 | `actions/setup-node` for Node `26`, with the npm cache keyed by `src/Cade.Panel/Client/package-lock.json` | Node for the client of the panel |
 | `npm ci` and `npm run build` in `src/Cade.Panel/Client`, with `NG_CLI_ANALYTICS` set to `false` | installs what the lock file pins and builds the client, so a type error in a template fails the job |
-| two `git grep` searches of the client sources | the job fails when they set HTML, or name an `http` or `https` address other than the namespace of SVG |
+| three `git grep` searches of the client sources | the job fails when they set HTML, name an `http` or `https` address other than the namespace of SVG, or turn a text into markup or code through `DOMParser`, `createContextualFragment`, `srcdoc`, `document.write`, `new Function` or `eval` |
 | `scripts/build-sandbox-image.sh` | builds `cade/sandbox:2.1.356` |
 | `scripts/verify-sandbox-image.sh` | runs the checks on the image, such as the managed settings and the push hook |
 | `scripts/build-test-images.sh` | pulls `alpine` and `curl`, then builds `cade/fake-claude:test` from the sandbox image |
