@@ -44,7 +44,26 @@ export const paneWords = {
   inCade: 'In CADE',
   seeTask: 'See the task',
   openOnGitHub: 'Open on GitHub',
+  yourDecision: 'Your decision',
+  review: 'Review',
+  agentWorks:
+    'An agent works on this issue. A close ends its task only when the agent has finished its step. Stop the agent to end it now.',
+  foundAtNight: 'The night run found this. It becomes a task once you accept it.',
+  notTaken: 'CADE does not work on this issue.',
+  rejected: 'You rejected this finding.',
+  closedIssue: 'This issue is closed.',
 };
+
+export const labelWords = {
+  change: 'Change the labels',
+  add: 'Add a label',
+  save: 'Save the labels',
+  cancel: 'Cancel',
+  ownLabels: 'CADE writes its own labels itself, so they are not offered.',
+  none: 'This repository has no label to pick. Make one on GitHub first.',
+};
+
+export const commentWords = { hint: 'Write a comment', send: 'Comment' };
 
 const checkPills: Record<CommitChecks, { tone: Tone; words: string }> = {
   passed: { tone: 'good', words: 'Passed' },
@@ -109,6 +128,14 @@ export function runsWords(runs: number, costUsd: number): string {
 
 export function taskLinkWords(title: string, issue: number | null): string {
   return issue === null ? title : `${title}, issue #${issue}`;
+}
+
+export function commentBoxWords(kind: ItemKind, number: number): { name: string; destination: string } {
+  const item = `${kindWord(kind)} #${number}`;
+  return {
+    name: `A comment on ${item}`,
+    destination: `It goes to ${item} as your comment. CADE reads no command from it.`,
+  };
 }
 
 function kindWord(kind: ItemKind): string {
