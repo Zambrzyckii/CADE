@@ -17,7 +17,9 @@ write, see [Panel](panel.md). The span store writes `spans` and the span queries
 queries read six tables and never write, see [What the Statistics page reads](#what-the-statistics-page-reads). The
 command queries read `tasks`, `issues`, `outbox_actions` and `owner_commands` and never write, see
 [What is read of commands](panel.md#what-is-read-of-commands). The repository copy store writes `repository_copies`,
-`repository_labels` and `repository_items`, see [Repository copy](repository-copy.md).
+`repository_labels` and `repository_items`, see [Repository copy](repository-copy.md). The repository copy queries read
+those three tables with `issues`, `tasks`, `findings` and `decisions` and never write, see
+[The read port](repository-copy.md#the-read-port).
 The panel itself writes only through
 `IOutboxStore.EnqueueForTaskAsync` and `ITaskQueue.StopAsync`, see [Panel](panel.md#commands-and-the-stop).
 
@@ -521,8 +523,9 @@ that is neither a string nor a number, and a document that is JSON `null` or has
 
 #### `repository_copies`
 
-One row per repository that has a copy. `PostgresRepositoryCopyStore` writes this table and the two below, see
-[Repository copy](repository-copy.md). No check ties two of its columns together.
+One row per repository that has a copy. `PostgresRepositoryCopyStore` writes this table and the two below, and
+`PostgresRepositoryCopyQueries` reads all three, see [Repository copy](repository-copy.md). No check ties two of its
+columns together.
 
 | Column | Meaning |
 |---|---|
@@ -688,7 +691,7 @@ the value.
 
 `AddPostgres` also registers `ISchemaMigrator`, `ITaskQueue`, `IDeliveryLedger`, `IIssueLedger`, `IOutboxStore`,
 `IRepositoryLock`, `IRunEvidenceStore`, `IFindingStore`, `IJobLedger`, `IPanelQueries`, `ISpanStore`, `ISpanQueries`,
-`IStatisticsQueries`, `ICommandQueries`, `IRepositoryCopyStore` and the data source.
+`IStatisticsQueries`, `ICommandQueries`, `IRepositoryCopyStore`, `IRepositoryCopyQueries` and the data source.
 `Program.cs` of the Worker calls it after the other modules, and `AddPanel` of the [panel](panel.md#the-host) calls it too.
 
 The compose service reads its password file from `$XDG_CONFIG_HOME/cade/postgres.env` or
@@ -753,10 +756,12 @@ JSON `null` throws `its <what> is empty`.
 | `PostgresCommandQueriesTests` | the newest sent command of the attempt and the waiting period, no entry for a task without one, each status as its case, and the notes of a task in the order of the database clock, see [Panel](panel.md#tests) |
 | `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a decision before its proposal. On a database at `0004_retried_at.sql`, `0005_names_and_outcomes.sql`, `0006_stage_2_day.sql`, `0007_stage_2_night.sql`, `0008_outbox_traceparent.sql`, `0009_spans.sql`, `0010_post_command.sql`, `0011_agent_document.sql` and `0012_repository_copy.sql` apply in this order, and the first fills `agent_cli`, `agent_version` and the `reviewed_sha` of the open decision only, keeps the decided one and makes a second open `merge` decision violate `decisions_open`, and its guard refuses an `approve_split` decision and leaves the database at `0004_retried_at.sql` |
 | `PostgresRepositoryCopyStoreTests` | the writes of the repository copy and which checks are due, see [Repository copy](repository-copy.md#tests) |
+| `PostgresRepositoryCopyQueriesTests` | what the panel reads of the repository copy, see [Repository copy](repository-copy.md#tests) |
 | `PostgresConnectionTests` | the data source connects with the password file, and the error for a wrong password does not contain it |
 
 `IntakeSchemaTests`, `StateSinceTests`, `PostgresSpanStoreTests`, `PostgresSpanQueriesTests`,
-`PostgresStatisticsQueriesTests`, `PostgresCommandQueriesTests`, `PostgresRepositoryCopyStoreTests` and the last two
+`PostgresStatisticsQueriesTests`, `PostgresCommandQueriesTests`, `PostgresRepositoryCopyStoreTests`,
+`PostgresRepositoryCopyQueriesTests` and the last two
 classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The
 queue and the lock have their own classes, see [Task queue](task-queue.md#tests), and the outbox store is covered by `OutboxDispatcherTests`, see [Outbox](outbox.md#tests). `PostgresRunRecordStoreTests` also
 needs `cade-postgres`, and [Run records](run-records.md#tests) lists its tests. So does `PostgresRunEvidenceStoreTests`, which

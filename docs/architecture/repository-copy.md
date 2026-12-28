@@ -7,7 +7,8 @@ watched repositories are those of `Cade:Intake:Repositories`. `RepositoryCopier`
 `src/Cade.Application/RepositoryCopy/RepositoryCopier.cs` reads them through `IItemHost`, see
 [Items of a repository](git-delivery.md#items-of-a-repository), and writes them through the port `IRepositoryCopyStore`
 in `src/Cade.Application/Ports/Repositories/IRepositoryCopyStore.cs`. The worker runs it in a loop once
-`Cade:RepositoryCopy:PollSeconds` is above 0.
+`Cade:RepositoryCopy:PollSeconds` is above 0. The [panel](panel.md) reads the copy through
+[the read port](#the-read-port).
 
 ## How it works
 
@@ -157,6 +158,55 @@ one page of 100, which is 59 passes of 2 and one full reading of 4. The checks o
 them runs and for ten minutes after the pull request changed, which is 120 requests an hour. Otherwise they cost 12 an
 hour. The user of the token is asked once for each token in the life of the process.
 
+### The read port
+
+`IRepositoryCopyQueries` in `src/Cade.Application/Ports/Panel/IRepositoryCopyQueries.cs` reads the copy.
+`PostgresRepositoryCopyQueries` in `src/Cade.Adapters.Postgres/Panel/Items/` implements it with the statements of
+`CopyQuerySql`, and `AddPostgres` registers it. It writes nothing. The records of the port are in
+`src/Cade.Application/Panel/Items/`.
+
+| Type | What it holds |
+|---|---|
+| `CopiedRepository` | a repository with its base branch and owner, the times of its last reading and failure, the failure and the numbers of its open issues and pull requests |
+| `CopiedItem` | an item without its text, with its checks, its task and what is known of its finding |
+| `CopiedItemDetail` | a `CopiedItem`, its text and the labels of its repository |
+
+### The contract of the read port
+
+A repository is matched without regard to case here too.
+
+`ListRepositoriesAsync(ct)`
+
+- It gives every repository that has a copy, in the order of their names.
+- A copy that only ever failed is in the answer.
+
+`ListItemsAsync(repository, kind, open, take, ct)`
+
+- It gives at most `take` items of one kind, by number, the highest first.
+- With `open` it gives the open items, and without it the closed and the merged ones.
+- A repository without a copy gives an empty list.
+
+`ListItemsAmongAsync(items, ct)`
+
+- It gives those of the items that the copy holds.
+- They come by repository and then by number, the highest first.
+
+`FindItemAsync(item, ct)`
+
+- It gives the item with its text and the labels of its repository, or null when the copy has no such item.
+- The labels include those of CADE.
+
+A `CopiedItem` follows these rules.
+
+- `Id.Repository` is spelled as `repository_copies.repository`.
+- `ByOwner` is true when `author_id` is the `owner_id` of the copy.
+- `PullRequest` is null when the row has no `head_sha`.
+- `Checks` is the stored status only while `checks_sha` equals `head_sha`.
+- `Task` of an issue is the task of its row in `issues`.
+- `Task` of a pull request is the newest task with its number in its repository.
+- `IsFinding` is true when a row of `findings` points at the row of the issue in `issues`.
+- `HasOpenFinding` is true when the `file_finding` decision of that finding is not made yet.
+
 ## Configuration
 
 `RepositoryCopyOptions` binds the section `Cade:RepositoryCopy`. `AddCadeRepositoryCopy` registers it with
@@ -179,6 +229,7 @@ is.
 | A list or the labels of one repository cannot be read | The failure is stored with the repository and logged as `Copy of <repository> failed: <message>`. The items stay and the next repository is read |
 | The checks of one commit cannot be read | `checks` is null with its time, `Checks of pull request <number> of <repository> not read: <message>` is logged and the repository does not fail |
 | A stored `head_sha` of a due pull request is no commit id | `ListChecksDueAsync` throws `StoredDataException` with the table `repository_items` and the key `<owner>/<name>#<number>`, and the repository fails |
+| The read port finds a stored value that it cannot read, or a `head_sha` without the rest of the detail | It throws `StoredDataException` with the table and the key of the row, and the request of the panel [fails](panel.md#a-request-that-fails) |
 
 ## Tests
 
@@ -215,3 +266,14 @@ and carries the Postgres trait.
 
 `RepositoryCopyOptionsTests` in the same folder needs nothing. `Zero_and_thirty_to_an_hour_are_valid` and
 `Any_other_number_is_refused` prove the rule of `PollSeconds`.
+
+`PostgresRepositoryCopyQueriesTests` in `tests/Cade.Tests/Adapters/Postgres/Panel/Items/` runs against `cade-postgres`
+and carries the Postgres trait.
+
+| Test | What it proves |
+|---|---|
+| `An_item_finds_its_task_without_regard_to_case` | an issue and a pull request carry their tasks although the task and the call spell the repository otherwise, and their id has the spelling of the copy |
+| `A_pull_request_takes_its_newest_task` | of two tasks with its number the newer one |
+| `Checks_of_another_commit_read_as_not_read` | `Checks` is null when the checks were read for another commit than the head |
+| `A_closed_list_holds_the_merged_ones` | a closed and a merged pull request, the higher number first, and no open one and no issue |
+| `A_finding_is_open_until_its_decision_is_made` | `IsFinding` and `HasOpenFinding` of an issue with an open filing, of one with an accepted filing and of one without a finding |

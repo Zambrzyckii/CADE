@@ -5,11 +5,12 @@
 The panel is where the owner sees what CADE does. It also takes two writes of his, a command for a task and a stop, see
 [Commands and the stop](#commands-and-the-stop). `Cade.Panel` in `src/Cade.Panel` is its application, a second process
 beside the worker that listens on the loopback address only. It guards itself against foreign pages in the browser of the
-owner, reads the run events into memory and serves a JSON API and a SignalR hub. Behind what it shows is the read side of
-CADE, which is the port `IPanelQueries` in `src/Cade.Application/Ports/Panel/IPanelQueries.cs` and the ports
-`ISpanQueries`, `IStatisticsQueries` and `ICommandQueries` beside it, what the four return, the queries in Postgres
-behind them and the rule that says which run is live. The document of an agent and its pictures are files of a run,
-which the panel reads through the port `IAgentDocumentStore`. Its client is an Angular application in `src/Cade.Panel/Client`.
+owner, reads the run events into memory and serves a JSON API and a SignalR hub. Behind what it shows is the read side
+of CADE, which is the port `IPanelQueries` in `src/Cade.Application/Ports/Panel/IPanelQueries.cs` and the ports
+`ISpanQueries`, `IStatisticsQueries`, `ICommandQueries` and `IRepositoryCopyQueries` beside it, what the five return,
+the queries in Postgres behind them and the rule that says which run is live. The document of an agent and its pictures
+are files of a run, which the panel reads through the port `IAgentDocumentStore`. Its client is an Angular application
+in `src/Cade.Panel/Client`.
 Its pages [Now](#the-page-now), [Decisions](#the-page-decisions), [Agents](#the-page-agents), [Night](#the-page-night),
 [Tasks](#the-page-tasks) and [Statistics](#the-page-statistics) show what happens, what waits and how it went. The owner
 opens [a task](#the-page-of-a-task) and [a run](#the-page-of-a-run) from the first five.
@@ -718,7 +719,8 @@ port, `IStatisticsQueries`, gives the facts of the Statistics page, see
 [What the Statistics page reads](database.md#what-the-statistics-page-reads), and
 [the route of the Statistics page](#the-statistics-page) sums them. The fourth port, `ICommandQueries`, gives the command
 that was sent for a task, the text of a sent form and the notes of a task, see
-[What is read of commands](#what-is-read-of-commands).
+[What is read of commands](#what-is-read-of-commands). The fifth port, `IRepositoryCopyQueries`, gives the repositories
+and items of the [repository copy](repository-copy.md#the-read-port).
 
 A read that needs more than one statement and compares their results runs them in one `REPEATABLE READ` transaction, so
 all of them see the database as it was at one moment. That is so for the nights, for what waits, for one task and for the
@@ -733,11 +735,13 @@ facts of the Statistics page. The evidence of a failed task is read after that t
 | `ListRunsAsync` | the runs that started at or after a time, the newest first | `runs`, with `tasks`, `issues` and `jobs` |
 | `ListNightsAsync` | the jobs of the newest nights, one for each repository of a night, the newest night first, each with its runs and findings, the oldest first | `jobs`, `runs`, `findings` and `issues` |
 | `ListTasksAsync` | the tasks whose state changed last by `tasks.state_since`, the last change first | `tasks`, `issues`, `runs` and `decisions` |
+| `ListTasksAmongAsync` | those of the given tasks that exist, in the order of `ListTasksAsync` | `tasks`, `issues`, `runs` and `decisions` |
 | `FindTaskAsync` | one task with its text, every run of it, the oldest first, and the text of its pull request, or null | `tasks`, `issues`, `runs`, `decisions` and `outbox_actions` |
 | `FindRunAsync` | one run, or null while it works, because its row is written when it ends | `runs`, with `tasks`, `issues` and `jobs` |
 | `EndedAmongAsync` | those of the given runs that have a row | `runs` |
 
-`ListTasksAsync` and `ListNightsAsync` send the same number of statements however many rows they return.
+`ListTasksAsync`, `ListTasksAmongAsync` and `ListNightsAsync` send the same number of statements however many rows they
+return.
 `ListWaitingAsync` sends one more for each task in `needs_human`, through `IRunEvidenceStore.ReadAttemptAsync`.
 
 - `ActiveTaskRow.HasLiveLease` is true while `lease_expires_at` is after the `now()` of the database.
@@ -846,11 +850,12 @@ died leaves the task in a leased state, and only the time of the lease tells.
 
 ### The API
 
-`PanelEndpoints` in `src/Cade.Panel/Api/PanelEndpoints.cs` maps these `GET` routes and the two `POST` routes of
+`PanelEndpoints` in `src/Cade.Panel/Api/PanelEndpoints.cs` maps these thirteen `GET` routes and the two `POST` routes of
 [Commands and the stop](#commands-and-the-stop). The handler of a `GET` route only reads. It is in the folder of its page
 under `src/Cade.Panel/Api/`, for example `NowEndpoints` in `Now/`. The two [routes of a document](#the-routes-of-a-document)
-belong to no page, and `AgentDocumentEndpoints` in `AgentDocuments/` handles them. The log in the table is the
-`RunEventLog`.
+and the three [routes of the repositories](#the-routes-of-the-repositories) belong to no page. `AgentDocumentEndpoints`
+in `AgentDocuments/` handles the first two and `RepositoriesEndpoints` in `Repositories/` the other three. The log in the
+table is the `RunEventLog`.
 
 | Route | Answers | Built from |
 |---|---|---|
@@ -864,6 +869,9 @@ belong to no page, and `AgentDocumentEndpoints` in `AgentDocuments/` handles the
 | `/api/statistics/{period}` | the numbers of a period, see [The Statistics page](#the-statistics-page), or 404 | `IStatisticsQueries.ReadAsync` |
 | `/api/runs/{id}/document` | `text` and `pictures` of the kept copy of the [document of a run](#the-routes-of-a-document), or 404 | `FindRunAsync` and `IAgentDocumentStore.FindCopy` |
 | `/api/runs/{id}/pictures/{name}` | the bytes of one picture of that copy, or 404 | `FindRunAsync` and `IAgentDocumentStore.FindPicture` |
+| `/api/repositories` | the repositories that have a copy, see [The routes of the repositories](#the-routes-of-the-repositories) | `IRepositoryCopyQueries.ListRepositoriesAsync` and `ListWaitingAsync` |
+| `/api/repositories/{owner}/{name}/lists/{list}/{state}` | one list of one repository, or 404 | `ListRepositoriesAsync`, `ListItemsAsync` and `ListTasksAmongAsync` |
+| `/api/repositories/{owner}/{name}/items/{number}` | one item with its text, or 404 | `FindItemAsync` and `ListTasksAmongAsync` |
 
 An answer is a record in a folder under `src/Cade.Panel/Api/` whose name ends in `Dto`, made of strings, numbers,
 booleans, dates and other such records. A name is written in camelCase and a time in ISO 8601 in UTC. A state, a kind
@@ -902,6 +910,47 @@ The route of a picture also answers 404 in these cases.
 - `name` is no `PictureName`.
 - The file is not there, cannot be read, is a link, has no byte or is over the limit of a picture.
 - The first bytes of the file name no format that fits the ending of its name.
+
+### The routes of the repositories
+
+Three routes answer from the [repository copy](repository-copy.md), and `RepositoriesEndpoints` in
+`src/Cade.Panel/Api/Repositories/` handles them. `{owner}/{name}` names a repository in any case.
+
+`/api/repositories` answers `repositories`, one for each repository that has a copy, in the order of their names.
+
+| Member | Meaning |
+|---|---|
+| `repository`, `branch` | The repository as the copy spells it and its base branch |
+| `openIssues`, `openPullRequests` | How many open items of each kind the copy holds |
+| `decisionsWaiting` | How many of the things that [wait for the owner](#what-waits-for-the-owner) belong to the repository |
+| `readAt`, `failedAt`, `failure` | When the last reading started, and when and why a reading failed, or null |
+
+`/api/repositories/{owner}/{name}/lists/{list}/{state}` answers `items` and `cut`. `list` is `issues` or `pulls`, and
+`state` is `open` or `closed`, where `closed` holds the merged pull requests too. The items come by number, the highest
+first, at most `RepositoriesEndpoints.ItemsListed`, which is 500. `cut` is true when the copy holds more.
+
+| Member of an item of a list | Meaning |
+|---|---|
+| `number`, `title`, `labels`, `changedAt` | As the copy holds them |
+| `kind`, `state` | The words of `RepositoryItemKindNames` and `RepositoryItemStateNames` |
+| `finding` | True for an issue of a finding |
+| `task` | The line of the task of the item, as `/api/tasks` has it, or null |
+
+`/api/repositories/{owner}/{name}/items/{number}` answers one item.
+
+| Member | Meaning |
+|---|---|
+| `line` | The item as a list has it |
+| `repository`, `url` | The repository and the address of the item on GitHub |
+| `text` | The text of the item |
+| `author` | The login of the account that opened it |
+| `openedBy` | `cade` for a pull request with a task and for an issue of a finding. Otherwise `you` when the owner of the copy opened it and `other` when not |
+| `pullRequest` | `headBranch`, `baseBranch`, `head`, `draft` and `checks`, which is a word of `CommitChecksStatusNames` or null when the checks of the head are not read. It is null for an issue and for a pull request that was never read with its detail |
+| `repositoryLabels` | The labels of the repository without the six labels of CADE, compared without regard to case. `line.labels` holds every label of the item |
+
+All three routes answer 404 when `{owner}/{name}` is no `RepositoryId`. The route of a list also answers 404 for another
+word in `{list}` or `{state}` and for a repository without a copy. The route of an item answers 404 when the copy has no
+such item.
 
 ### Runs without a row
 
@@ -1284,6 +1333,11 @@ row of the decision, because the payload is the split that the run recorded.
 | `PostgresPanelQueriesTests.Everything_that_waits_is_listed_once` | one task or finding of each case is listed once and in the order of its wait, and tasks in the other states, a merged task, a closed task with an open split and a decided filing are not. A held change with an open `merge` decision is not a split, and a question comes from the current attempt |
 | `PostgresPanelQueriesTests.A_run_row_carries_its_document` | each run row of a task carries how its document ended, and a run without a document carries null |
 | `PostgresPanelQueriesTests.A_task_carries_the_newest_text_of_its_pull_request` | the text comes from the done `open_pull_request` action that ended last and not from a pending one, and a task without such an action has null |
+| `PostgresRepositoryCopyQueriesTests` | what the read port gives of items, their tasks, their checks and their findings, see [Repository copy](repository-copy.md#tests) |
+| `RepositoriesEndpointTests.A_long_list_is_cut_at_500` | of 501 open issues the list holds 500, the highest number first, and `cut` is true |
+| `RepositoriesEndpointTests.An_unknown_word_or_repository_is_not_found` | another state, another list and a repository without a copy get 404, and the known words get 200 |
+| `RepositoriesEndpointTests.An_item_says_who_opened_it` | an issue of the owner is `you`, one of another account `other`, and an issue of a finding and a pull request with a task are `cade` |
+| `RepositoriesEndpointTests.A_repository_counts_its_waiting_decisions` | two waiting tasks count for their repository, although they spell it in another case, and not for the other one |
 | `CommandOfferTests.A_state_offers_what_the_design_names` | each state offers its kinds, and a merged pull request, an epic without an open split and a running task offer none |
 | `CommandOfferTests.A_task_without_an_issue_gets_no_offer` | there is no offer and no kind |
 | `CommandOfferTests.A_retry_waits_a_minute_after_a_stop` | 59 seconds after a stop there is no `retry` and `retryFrom` is set, and at 60 seconds `retry` is offered |
@@ -1324,9 +1378,9 @@ row of the decision, because the payload is the split that the run recorded.
 | `ConversationNotesTests.A_note_of_an_agent_stands_before_the_first_later_note` | the note of an agent has the time at which its run ended and stands before the first later note of CADE, or at the end |
 | `ConversationNotesTests.The_order_of_the_other_notes_is_kept` | two notes of CADE whose times run backwards keep their order, behind the note of the agent |
 
-The tests of the host, `CommandEndpointTests`, `TimelineAnswerTests`, `AgentDocumentEndpointTests` and the last of the
-`StatisticsAnswerTests` in the table start a panel through `PanelFixture` in `tests/Cade.Tests/Support/Panel/` on a free
-port with a trial database. The other
+The tests of the host, `CommandEndpointTests`, `TimelineAnswerTests`, `AgentDocumentEndpointTests`,
+`RepositoriesEndpointTests` and the last of the `StatisticsAnswerTests` in the table start a panel through
+`PanelFixture` in `tests/Cade.Tests/Support/Panel/` on a free port with a trial database. The other
 `StatisticsAnswerTests` call `StatisticsEndpoints.StatisticsAsync` on a trial database with a `FixedClock`, because the
 panel runs on the clock of the system. All of them need `cade-postgres` and carry the Postgres trait. `CommandOfferTests`
 and `ConversationNotesTests` need no database. The fixture passes
