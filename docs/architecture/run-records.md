@@ -314,6 +314,7 @@ store, see below.
 | `transcript.jsonl` | `FileRunOutputStore`, one line per stdout line of the sandbox, noise included |
 | `stderr.log` | `FileRunOutputStore`, one line per stderr line of the sandbox |
 | `handoff/` | `FileHandoffStore.Create`, a folder that the sandbox sees at `/handoff`. The agent writes `handoff.md` into it, see [Harness](harness.md#the-handoff) |
+| `document/` | `IAgentDocumentStore.Keep`, the checked and redacted copy of a document of the agent, see [The document of an agent](#the-document-of-an-agent) |
 
 A verifier run has a directory of the same kind. `VerifierRunner` opens the same output store for the verifier run id, and
 the directory then holds `transcript.jsonl` with the stdout lines of every check, one after the other, and `stderr.log`.
@@ -330,6 +331,64 @@ record. In the record, `Runtime` is `docker`, `AgentVersion` is the version from
 the image, or the whole image reference when it has no tag, and `Model` is the model from the init line or else the
 configured one. `Duration` is the time of the
 whole run, and `BaseCommit` is empty when the failure came before the workspace existed.
+
+### The document of an agent
+
+An agent can leave a document for the owner. It is the file `document.md` in the handoff folder, with its pictures in
+the folder `pictures` beside it. The port `IAgentDocumentStore` in
+`src/Cade.Application/Ports/Runs/IAgentDocumentStore.cs` keeps a checked and redacted copy of it in the folder
+`document/` of the run and reads that copy.
+
+`Keep(run, redact)` reads the handoff folder of the run and writes the copy.
+
+- The sandbox of the run is removed before the call.
+- It returns `null` when there is no `document.md` or it has no byte, and then nothing is kept, whatever `pictures`
+  holds.
+- It returns `Kept` when the copy is written.
+- Any other value is the reason why nothing of the document was copied.
+- The first line of the table below that applies decides.
+- It follows no link.
+- It never opens a file that has no byte, so it cannot wait on a pipe.
+- It reads `pictures` one level deep, and it opens no entry when there are too many.
+- The text of the copy is the text of the agent passed through `redact`, written as UTF-8.
+- A picture is copied byte for byte.
+- A picture holds a secret when `redact` changes its name or its bytes, which are read as Latin-1 text for that.
+- A time limit that `redact` runs into on a picture counts as a secret.
+- A secret that a picture draws as pixels or holds in a compressed part is not found.
+- It throws nothing for what the agent left.
+- A refusal and a failure are logged as a warning with the run and the word of the outcome.
+- No text of the document is logged.
+- The files of the agent stay in the handoff folder.
+
+| What the store finds | `AgentDocumentOutcome` |
+|---|---|
+| No `document.md`, or one without a byte | none, `Keep` returns `null` |
+| `document.md` is a link | `Linked` |
+| `document.md` is a folder | `NotText` |
+| `document.md` is longer than `AgentDocumentLimits.MaxTextBytes`, 64 KiB | `TextTooLarge` |
+| Its bytes are no UTF-8 text, or the text holds the character U+0000 | `NotText` |
+| `pictures` is a link | `Linked` |
+| `pictures` is there and is no folder | `NotAPicture` |
+| `pictures` holds more than `AgentDocumentLimits.MaxPictures` entries, which is 8 | `TooManyPictures` |
+| An entry of `pictures` is a link | `Linked` |
+| An entry is a folder, is no regular file, has no byte, or its name is no `PictureName` | `NotAPicture` |
+| An entry is longer than `AgentDocumentLimits.MaxPictureBytes`, 2 MiB | `PictureTooLarge` |
+| The first bytes of an entry name no picture format that fits the ending of its name | `NotAPicture` |
+| The bytes or the name of an entry hold a secret | `PictureHoldsSecret` |
+| A file cannot be opened or read, `pictures` cannot be listed, the redaction of the text runs into the time limit of its patterns, or the copy cannot be written | `NotStored` |
+| Nothing of the above | `Kept` |
+
+`FindCopy(recordPath)` and `FindPicture(recordPath, name)` read the copy.
+
+- Both read the folder `document` beside the file that `recordPath` names, and never the handoff folder.
+- `FindCopy` returns the text of the copy and the names of its pictures in ordinal order.
+- `FindCopy` returns `null` when the text of the copy is not there, cannot be read, is a link or is over the limit of a
+  text.
+- `FindPicture` returns the bytes of one picture and its format.
+- `FindPicture` returns `null` when the file is not there, cannot be read, is a link, has no byte or is over the limit of
+  a picture.
+- `FindPicture` also returns `null` when the first bytes of the file name no format that fits the ending of its name.
+- Both return `null` when `recordPath` names no folder.
 
 ### Pull request body
 
