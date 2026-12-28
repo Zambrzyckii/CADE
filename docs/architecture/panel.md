@@ -884,8 +884,9 @@ data folder of the worker, but it must be able to read that folder. Neither rout
 order.
 
 `/api/runs/{id}/pictures/{name}` answers one picture. Its content type is `image/png`, `image/jpeg`, `image/gif` or
-`image/webp`, as the first bytes of the file say, and no other. It carries `Cross-Origin-Resource-Policy: same-origin`, so
-that a page of another origin cannot show it.
+`image/webp`, as the first bytes of the file say, and no other. The picture and every 404 of this route carry
+`Cross-Origin-Resource-Policy: same-origin`, so that a page of another origin can neither show a picture nor tell from
+the answer whether it exists.
 
 Both routes answer 404 in these cases.
 
@@ -1314,11 +1315,11 @@ row of the decision, because the payload is the split that the run recorded.
 | `StatisticsAnswerTests.An_unknown_zone_counts_in_utc` | a zone that does not exist gives the slots and the totals of UTC |
 | `StatisticsAnswerTests.The_route_answers_a_period_and_knows_no_other` | `week` answers 200 with no run on an empty database, and `year` answers 404 |
 | `AgentDocumentEndpointTests.A_kept_document_is_served_with_its_pictures` | the document route answers the text and the name of the picture, and the picture route the bytes as `image/png` with `nosniff` and `Cross-Origin-Resource-Policy: same-origin` |
-| `AgentDocumentEndpointTests.A_document_that_was_not_kept_is_not_served` | both routes answer 404 for a run whose `document` is null or `linked`, although the copy is there |
-| `AgentDocumentEndpointTests.Only_a_picture_name_is_served` | another ending, upper case, the text, the record and two encoded ways out of the folder get 404 |
-| `AgentDocumentEndpointTests.A_file_that_is_no_picture_is_not_served` | a text file under the name of a picture gets 404, and so does a link to a PNG outside the copy |
-| `AgentDocumentEndpointTests.A_run_that_does_not_exist_is_not_found` | a word that is no run id and a run id without a row get 404 on both routes |
-| `AgentDocumentEndpointTests.The_handoff_folder_is_never_served` | a run whose files stand only under `handoff` gets 404 on both routes |
+| `AgentDocumentEndpointTests.A_document_that_was_not_kept_is_not_served` | both routes answer 404 for a run whose `document` is null or `linked`, although the copy is there, and the 404 of the picture route carries the resource policy |
+| `AgentDocumentEndpointTests.Only_a_picture_name_is_served` | another ending, upper case, the text, the record and two encoded ways out of the folder get 404 with the resource policy |
+| `AgentDocumentEndpointTests.A_file_that_is_no_picture_is_not_served` | a text file under the name of a picture gets 404 with the resource policy, and so does a link to a PNG outside the copy |
+| `AgentDocumentEndpointTests.A_run_that_does_not_exist_is_not_found` | a word that is no run id and a run id without a row get 404 on both routes, on the picture route with the resource policy |
+| `AgentDocumentEndpointTests.The_handoff_folder_is_never_served` | a run whose files stand only under `handoff` gets 404 on both routes, on the picture route with the resource policy |
 | `ConversationNotesTests.A_run_without_a_document_gives_no_note` | two notes of CADE and a run without a document give the two notes alone |
 | `ConversationNotesTests.A_note_of_an_agent_stands_before_the_first_later_note` | the note of an agent has the time at which its run ended and stands before the first later note of CADE, or at the end |
 | `ConversationNotesTests.The_order_of_the_other_notes_is_kept` | two notes of CADE whose times run backwards keep their order, behind the note of the agent |

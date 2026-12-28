@@ -145,6 +145,10 @@ public sealed class AgentDocumentEndpointTests : IAsyncLifetime
         {
             using var response = await GetAsync(path);
             Assert.Equal((path, status), (path, response.StatusCode));
+            if (path.Contains("/pictures/", StringComparison.Ordinal))
+            {
+                Assert.Equal("same-origin", Assert.Single(response.Headers.GetValues("Cross-Origin-Resource-Policy")));
+            }
         }
     }
 

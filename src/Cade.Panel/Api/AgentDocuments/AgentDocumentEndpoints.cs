@@ -28,6 +28,8 @@ internal static class AgentDocumentEndpoints
         string id, string name, HttpContext http, IPanelQueries queries, IAgentDocumentStore documents,
         CancellationToken ct)
     {
+        http.Response.Headers[ResourcePolicyHeader] = ResourcePolicy;
+
         if (await FindKeptRowAsync(id, queries, ct) is not { } row)
         {
             return Results.NotFound();
@@ -43,7 +45,6 @@ internal static class AgentDocumentEndpoints
             return Results.NotFound();
         }
 
-        http.Response.Headers[ResourcePolicyHeader] = ResourcePolicy;
         return Results.Bytes(picture.Content, PictureFormats.ContentType(picture.Format));
     }
 
