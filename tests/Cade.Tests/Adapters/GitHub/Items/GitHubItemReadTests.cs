@@ -13,6 +13,7 @@ namespace Cade.Tests.Adapters.GitHub.Items;
 public sealed class GitHubItemReadTests : IAsyncLifetime
 {
     private const string HeadSha = "89abcdef0123456789abcdef0123456789abcdef";
+    private const string RepositoryPath = "/repos/test/sample";
     private const string IssuesPath = "/repos/test/sample/issues";
 
     private static readonly RepositoryId Repository = RepositoryId.Parse("test/sample");
@@ -105,7 +106,7 @@ public sealed class GitHubItemReadTests : IAsyncLifetime
             200,
             """
             {"number":3,"title":"A pull request","body":"Text","state":"open","user":{"id":42,"login":"owner"},"labels":[],
-             "pull_request":{"url":"https://example.invalid/pulls/3"}}
+             "url":"https://example.invalid/repos/test/sample/issues/3","pull_request":{"url":"https://example.invalid/pulls/3"}}
             """);
         _server.Answer(
             "GET",
@@ -139,6 +140,38 @@ public sealed class GitHubItemReadTests : IAsyncLifetime
         Assert.Null(item);
         Assert.Equal($"{IssuesPath}/5", Assert.Single(_server.Requests).Path);
     }
+
+    [Theory]
+    [InlineData("other/place", 9, 1)]
+    [InlineData("other/place", 5, 2)]
+    public async Task An_issue_that_was_transferred_is_gone(string movedTo, int movedNumber, int requests)
+    {
+        _server.Answer("GET", $"{IssuesPath}/5", 200, IssueAt(movedTo, movedNumber));
+        _server.Answer("GET", RepositoryPath, 200, """{"full_name":"test/sample"}""");
+
+        var item = await FindAsync(5);
+
+        Assert.Null(item);
+        Assert.Equal(requests, _server.Requests.Count);
+    }
+
+    [Fact]
+    public async Task An_issue_of_a_renamed_repository_is_found()
+    {
+        _server.Answer("GET", $"{IssuesPath}/5", 200, IssueAt("test/renamed", 5));
+        _server.Answer("GET", RepositoryPath, 200, """{"full_name":"test/renamed"}""");
+
+        var item = await FindAsync(5);
+
+        Assert.NotNull(item);
+        Assert.Equal(new IssueNumber(5), item.Number);
+    }
+
+    private static string IssueAt(string repository, int number) =>
+        $$"""
+        {"number":{{number}},"title":"An issue","body":"Text","state":"open","user":{"id":42,"login":"owner"},"labels":[],
+         "url":"https://example.invalid/repos/{{repository}}/issues/{{number}}"}
+        """;
 
     private Task<RepositoryItemSnapshot?> FindAsync(int number) =>
         _host.FindItemAsync(

@@ -604,6 +604,8 @@ The contract of the eleven members is this.
 - `ListOpenPullRequestsAsync(repository, secrets, ct)` gives the open pull requests.
 - `FindItemAsync(item, secrets, ct)` gives one item, open or not.
 - `FindItemAsync` gives null when the host has no such item.
+- `FindItemAsync` gives null when the host moved the item to another repository.
+- A renamed repository does not make `FindItemAsync` give null.
 - Only `ListOpenPullRequestsAsync` and `FindItemAsync` give a pull request its detail.
 - `PullRequest` of the snapshot of an issue is always null.
 - `ChecksOfAsync(repository, commit, secrets, ct)` gives the checks of the commit as one `CommitChecksStatus`.
@@ -624,15 +626,16 @@ The contract of the eleven members is this.
 
 `GitHubItemHost` in `src/Cade.Adapters.GitHub/Items/` implements the port, and `AddGitHubDelivery` registers it. It builds
 its own `GitHubClients` and hands each call to a part. `GitHubItemLists` holds the three lists, the single read and the
-labels. `GitHubCommitChecks` holds the checks. `GitHubItemWrites` merges, closes and labels. `GitHubItemSnapshots` maps
-an `Issue` or a `PullRequest` of Octokit to a snapshot.
+labels. `GitHubItemAddress` checks that the answer of the single read is the item that was asked for.
+`GitHubCommitChecks` holds the checks. `GitHubItemWrites` merges, closes and labels. `GitHubItemSnapshots` maps an `Issue`
+or a `PullRequest` of Octokit to a snapshot.
 
 | Member | Octokit call |
 |---|---|
 | `ListOpenItemsAsync` | `Issue.GetAllForRepository(owner, name, request, options)` with state `Open`, sorted by creation time ascending, without a label and a creator |
 | `ListChangedItemsAsync` | the same call with state `All` and `Since` set to `since` |
 | `ListOpenPullRequestsAsync` | `PullRequest.GetAllForRepository(owner, name, request, options)` with state `Open` |
-| `FindItemAsync` | `Issue.Get(owner, name, number)`, then `PullRequest.Get(owner, name, number)` when the issue is a pull request |
+| `FindItemAsync` | `Issue.Get(owner, name, number)`, then `Repository.Get(owner, name)` when the answer names another repository, then `PullRequest.Get(owner, name, number)` when the issue is a pull request |
 | `ListLabelsAsync` | `Issue.Labels.GetAllForRepository(owner, name, options)` |
 | `MergePullRequestAsync` | `PullRequest.Merge(owner, name, number, request)` with `Sha` set to `head` and the merge method `Merge` |
 | `ClosePullRequestAsync` | `PullRequest.Update(owner, name, number, changes)` with state `Closed` |
@@ -650,7 +653,14 @@ Every list reads every page with `ApiOptions.PageSize` 100. The snapshots follow
 - A pull request whose head commit `CommitId.TryParse` refuses comes without its detail.
 
 For a pull request `FindItemAsync` builds the snapshot from the answer of `PullRequest.Get` alone. A 404 or a 410 to
-either read gives null.
+any of its reads gives null.
+
+GitHub answers the read of a transferred issue with 301, Octokit follows it, and the answer is an issue of another
+repository. A write to that number would be redirected too. So `GitHubItemAddress` reads the repository and the number
+from the `Url` of the issue and compares the repository without regard to case. Another number means that the item is
+gone. When only the repository differs, the repository may have been renamed. The adapter then reads the repository by
+the asked name, which GitHub redirects after a rename too. The item is the asked one when the `FullName` of that answer is
+the repository of the `Url`. A `Url` that cannot be read counts as gone.
 
 #### The checks of a commit
 
@@ -787,6 +797,7 @@ and pushes the branch again in its `PushMode`.
 | GitHub refuses the check runs or the combined status of a commit | `ChecksOfAsync` throws `UnavailableException`, see [The checks of a commit](#the-checks-of-a-commit) |
 | Fewer check runs come back than their count says | `ChecksOfAsync` throws `UnavailableException` with `GitHub gave <n> of <count> check runs for <owner>/<name>.` |
 | GitHub answers 404 or 410 to a read of `FindItemAsync` | it returns null |
+| GitHub moved the item that `FindItemAsync` asks for to another repository | it returns null |
 | GitHub answers 404, 410 or any 4xx other than 401, 403 and 429 to a command | the call throws `StateChangedException` whose message names the subject of the call, which is `<owner>/<name>#<number>` for one issue or pull request, `<owner>/<name>` for a list or a create and `the user of the token` for `IdentityAsync` |
 | An open pull request with the head and the base already exists | `PullRequestPublisher` leaves it open and replaces its body when the body differs. No second pull request is created |
 | The pull request of a continuation was closed after the gate read `merge_state` | `PullRequestPublisher.UpdateAsync` finds no open pull request, throws `StateChangedException` and creates nothing |
@@ -957,6 +968,8 @@ the reads of `IItemHost` against a `StubGitHubServer`.
 | `A_missing_author_and_a_missing_text_are_data` | a null `user` gives the id 0 and `ghost`, and a null body gives an empty text |
 | `A_single_pull_request_comes_with_its_detail` | the head, both branches and the draft flag are those of the pull request answer |
 | `An_item_that_is_gone_reads_as_null` | a 404 and a 410 on the issue give null |
+| `An_issue_that_was_transferred_is_gone` | an answer whose `url` names another repository gives null, with another number after one request and with the same number after the repository was read too |
+| `An_issue_of_a_renamed_repository_is_found` | an answer whose `url` names the new name of the repository gives the item |
 | `A_failed_run_or_a_failed_status_reads_as_failed` | one failed run, or the combined state `failure`, gives `Failed` |
 | `A_run_that_still_works_or_a_pending_status_reads_as_running` | a run `in_progress`, or a pending state with a count of 1, gives `Running` |
 | `A_commit_without_a_check_reads_as_none` | no run and a count of 0 give `None` |

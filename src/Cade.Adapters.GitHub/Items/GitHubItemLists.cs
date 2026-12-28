@@ -38,6 +38,11 @@ internal sealed class GitHubItemLists(GitHubClients clients)
         {
             var client = clients.For(secrets);
             var issue = await client.Issue.Get(repository.Owner, repository.Name, number.Value).WaitAsync(ct);
+            if (!await GitHubItemAddress.IsAskedAsync(client.Repository, item, issue.Url, ct))
+            {
+                return null;
+            }
+
             if (issue.PullRequest is null)
             {
                 return GitHubItemSnapshots.Of(issue);
