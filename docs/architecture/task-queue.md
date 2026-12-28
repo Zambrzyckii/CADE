@@ -657,7 +657,7 @@ after the registration of `IWorkspaceStore`, and `IRepositoryLock` must be regis
 | A worker writes after its lease was taken over | `LeaseLostException`, nothing is written |
 | A worker writes from a state the task has left | The state in the fence does not match, so `LeaseLostException` |
 | A transition outside the table | `InvalidOperationException` from `TaskTransitions.Ensure`, nothing is written |
-| An outbox payload is not one of the twelve payload records | `InvalidOperationException` from `OutboxPayloadCodec`, and the state change rolls back with it |
+| An outbox payload is not one of the fifteen payload records | `InvalidOperationException` from `OutboxPayloadCodec`, and the state change rolls back with it |
 | A dependency or the parent does not exist | `InvalidInputException`, nothing is inserted |
 | A pull request state is recorded for a task that is no longer `open` | Nothing is written, so the first recorded state stands |
 | The review run of a proposal has no `recordedAt` | `DeliverAsync` throws `InvalidOperationException`, the task stays `gated` and nothing is written |

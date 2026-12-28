@@ -400,6 +400,10 @@ of markers when both are those of the task now, and nothing for any other commen
 is parsed and applied like a comment that the owner typed, and the text that reaches the spec holds no marker. A command
 of an earlier attempt is skipped without a reply.
 
+A `post_owner_comment` action posts a comment of the owner too, see [Outbox](outbox.md#handlers). That comment ends with
+the marker of its action, `<!-- cade key=<key> -->`. `CommandMarker.OwnerText` gives nothing for it, so the poller skips
+it like every comment of CADE, and it is never an answer or a command.
+
 `OwnerComment.Parse` reads the text that `CommandMarker.OwnerText` gave. The first word of the trimmed text decides, and
 the first word ends at the first white space.
 
