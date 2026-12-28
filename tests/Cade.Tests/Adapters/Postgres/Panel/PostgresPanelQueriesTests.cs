@@ -3,6 +3,7 @@ using Cade.Adapters.Postgres.Runs;
 using Cade.Adapters.Postgres.Runs.Evidence;
 using Cade.Application.Panel;
 using Cade.Domain.Planning;
+using Cade.Domain.Runs.AgentDocuments;
 using Cade.Domain.Tasks;
 using Dapper;
 
@@ -69,6 +70,22 @@ public sealed class PostgresPanelQueriesTests : IAsyncLifetime
         Assert.Equal("What now?", Assert.Single(waiting.OfType<WaitingItem.Question>()).Asked?.Text);
     }
 
+    [Fact]
+    [Trait("Category", "Postgres")]
+    public async Task A_run_row_carries_its_document()
+    {
+        var task = await TaskAsync("document", "delivered", hours: 1);
+        await RunAsync("document-20261228101500", task, "implement", hoursAgo: 3, document: "kept");
+        await RunAsync("document-20261228111500", task, "fix", hoursAgo: 2, document: "linked");
+        await RunAsync("document-20261228121500", task, "review", hoursAgo: 1);
+
+        var detail = await _queries.FindTaskAsync(new TaskKey(task), Ct);
+
+        Assert.Equal(
+            new AgentDocumentOutcome?[] { AgentDocumentOutcome.Kept, AgentDocumentOutcome.Linked, null },
+            detail!.Runs.Select(run => run.Document));
+    }
+
     private static string Described(WaitingItem item) => item switch
     {
         WaitingItem.Question question => $"question {question.Task.Id}",
@@ -101,19 +118,19 @@ public sealed class PostgresPanelQueriesTests : IAsyncLifetime
         });
 
     private async Task<string> RunAsync(
-        string id, long task, string kind, int attempt = 1, string? question = null, int hoursAgo = 0)
+        string id, long task, string kind, int attempt = 1, string? question = null, int hoursAgo = 0, string? document = null)
     {
         await Execute(
             """
             insert into runs (id, task_id, attempt, kind, base_branch, repo_commit, repo_dirty, harness_tree, harness_dirty,
                 agent_cli, agent_version, model, image_id, runtime, tool_calls, started_at, duration_ms, outcome, record_path,
-                result)
+                result, document)
             values (@id, @task, @attempt, @kind, 'main', 'a', false, 'b', false, 'cli', '1', 'model', 'image', 'runc', 0,
                 now() - make_interval(hours => @hoursAgo), 1, 'no_changes', '/records/a',
                 case when @question::text is not null
-                    then jsonb_build_object('question', @question::text, 'askedAt', now()) end)
+                    then jsonb_build_object('question', @question::text, 'askedAt', now()) end, @document)
             """,
-            new { id, task, kind, attempt, question, hoursAgo });
+            new { id, task, kind, attempt, question, hoursAgo, document });
         return id;
     }
 

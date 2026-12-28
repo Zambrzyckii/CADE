@@ -49,4 +49,6 @@ internal sealed class RunSelectRow
     public string? AskedAt { get; set; }
 
     public bool HasSplit { get; set; }
+
+    public string? Document { get; set; }
 }
