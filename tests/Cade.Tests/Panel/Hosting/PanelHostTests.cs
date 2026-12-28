@@ -82,6 +82,22 @@ public sealed class PanelHostTests
         Assert.Equal("The panel could not answer the request.", await failed.Content.ReadAsStringAsync(ct));
     }
 
+    [Fact]
+    public async Task The_policy_has_exactly_this_value()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var panel = await PanelFixture.StartAsync(ct);
+
+        using var response = await SendAsync(panel, HttpMethod.Get, "/api/health", "127.0.0.1", origin: null, ct);
+
+        var policy = PolicyOf(response);
+        var expected =
+            $"default-src 'none'; script-src 'self'; style-src 'self' 'nonce-{NonceOf(policy)}'; img-src 'self' blob:; "
+            + $"font-src 'self'; connect-src 'self' ws://127.0.0.1:{panel.Port}; base-uri 'self'; form-action 'none'; "
+            + "frame-ancestors 'none'";
+        Assert.Equal(expected, policy);
+    }
+
     private static async Task<HttpResponseMessage> SendAsync(
         PanelFixture panel, HttpMethod method, string path, string host, string? origin, CancellationToken ct)
     {

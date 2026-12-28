@@ -62,13 +62,16 @@ WebSocket. It matches the path without regard to case, as the routing does.
 The policy is one header line.
 
 ```text
-default-src 'none'; script-src 'self'; style-src 'self' 'nonce-<nonce>'; img-src 'self'; font-src 'self';
+default-src 'none'; script-src 'self'; style-src 'self' 'nonce-<nonce>'; img-src 'self' blob:; font-src 'self';
 connect-src 'self' ws://<the Host header of the request>; base-uri 'self'; form-action 'none'; frame-ancestors 'none'
 ```
 
 The nonce is 16 random bytes in base64 and is new for each response. The part with `ws://` is written only for a `Host`
 header that passes the host check, so no foreign text enters the header. Every answer also carries
 `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `X-Frame-Options: DENY`.
+
+`img-src` allows `blob:` beside `'self'`. A `blob:` picture is one that a script of the page made, and its address names no
+other host.
 
 `IndexPage` reads `index.html` for every request, so that a client built anew shows without a restart. It replaces each
 `CADE_NONCE` in it with the nonce of the response and sends it with `Cache-Control: no-store`. A path of a file that the
@@ -1040,6 +1043,7 @@ row of the decision, because the payload is the split that the run recorded.
 | `PanelHostTests.A_foreign_host_is_refused` | `127.0.0.1` and `localhost` get 200, and a foreign host and a host that only starts with `127.0.0.1` get 403 |
 | `PanelHostTests.The_hub_and_a_write_need_the_own_origin` | a path under `/hub` in any case and a `POST` get 403 without the own origin, a `GET` outside the hub needs none, and the own origin is not refused |
 | `PanelHostTests.Every_answer_carries_the_policy` | the health answer, the page, a script, two refused requests and a failed one carry the headers, and the policy holds no `unsafe`. The page holds the nonce of its own header and never the placeholder, also under `/index.html`, a foreign host gets no script, and the failed request gets 500 with its one line |
+| `PanelHostTests.The_policy_has_exactly_this_value` | the health answer carries the whole policy as one line, with its nonce and the `ws://` address of its `Host` header |
 | `PanelCompositionTests.The_panel_starts_without_the_secrets_file` | the panel starts and answers with `Cade:Storage:SecretsFile` on a path that does not exist |
 | `PostgresPanelQueriesTests.Everything_that_waits_is_listed_once` | one task or finding of each case is listed once and in the order of its wait, and tasks in the other states, a merged task, a closed task with an open split and a decided filing are not. A held change with an open `merge` decision is not a split, and a question comes from the current attempt |
 | `PostgresPanelQueriesTests.A_run_row_carries_its_document` | each run row of a task carries how its document ended, and a run without a document carries null |
