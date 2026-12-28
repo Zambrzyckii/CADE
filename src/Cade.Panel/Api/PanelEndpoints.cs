@@ -22,6 +22,7 @@ internal static class PanelEndpoints
         routes.MapGet("/api/tasks/{key:long}", TasksEndpoints.TaskAsync);
         routes.MapGet("/api/runs/{id}", RunsEndpoints.RunAsync);
         routes.MapGet("/api/runs/{id}/document", AgentDocumentEndpoints.DocumentAsync);
+        routes.MapGet("/api/runs/{id}/pictures/{name}", AgentDocumentEndpoints.PictureAsync);
         routes.MapGet("/api/statistics/{period}", StatisticsEndpoints.StatisticsAsync);
         routes.MapPost("/api/tasks/{key:long}/commands", CommandEndpoints.SendAsync);
         routes.MapPost("/api/tasks/{key:long}/stop", CommandEndpoints.StopAsync);
