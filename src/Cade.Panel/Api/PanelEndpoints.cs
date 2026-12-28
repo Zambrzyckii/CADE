@@ -1,3 +1,4 @@
+using Cade.Panel.Api.AgentDocuments;
 using Cade.Panel.Api.Agents;
 using Cade.Panel.Api.Commands;
 using Cade.Panel.Api.Decisions;
@@ -20,6 +21,7 @@ internal static class PanelEndpoints
         routes.MapGet("/api/tasks", TasksEndpoints.TasksAsync);
         routes.MapGet("/api/tasks/{key:long}", TasksEndpoints.TaskAsync);
         routes.MapGet("/api/runs/{id}", RunsEndpoints.RunAsync);
+        routes.MapGet("/api/runs/{id}/document", AgentDocumentEndpoints.DocumentAsync);
         routes.MapGet("/api/statistics/{period}", StatisticsEndpoints.StatisticsAsync);
         routes.MapPost("/api/tasks/{key:long}/commands", CommandEndpoints.SendAsync);
         routes.MapPost("/api/tasks/{key:long}/stop", CommandEndpoints.StopAsync);

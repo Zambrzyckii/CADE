@@ -29,10 +29,11 @@ type exists today.
   holds the checks of a request, the headers of an answer, the index page, the answer to a request that fails and the
   text that a log gets for an exception. `Api/` holds the route table of the API, `GitHubLinks`, which belongs to
   no page, `Timelines/`, which the task page and the Night page share, `Commands/`, which holds the two writes and the
-  offer of commands that the Decisions page and the task page share, and one folder for each page, which are `Now/`,
-  `Decisions/`, `Agents/`, `Nights/`, `Tasks/`, `Runs/` and `Statistics/`. A page folder holds the handlers of its
-  routes, the records of its answers and the rules that fill them, and the hub is in `Api/Runs/`. `Client/` holds the
-  Angular application, see [The client of the panel](#the-client-of-the-panel).
+  offer of commands that the Decisions page and the task page share, `AgentDocuments/`, which holds the routes of a
+  document of an agent, and one folder for each page, which are `Now/`, `Decisions/`, `Agents/`, `Nights/`, `Tasks/`,
+  `Runs/` and `Statistics/`. A page folder holds the handlers of its routes, the records of its answers and the rules
+  that fill them, and the hub is in `Api/Runs/`. `Client/` holds the Angular application, see
+  [The client of the panel](#the-client-of-the-panel).
 - Extension order in `Program.cs` is meaningful. An extension that needs another one registered first says so with a
   guard that throws with the name of the extension to call. Host reads (environment, current directory) happen inside
   factories, never at registration.
@@ -186,7 +187,7 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
 - A single-string value record follows one template. It has a private constructor, `Value`,
   `private static bool Follows(string value)`, `Parse` throwing
   `InvalidInputException("<Kind> '<value>' is invalid, <rule>.")`, `TryParse(value, out record, out rule)` only where a
-  caller needs it (`TaskId`, `TaskTitle`), `ToString` returning `Value`. A record whose rules each keep their own message
+  caller needs it (`TaskId`, `TaskTitle`, `PictureName`), `ToString` returning `Value`. A record whose rules each keep their own message
   has `private static string? RuleBrokenBy(string value)` in place of `Follows`, which returns the broken rule or null
   (`TaskTitle`, `PathGlob`, `AgentBranch`). A record with no rule has no `Follows` and no `Parse`, and its `For`
   factories are its only builders (`SandboxName`, `RunNetworkName`). The eighteen records that follow the template are
