@@ -256,8 +256,8 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
 - A class is used under its name and is not restyled for one page, and a component has no styles of its own.
 - A button that only leads somewhere is a link with the classes of the button.
 - Nothing is loaded from another host.
-- The Angular packages, TypeScript, SignalR and `marked` have exact versions in `package.json`, and `package-lock.json`
-  pins the rest.
+- The Angular packages, TypeScript, SignalR, `marked` and the Mermaid packages have exact versions in `package.json`, and
+  `package-lock.json` pins the rest.
 
 ## Scripts
 
