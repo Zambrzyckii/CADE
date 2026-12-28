@@ -1,6 +1,7 @@
 using Cade.Adapters.Postgres.Outbox;
 using Cade.Adapters.Postgres.RepositoryCopy;
 using Cade.Application.Outbox;
+using Cade.Application.Outbox.Comments;
 using Cade.Application.Outbox.Dispatch;
 using Cade.Application.Outbox.Issues;
 using Cade.Application.Outbox.Items;
@@ -58,6 +59,14 @@ public sealed class ItemOutboxTests : IAsyncLifetime
         return _store.EnqueueForItemAsync(target, action, Ct);
     }
 
+    private Task<ItemWriteResult> CommentAsync(string purpose, string text)
+    {
+        var action = new PurposedOutboxAction(
+            OutboxActionType.PostOwnerComment, new PostOwnerCommentPayload(Item, text), OutboxPurpose.For(purpose));
+
+        return _store.EnqueueForItemAsync(Item, action, Ct);
+    }
+
     private async Task<T?> Scalar<T>(string sql)
     {
         await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
@@ -93,6 +102,20 @@ public sealed class ItemOutboxTests : IAsyncLifetime
 
         Assert.Equal(new ItemWriteResult.Written(0), again);
         Assert.Equal(1, await CountAsync());
+    }
+
+    [Fact]
+    public async Task The_same_key_with_another_payload_is_refused()
+    {
+        await CopyAsync(RepositoryItemState.Open);
+
+        var first = await CommentAsync("form-a", "The first text.");
+        var second = await CommentAsync("form-a", "Another text.");
+
+        Assert.Equal(new ItemWriteResult.Written(1), first);
+        Assert.Equal(new ItemWriteResult.OtherPayload(), second);
+        Assert.Equal(1, await CountAsync());
+        Assert.Equal("The first text.", await Scalar<string>("select payload ->> 'text' from outbox_actions"));
     }
 
     [Fact]
