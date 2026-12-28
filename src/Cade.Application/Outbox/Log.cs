@@ -12,4 +12,7 @@ internal static partial class Log
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox action {Key} refused: {Error}")]
     public static partial void OutboxActionRefused(ILogger logger, string key, string error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox action {Key} could not read its item again: {Message}")]
+    public static partial void ItemRefreshFailed(ILogger logger, string key, string message);
 }
