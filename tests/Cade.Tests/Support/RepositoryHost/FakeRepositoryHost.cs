@@ -321,6 +321,8 @@ public sealed class FakeRepositoryHost(string remotePath) : IRepositoryHost
                 return 0;
             });
 
+    internal IssueSnapshot IssueOf(int number) => WithLabels(_issues[number]);
+
     private List<IssueCommentSnapshot> CommentsOf(int number)
     {
         if (!_comments.TryGetValue(number, out var comments))
