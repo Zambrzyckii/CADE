@@ -9,6 +9,7 @@ using Cade.Application.Outbox.Labels;
 using Cade.Application.Outbox.PullRequests;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
+using Cade.Domain.Repositories.Items;
 using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Tasks;
 using Cade.Domain.Workspaces;
@@ -117,6 +118,18 @@ public sealed class OutboxPayloadCodecTests
 
         Assert.Contains("\"kind\":\"fix\"", json);
         Assert.Equal(payload, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.PostCommand, json));
+    }
+
+    [Fact]
+    public void Silent_close_payload_round_trips()
+    {
+        var item = new RepositoryItemId(RepositoryId.Parse("Acme/Widgets"), new IssueNumber(12));
+        var payload = new CloseIssueSilentlyPayload(item);
+
+        var json = OutboxPayloadCodec.Serialize(payload);
+
+        Assert.Contains("\"repository\":\"Acme/Widgets\"", json);
+        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.CloseIssueSilently, json));
     }
 
     [Fact]
