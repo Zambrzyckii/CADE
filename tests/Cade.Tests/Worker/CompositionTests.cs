@@ -97,6 +97,7 @@ public sealed class CompositionTests
         Assert.NotNull(provider.GetRequiredService<IHarness>());
         Assert.NotNull(provider.GetRequiredService<IRepositoryHost>());
         Assert.NotNull(provider.GetRequiredService<IItemHost>());
+        Assert.NotNull(provider.GetRequiredService<IRepositoryCopyStore>());
         Assert.NotNull(provider.GetRequiredService<IRunOutputStore>());
         Assert.NotNull(provider.GetRequiredService<IRunRecordStore>());
         Assert.NotNull(provider.GetRequiredService<ISandboxRuntime>());
