@@ -19,8 +19,10 @@ internal sealed class PostgresRepositoryCopyStore(NpgsqlDataSource dataSource) :
     {
         await using var connection = await dataSource.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
+
         await CopyReadingSql.RecordRepositoryAsync(connection, transaction, reading, fullReadAt: null, ct);
         await RecordItemsAsync(connection, transaction, reading, ct);
+
         await transaction.CommitAsync(ct);
     }
 
@@ -29,10 +31,13 @@ internal sealed class PostgresRepositoryCopyStore(NpgsqlDataSource dataSource) :
         var repository = reading.Watched.Repository;
         await using var connection = await dataSource.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
+
         await CopyReadingSql.RecordRepositoryAsync(connection, transaction, reading, fullReadAt: reading.StartedAt, ct);
         await RecordItemsAsync(connection, transaction, reading, ct);
+
         await CopyReadingSql.RemoveUnseenAsync(connection, transaction, repository, reading.StartedAt, ct);
         await CopyReadingSql.ReplaceLabelsAsync(connection, transaction, repository, labels, ct);
+
         await transaction.CommitAsync(ct);
     }
 
@@ -41,8 +46,10 @@ internal sealed class PostgresRepositoryCopyStore(NpgsqlDataSource dataSource) :
     {
         await using var connection = await dataSource.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
+
         await CopyReadingSql.RecordItemAsync(
             connection: connection, transaction: transaction, repository: repository, item: item, readAt: readAt, ct: ct);
+
         await transaction.CommitAsync(ct);
     }
 

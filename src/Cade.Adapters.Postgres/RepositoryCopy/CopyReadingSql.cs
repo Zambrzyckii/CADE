@@ -121,6 +121,7 @@ internal static class CopyReadingSql
             values,
             transaction,
             ct);
+
         await connection.ExecuteAsync(
             """update repository_items set read_at = greatest(read_at, @readAt) where repo = @repo and number = @number""",
             values,
@@ -134,6 +135,7 @@ internal static class CopyReadingSql
     {
         var values = new { repo = TaskSql.LowercaseRepository(repository), labels = labels.ToArray() };
         await connection.ExecuteAsync("""delete from repository_labels where repo = @repo""", values, transaction, ct);
+
         await connection.ExecuteAsync(
             """
             insert into repository_labels (repo, name)

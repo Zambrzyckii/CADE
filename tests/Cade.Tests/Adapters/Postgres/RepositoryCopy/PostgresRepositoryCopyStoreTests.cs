@@ -216,6 +216,7 @@ public sealed class PostgresRepositoryCopyStoreTests : IAsyncLifetime
     public async Task A_check_reading_without_a_status_is_stored_as_not_read()
     {
         await Store().RecordReadingAsync(Reading(Noon, PullRequest(1)), Ct);
+        await RecordChecksAsync(1, Head, CommitChecksStatus.Passed, Noon.AddMinutes(-1));
 
         await RecordChecksAsync(1, Head, status: null, Noon);
 
