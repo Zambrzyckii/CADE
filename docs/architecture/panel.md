@@ -118,7 +118,7 @@ installed ones, so the client loads nothing from another host.
 
 | Folder under `src/app/` | What it holds |
 |---|---|
-| `api/` | the types of the answers, the read and write requests, the poll and the feed |
+| `api/` | the types of the answers, the read and write requests, the poll, the reader that asks once and the feed |
 | `shared/` | the words, the colours of the pills, the roles, the turns, the link back, the rule of a stopped run, the small components, the [command box](#the-command-box) and the [stop bar](#the-stop-bar) |
 | `markdown/` | the components and functions that show a text as [Markdown](#markdown) |
 | `now/`, `decisions/`, `agents/`, `night/`, `tasks/`, `task/`, `run/`, `statistics/` | the page and its parts |
@@ -180,6 +180,18 @@ answer stays also then, so a page reads `missing` before it shows the value. The
 older than a write that was just taken, so `value` does not take it.
 
 `polled` is called where Angular can inject, such as in a field of a component, and the poll ends with that component.
+
+#### The reader that asks once
+
+`readOnce` in `src/app/api/read-once.ts` is for an answer that does not change, such as a
+[document of a run](#the-note-of-an-agent). It takes a function that gives a path or null, and it asks when the path is
+another string than before. A new object that gives the same path starts no request. It returns `value` and `missing`, and
+it is called where Angular can inject.
+
+An answer 404 sets `missing`, and the path is not asked again while it stays. Any other failure, also no answer within ten
+seconds, is tried again after the five seconds of the poll, until an answer is there. Such a failure is no failed poll, so
+the shell shows no notice for it. When the path changes, `value` is empty and `missing` false at once, the request on its
+way is stopped and its late answer is dropped. The request also stops when the component goes.
 
 #### The write
 
@@ -347,6 +359,7 @@ until the first answer. A row leads to its task, and the title is the link for t
 | Timeline | The `cade-timeline` of the attempt, between the heading of its box and the runs. An attempt with a run or a line of the checks and a `timeline` of null says "No timeline was kept for this attempt." |
 | Without an attempt | "No agent has started on this task yet." A queued task also gets "It is next in line for a free agent." |
 | The task | `spec` as [Markdown](#markdown) |
+| The pull request | `pullRequestText` as [Markdown](#markdown) under a label with the number of the pull request. The box is there only when the answer has a text |
 | [The conversation](#the-conversation) | "You and the agents", the notes of the task and the reply box |
 
 The page does not read the `question` of an attempt, which stands on the card of [Decisions](#the-page-decisions). The
@@ -354,15 +367,18 @@ comment in which CADE asked it is a note of the conversation once it is posted.
 
 #### The conversation
 
-The page of a task ends with "You and the agents", behind the box "The task". The part is shown when the task has notes,
-when its [offer of commands](#the-offer-of-commands) takes or shows something, or when its line has `canStop`. An offer
-shows something when it has a `sent` or a `retryFrom`.
+The page of a task ends with "You and the agents", behind the box "The task" and the box "The pull request". The part is
+shown when the task has notes, when its [offer of commands](#the-offer-of-commands) takes or shows something, or when its
+line has `canStop`. An offer shows something when it has a `sent` or a `retryFrom`.
 
 `cade-thread` in `src/app/task/thread.ts` draws the [notes](#notes-and-what-can-be-stopped), one box each, in the order of
-the answer, so the newest stands at the bottom. A box names "You" or "CADE" and the time, such as "at 13:58". A note of an
-earlier day has the day in front, as "yesterday at 13:58" or "3 days ago at 13:58". A line of the owner with a command has
-its word as a chip, which is `/retry`, `/fix`, `/approve` or `/reject`. An answer has none. A comment of CADE is shown
-as [Markdown](#markdown), a line of the owner stays plain text with its line breaks, and an empty text is left out.
+the answer, so the newest stands at the bottom. A box names "You", "CADE" or the role of an agent, such as "Writer", and
+the time, such as "at 13:58". A note of an earlier day has the day in front, as "yesterday at 13:58" or
+"3 days ago at 13:58". A line of the owner with a command has its word as a chip, which is `/retry`, `/fix`, `/approve` or
+`/reject`. An answer has none. A comment of CADE is shown as [Markdown](#markdown), a line of the owner stays plain text
+with its line breaks, and an empty text is left out. The box of an [agent](#the-note-of-an-agent) holds its document. The
+boxes are tracked by the run of a document, and otherwise by the sender and the time. So a poll that puts a note in front
+of a document does not read or draw that document again.
 
 Under the notes stands at most one reply box. The first row of the table that fits decides.
 
@@ -375,6 +391,35 @@ The title of the form is the one of the first kind in `takes`, and the one of a 
 takes nothing it is the one of the kind of the sent command, and the one of a retry when the offer only holds a retry back.
 The box names "You" as its sender, with "nothing to answer" for the stop and "not sent yet" otherwise. That line is left
 out while the sent command is `waiting`, `posted` or `unanswered`.
+
+#### The note of an agent
+
+A note of an agent has the avatar of its role, and its time ends with ", attempt 1" when its run belongs to an attempt.
+`cade-agent-document` in `src/app/task/agent-document.ts` fills its box.
+
+| The note | What the box holds |
+|---|---|
+| `outcome` is `kept` | the document as [Markdown](#markdown), read with [`readOnce`](#the-reader-that-asks-once) from the [route of its run](#the-routes-of-a-document), with the pictures that the answer names |
+| `outcome` is `kept` and the route answers 404 | the sentence for a copy that is gone |
+| any other `outcome` | that CADE did not keep the document, and the sentence of that outcome |
+
+The sentences of the document and of the box "The pull request" stand in `src/app/shared/document-words.ts`.
+
+| Where | Words |
+|---|---|
+| Under "You and the agents" | "What CADE and the agents wrote to you and what you sent, the newest at the bottom." |
+| A document that is being read | "Reading the document." |
+| A copy that is gone | "The document is no longer in the record of the run." |
+| A document that was not kept, first sentence, with the role of the note | "The writer left a document that CADE did not keep." |
+| `text_too_large` | "Its text is too large." |
+| `not_text` | "Its text is no plain text." |
+| `linked` | "One of its files is a link." |
+| `too_many_pictures` | "It has too many pictures." |
+| `picture_too_large` | "One of its pictures is too large." |
+| `not_a_picture` | "A file in its pictures folder is no PNG, JPEG, GIF or WebP picture with a plain name." |
+| `picture_holds_secret` | "One of its pictures holds a secret." |
+| `not_stored` | "CADE could not read or store its files." |
+| The label of the box "The pull request" | "The text that CADE wrote for pull request #78.", and "The text that CADE wrote for the pull request." when the line of the task has no number |
 
 #### The page of a run
 
@@ -531,13 +576,15 @@ sources name `innerHTML`, `outerHTML`, `insertAdjacentHTML` or `bypassSecurityTr
 
 #### Markdown
 
-The spec of a task and a comment of CADE are Markdown. `cade-markdown` in `src/app/markdown/markdown.ts` takes the text
-and shows it as elements. No HTML string is ever built, so there is nothing to clean.
+The spec of a task, a comment of CADE, the document of an agent and the text of a pull request are Markdown.
+`cade-markdown` in `src/app/markdown/markdown.ts` takes the text and shows it as elements. No HTML string is ever built, so
+there is nothing to clean.
 
 `lex` in `lex.ts` reads the text with `marked.lexer`, with the rules of GitHub Flavored Markdown, and turns the tokens
 into the nodes of `nodes.ts`. It makes every decision on the way, and `cade-md-blocks` and `cade-md-inline` only choose
-an element for the kind of a node. A single line break counts, as GitHub counts it in an issue and in a comment. The
-input `breaks` of `cade-markdown` turns that off.
+an element for the kind of a node. A single line break counts, as GitHub counts it in an issue, in a comment and in a
+pull request. The document of an agent is a file, so the page turns that off for it with the input `breaks` of
+`cade-markdown`.
 
 | Token | What the page builds |
 |---|---|
@@ -578,8 +625,8 @@ hostile texts still pass these checks. Thousands of nested marks can hold the pa
 
 `pictureAddress` in `pictures.ts` shows a picture only when it names a file of the run whose id and names `cade-markdown`
 got, with or without a leading `pictures/`. The address of the picture is then `/api/runs/<id>/pictures/<name>`. Any
-other picture is a sentence that says it is not shown, with its words. The spec and a comment have no run, so they show
-no picture.
+other picture is a sentence that says it is not shown, with its words. Only the document of an agent has a run, so the
+spec, a comment and the text of a pull request show no picture.
 
 #### Diagrams
 
@@ -1169,7 +1216,8 @@ and the section `Logging`, which mean what they mean for the worker, see
 | The port is taken | The panel prints the message of Kestrel, which says that the address is already in use, and exits with code 3 |
 | The database is away | The panel starts, and `/api/health` still answers `ok`, because neither asks the database. Every other route of the API answers 500 with `The panel could not answer the request.` |
 | The reading of the run events ends with an exception | `RunEventReaderService` logs what `FailureText` returns and reads again after five seconds |
-| The copy of a kept document is gone from the folder of its run or cannot be read | The [route of the file](#the-routes-of-a-document) answers 404 |
+| The copy of a kept document is gone from the folder of its run or cannot be read | The [route of the file](#the-routes-of-a-document) answers 404, and the [note of the agent](#the-note-of-an-agent) says that the document is no longer in the record |
+| A read of a document fails with another status than 404 or gets no answer within ten seconds | The note says "Reading the document." and the client [asks again](#the-reader-that-asks-once) five seconds later |
 | A write is refused | The status and the `error` of [Commands and the stop](#commands-and-the-stop), and nothing is written |
 | No worker runs | A command is written and stays `waiting` until a worker runs its action or a stop skips it. A stop changes the task at once |
 | A request throws, such as one for a file of the client folder that cannot be read | 500 with the headers of the panel, or a closed connection when the answer has started, see [A request that fails](#a-request-that-fails) |

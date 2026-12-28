@@ -67,9 +67,16 @@
     <h2>The task</h2>
     <div class="mt20"><cade-markdown [text]="task.spec" /></div>
   </section>
+  @if (task.pullRequest; as request) {
+    <section class="box mt20">
+      <h2>The pull request</h2>
+      <p class="label mt14">{{ request.label }}</p>
+      <div class="mt20"><cade-markdown [text]="request.text" /></div>
+    </section>
+  }
   @if (task.conversation; as talk) {
     <h2 class="ph2">You and the agents</h2>
-    <p class="label ph2sub">What CADE wrote to you and what you sent, the newest at the bottom.</p>
+    <p class="label ph2sub">{{ conversationWords }}</p>
     <cade-thread [notes]="talk.notes" />
     @if (talk.reply; as reply) {
       <section class="box doc reply" [class.mt20]="talk.notes.length">
