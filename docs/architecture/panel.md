@@ -2,8 +2,9 @@
 
 ## Purpose
 
-The panel is where the owner sees what CADE does. It also takes two writes of his, a command for a task and a stop, see
-[Commands and the stop](#commands-and-the-stop). `Cade.Panel` in `src/Cade.Panel` is its application, a second process
+The panel is where the owner sees what CADE does. It also takes three writes of his, a command for a task and a stop, see
+[Commands and the stop](#commands-and-the-stop), and an action of an issue or a pull request, see
+[Actions of an item](#actions-of-an-item). `Cade.Panel` in `src/Cade.Panel` is its application, a second process
 beside the worker that listens on the loopback address only. It guards itself against foreign pages in the browser of the
 owner, reads the run events into memory and serves a JSON API and a SignalR hub. Behind what it shows is the read side
 of CADE, which is the port `IPanelQueries` in `src/Cade.Application/Ports/Panel/IPanelQueries.cs` and the ports
@@ -122,7 +123,7 @@ installed ones, so the client loads nothing from another host.
 | Folder under `src/app/` | What it holds |
 |---|---|
 | `api/` | the types of the answers, the read and write requests, the poll, the reader that asks once and the feed |
-| `shared/` | the words, the colours of the pills, the roles, the turns, the link back, the rule of a stopped run, the small components, the [command box](#the-command-box) and the [stop bar](#the-stop-bar) |
+| `shared/` | the words, the colours of the pills, the roles, the turns, the link back, the rule of a stopped run, the small components, the [command box](#the-command-box), the [stop bar](#the-stop-bar) and the [buttons of an item](#the-buttons-of-an-item) |
 | `markdown/` | the components and functions that show a text as [Markdown](#markdown) |
 | `now/`, `decisions/`, `agents/`, `night/`, `tasks/`, `task/`, `run/`, `repositories/`, `statistics/` | the page and its parts |
 
@@ -206,7 +207,8 @@ way is stopped and its late answer is dropped. The request also stops when the c
 
 `sendJson` in `src/app/api/panel-api.ts` sends a body as JSON with `POST`, within the same ten seconds as a read. It gives
 null for a status of success. For another status whose body holds a text in `error` it gives that text, which is the refusal
-of the panel. Everything else throws. The routes are in [Commands and the stop](#commands-and-the-stop).
+of the panel. Everything else throws. The routes are in [Commands and the stop](#commands-and-the-stop) and
+[Actions of an item](#actions-of-an-item).
 
 #### The feed
 
@@ -383,23 +385,55 @@ that list picks nothing, so a new first row does not move the pick, and an item 
 |---|---|
 | `cade-repository-list` | One button for each repository, with its branch, its open issues and pull requests, and the agents that work and the decisions that wait, where there are some |
 | `cade-item-list` | When the copy was read and why the last reading failed, the switches between issues and pull requests and between open and closed, the search and the rows |
-| `cade-item-pane` | The picked item |
+| `cade-item-pane` | The picked item and what it takes |
 
 A row has the number, the title, the pill, the labels and the time since the last change. The pill of an item with a task
 is the pill of that task. Without one it says night finding, rejected finding, merged, closed or not a task. The search
 hides each row whose number and title do not hold the typed text, in any case of letters, and a pick does not clear it. A
 list that was cut says that only the 500 with the highest numbers are listed.
 
-The third pane shows the pill and the age, the title with its repository, number and opener, the text as
-[Markdown](#markdown), the labels and a link to GitHub. A pull request also has its branches, the first seven characters
-of its commit, its checks, whether it is a draft, and its task. The checks are left out for a pull request that another
-account opened, because CADE does not read them. An issue with a task has its finished runs, their cost and a link to the
-task. An item that the panel answers with 404 reads "Nothing is picked.". The page changes nothing.
+The third pane shows, in this order, the pill and the age, the title with its repository, number and opener, the text as
+[Markdown](#markdown), the labels, for a pull request its facts, the part that decides, the
+[command box](#the-command-box) when the item has `commands`, the comment box and a link to GitHub. The facts are its
+branches, the first seven characters of its commit, its checks, whether it is a draft, the reasons of the review while
+`offer.merge` has some, and its task. The checks are left out for a pull request that another account opened, because
+CADE does not read them. An item that the panel answers with 404 reads "Nothing is picked.".
+
+The part that decides of a pull request is headed "Your decision" and holds the
+[buttons of an item](#the-buttons-of-an-item). It is left out while they show nothing. The
+[stop bar](#the-stop-bar) stands below it while the line of the task has `canStop`.
+
+The part that decides of an issue is headed "In CADE". From top to bottom it holds these.
+
+| When | What |
+|---|---|
+| The issue has a task | its finished runs, their cost and a link to the task |
+| The line of the task has `canStop` | "An agent works on this issue. A close ends its task only when the agent has finished its step. Stop the agent to end it now." and the [stop bar](#the-stop-bar) |
+| `takes` holds `reject_finding` | "The night run found this. It becomes a task once you accept it." |
+| `takes` holds `start` and not `reject_finding` | "CADE does not work on this issue." |
+| The issue is closed and has no task | "You rejected this finding." for a finding, else "This issue is closed." |
+| Always | the [buttons of an item](#the-buttons-of-an-item) |
+
+`cade-item-labels` in `item-labels.ts` shows the labels. While `takes` holds `change_labels` it has the link "Change the
+labels" under them, or "Add a label" when the item has none. The link opens the picker, which shows each label of
+`repositoryLabels` as a chip that is ticked or not, at first those of the item. "Save the labels" sends `change_labels`
+with the names that were ticked since the picker opened as `add` and the names that were unticked as `remove`. It is
+disabled while both are empty. "Cancel" closes the picker, and so does a save that was taken. Under it stands "CADE
+writes its own labels itself, so they are not offered.". A repository without another label reads "This repository has no
+label to pick. Make one on GitHub first.". While the offer takes no `change_labels`, the picker is hidden and keeps its
+ticks.
+
+`cade-item-comment` in `item-comment.ts` is the comment box, which shows while `takes` holds `comment`. "Comment" is
+disabled while the text is blank or while it is on its way. It sends `comment` with the text. A comment that was taken
+empties the box, unless the text changed while it was on its way. While the offer takes no `comment`, the box is hidden
+and keeps its text.
 
 The page reads `/api/repositories` and `/api/now` by a fixed path, and the list and the item by a path that follows the
 picks, see [The poll](#the-poll). It draws nothing until the first answer of `/api/repositories`. While no repository has
 a copy, it says that the worker reads them once `Cade:RepositoryCopy:PollSeconds` is above 0. `workingAgentsOf` counts the
-agents of a repository by the rule of [working agents](#the-page-now). The words of the page stand in `item-words.ts`.
+agents of a repository by the rule of [working agents](#the-page-now). After an action, a command or a stop that was taken,
+the page calls `refresh` of the polls of the item and of the list. The words of the page stand in `item-words.ts` and, for the
+buttons of an item, in `src/app/shared/item-action-words.ts`.
 
 #### The page of a task
 
@@ -572,9 +606,9 @@ state and the kind of the task, so an epic in `running` has the planner.
 #### The command box
 
 `cade-command-box` in `src/app/shared/command-box.ts` takes the key of a task, its
-[offer of commands](#the-offer-of-commands) and `open`. A card of Decisions uses it without `open` and the reply box of
-[the conversation](#the-conversation) with it. From top to bottom it shows what became of the sent command, a
-retry that is held back and what the task takes.
+[offer of commands](#the-offer-of-commands) and `open`. A card of Decisions uses it without `open`, the reply box of
+[the conversation](#the-conversation) and the third pane of [Repositories](#the-page-repositories) with it. From top to
+bottom it shows what became of the sent command, a retry that is held back and what the task takes.
 
 | The offer | What the box shows |
 |---|---|
@@ -607,7 +641,8 @@ other kinds. When the offer took nothing for a while, the form can come back ope
 #### The stop bar
 
 `cade-stop-bar` in `src/app/shared/stop-bar.ts` takes the key of a task, an `attempt` and `queued`. It stands in the reply
-box of [the conversation](#the-conversation) and in the side of [the page of a run](#the-page-of-a-run).
+box of [the conversation](#the-conversation), in the side of [the page of a run](#the-page-of-a-run) and in the third pane
+of [Repositories](#the-page-repositories).
 
 It first shows one button, "Stop the agent", or "Stop the task" for a queued task. A click asks before anything is sent.
 
@@ -621,6 +656,56 @@ buttons are disabled while the send is on its way. After a stop that was taken t
 `changed`, on which the page calls `refresh` of its poll. A refusal of the panel stands under the buttons, and so does
 "The panel did not answer. Try again." for a send without an answer. The question stays open over the polls and closes
 when a poll brings another attempt, which also takes the refusal away.
+
+#### The buttons of an item
+
+`cade-item-decision` in `src/app/shared/item-decision.ts` takes the [offer of an item](#what-an-item-takes). The third
+pane of [Repositories](#the-page-repositories) uses it. From top to bottom it shows what became of the last action, the
+sentence of the `hold` and the buttons. It shows nothing when the offer takes none of the kinds below and has no `hold`
+and no `sent`, unless it has to say that a question closed.
+
+| Button | `takes` holds | What a click sends |
+|---|---|---|
+| "Merge pull request" | `merge` | nothing, it opens the question |
+| "Close without a merge" | `close_pull_request` | `close_pull_request` |
+| "Give it to CADE", or "Make it a task" on a finding | `start` | `start` |
+| "Reject the finding" | `reject_finding` | `reject_finding` |
+| "Close the issue" | `close_issue` | `close_issue` |
+
+The question stands in place of the buttons and shows these lines.
+
+1. "Merge pull request #N of the repository into the base branch?"
+2. The title.
+3. The first seven characters of the commit and the link "See the changes on GitHub".
+4. "Its checks passed." or "No check ran on this commit, so nothing checked it."
+5. "The gate put it in the category X.", or "CADE did not review this pull request." without a gate.
+6. With a gate, "The reviewer read this commit." or "The reviewer read an older commit.", and nothing when no reviewer
+   read it.
+7. The reasons of the review, one in a line.
+
+"Yes, merge it" sends `merge` with the `head` and the `baseBranch` that the question shows. "Not now" closes it. The
+question keeps what the offer and the title held at the click, so a newer answer of the poll changes no line of it. A
+newer offer of the same item that takes no `merge`, or that has another head or base branch, closes it. An action of the
+item that starts to wait does that too. "The pull request changed while the question was open. Read it again before you
+merge." then stands in its place, until the next click on one of the buttons. The question does not close while its own
+send is on its way.
+
+| `sent.state` | The pill | With it |
+|---|---|---|
+| `waiting` | "The action waits for the worker" | the name of the action |
+| `done` | "Done on GitHub" | the name, the link "Open the comment" for a comment and "Open on GitHub" otherwise, and "The item shows its new state once the worker has read it again." |
+| `failed` | "Not done" | the name and `sent.error` when there is one |
+
+The name of an action is the text of its button, and "Change the labels" and "Comment" for the other two. A `start` reads
+"Give it to CADE" also on a finding.
+
+The buttons, the label picker and the comment box each send through an `itemSender` of their own, from
+`src/app/shared/item-sender.ts`, which posts to the [action route](#actions-of-an-item). It holds the `form` id and takes a
+new one after every send that was taken, so a send without an answer can go out again as the same request. A refusal
+stands with the part that sent, and a send without an answer puts "The panel did not answer. Try again." there. The
+buttons and chips of that part are disabled while its send is on its way. The comment field is not. After a send that was
+taken, the part emits `changed`, and the buttons of `cade-item-decision` stay away until the next offer. Each of the three
+keeps its sender and what was asked, typed or ticked for one item, so nothing of it reaches another.
 
 #### A text of an agent
 
@@ -1468,6 +1553,8 @@ and the section `Logging`, which mean what they mean for the worker, see
 | A poll of the client is answered 404 | `missing` is true and the shell shows no notice. The page of a task or a run says that there is none, and the page Statistics that there is no such period |
 | The panel refuses a command of the client with a text in `error` | The [command box](#the-command-box) shows that text, and an open form keeps what was typed |
 | A command of the client gets no answer within ten seconds, or a failed one without `error` | The box says "The panel did not answer. Try again." and the same request can go out again with its `form` id. When the first send had written the command after all, a send of that id writes nothing while the task has not moved. It answers 204 with the same text and 409 with another one. A form that comes back, and "Approve the split" after another `sent.since`, send a new id |
+| The panel refuses an action of the client with a text in `error` | The [part that sent it](#the-buttons-of-an-item) shows that text. The question of a merge stays open while the offer still matches it, the comment box keeps its text and the picker its ticks |
+| An action of the client gets no answer within ten seconds, or a failed one without `error` | The part says "The panel did not answer. Try again." and the same request can go out again with its `form` id. When the first send had written the action after all, the second one answers 204 with the same content and 409 with another one |
 | The panel refuses a stop of the client with a text in `error` | The [stop bar](#the-stop-bar) shows that text under its buttons, and the question stays open |
 | A stop of the client gets no answer within ten seconds, or a failed one without `error` | The stop bar says "The panel did not answer. Try again." and the stop can be sent again |
 | The stream of a run ends before its `run-finished` | The client follows the run again after a second |
