@@ -12,11 +12,13 @@ of review alone.
 the new finding of a run, the commit author, the pull request draft, the workspace, its location and the result of
 archiving it, the task spec parser, the secret types, the agent events with the agent telemetry and the agent version,
 the harness version, the domain exceptions, `EnumNames<T>` with the name tables beside their enums (`TaskStateNames`,
-`TaskKindNames`, `TaskSourceNames`, `RunKindNames`, `RunOutcomeNames`, `PullRequestStateNames`, `MergeDecisionNames`,
-`MergeRecommendationNames`, `ReviewApprovalNames`, `FindingSourceNames`, `FindingVerdictNames`, `JobOutcomeNames` and
-`JobProgressNames`), and the run outcome with its rules. The run record is also there, with its four parts
-`RunIdentity`, `RunProvenance`, `AgentTelemetry` and `RunResult`, and so is the `Run` entity that collects the facts of
-one run. `Cade.Application` holds the ports `IAgentCli`, `IRunEvents`, `IRunEventSource`, `IRunOutput`,
+`TaskKindNames`, `TaskSourceNames`, `RunKindNames`, `RunOutcomeNames`, `AgentDocumentOutcomeNames`,
+`PullRequestStateNames`, `MergeDecisionNames`, `MergeRecommendationNames`, `ReviewApprovalNames`, `FindingSourceNames`,
+`FindingVerdictNames`, `JobOutcomeNames` and `JobProgressNames`), and the run outcome with its rules. The run record is
+also there, with its four parts `RunIdentity`, `RunProvenance`, `AgentTelemetry` and `RunResult`, and so is the `Run`
+entity that collects the facts of one run. The folder `Runs/AgentDocuments/` holds `AgentDocumentOutcome`,
+`AgentDocumentLimits`, `PictureName`, `PictureFormat` and `PictureFormats`. `Cade.Application` holds the ports
+`IAgentCli`, `IRunEvents`, `IRunEventSource`, `IRunOutput`,
 `IRunOutputStore`, `IRunRecordStore`, `IRunEvidenceStore`, `IFindingStore`, `IPanelQueries`, `ISpanQueries`,
 `IStatisticsQueries`, `ICommandQueries`, `ISandboxRuntime`, `ISecretStore`, `IWorkspaceStore`, `IWorkspaceGit`, `IPackageLockReader`,
 `IHarness`, `ICommitAuthorSource`, `IRepositoryHost`, `ISchemaMigrator`, `ITaskQueue`, `IDeliveryLedger`, `IIssueLedger`,
