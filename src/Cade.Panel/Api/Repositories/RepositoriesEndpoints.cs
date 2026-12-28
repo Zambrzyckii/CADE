@@ -5,7 +5,9 @@ using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Repositories.Items;
 using Cade.Domain.Tasks;
+using Cade.Panel.Api.Commands;
 using Cade.Panel.Api.Decisions;
+using Cade.Panel.Api.ItemActions;
 
 namespace Cade.Panel.Api.Repositories;
 
@@ -52,7 +54,8 @@ internal static class RepositoriesEndpoints
     }
 
     public static async Task<IResult> ItemAsync(
-        string owner, string name, int number, IRepositoryCopyQueries copyQueries, IPanelQueries queries, CancellationToken ct)
+        string owner, string name, int number, IRepositoryCopyQueries copyQueries, IPanelQueries queries,
+        ICommandQueries commandQueries, TimeProvider time, CancellationToken ct)
     {
         if (ParsedRepository(owner, name) is not { } repository)
         {
@@ -66,8 +69,38 @@ internal static class RepositoriesEndpoints
         }
 
         var tasks = await TasksOfAsync(queries, [detail.Item], ct);
-        return Results.Ok(ItemResponseDto.For(detail, TaskOf(detail.Item, tasks)));
+        var task = TaskOf(detail.Item, tasks);
+        var sent = await copyQueries.LastSentAsync([detail.Item.Id], ct);
+        var decision = task is null ? null : await queries.FindOpenMergeDecisionAsync(task.Key, ct);
+        var now = time.GetUtcNow();
+        var commands = task is null ? null : await CommandsOfAsync(commandQueries, task, now, ct);
+
+        var offer = ItemOffer.Of(detail.Item, task, decision, sent.GetValueOrDefault(detail.Item.Id), now);
+        return Results.Ok(ItemResponseDto.For(detail, task, offer, commands));
     }
+
+    internal static RepositoryId? ParsedRepository(string owner, string name)
+    {
+        try
+        {
+            return RepositoryId.Parse($"{owner}/{name}");
+        }
+        catch (InvalidInputException)
+        {
+            return null;
+        }
+    }
+
+    internal static async Task<IReadOnlyDictionary<TaskKey, TaskRow>> TasksOfAsync(
+        IPanelQueries queries, IReadOnlyList<CopiedItem> items, CancellationToken ct)
+    {
+        TaskKey[] keys = [.. items.Select(item => item.Task).OfType<TaskKey>().Distinct()];
+        var tasks = await queries.ListTasksAmongAsync(keys, ct);
+        return tasks.ToDictionary(task => task.Key);
+    }
+
+    internal static TaskRow? TaskOf(CopiedItem item, IReadOnlyDictionary<TaskKey, TaskRow> tasks) =>
+        item.Task is { } key ? tasks.GetValueOrDefault(key) : null;
 
     private static RepositoryId RepositoryOf(WaitingItem item) =>
         item is WaitingItem.Finding finding ? finding.Repository : WaitingCards.TaskOf(item)!.Repository;
@@ -89,26 +122,10 @@ internal static class RepositoriesEndpoints
         _ => null,
     };
 
-    private static RepositoryId? ParsedRepository(string owner, string name)
+    private static async Task<CommandOfferDto?> CommandsOfAsync(
+        ICommandQueries commandQueries, TaskRow task, DateTimeOffset now, CancellationToken ct)
     {
-        try
-        {
-            return RepositoryId.Parse($"{owner}/{name}");
-        }
-        catch (InvalidInputException)
-        {
-            return null;
-        }
+        var sent = await commandQueries.LastSentAsync([task.Key], ct);
+        return CommandOffer.Of(task, sent.GetValueOrDefault(task.Key), now);
     }
-
-    private static async Task<IReadOnlyDictionary<TaskKey, TaskRow>> TasksOfAsync(
-        IPanelQueries queries, IReadOnlyList<CopiedItem> items, CancellationToken ct)
-    {
-        TaskKey[] keys = [.. items.Select(item => item.Task).OfType<TaskKey>().Distinct()];
-        var tasks = await queries.ListTasksAmongAsync(keys, ct);
-        return tasks.ToDictionary(task => task.Key);
-    }
-
-    private static TaskRow? TaskOf(CopiedItem item, IReadOnlyDictionary<TaskKey, TaskRow> tasks) =>
-        item.Task is { } key ? tasks.GetValueOrDefault(key) : null;
 }
