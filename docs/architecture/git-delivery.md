@@ -679,6 +679,12 @@ GitHub answers 405 to a merge that it cannot carry out and 409 when `head` is no
 [guard](#failures-of-github) turns both into `StateChangedException`. An answer whose `Merged` is false throws
 `StateChangedException` with the message of the answer.
 
+A merge from the outbox checks more than GitHub does. `MergePullRequestHandler` merges only an open pull request that the
+account of the token opened and that is no draft. Its head and base branch must be those of the payload, CADE must not
+hold its task, and the checks of the commit must have passed or not exist. The head of the payload is sent as `Sha`, so
+GitHub refuses the merge when a commit arrived in the meantime. The call names no base branch, so only the handler
+compares it, before the call. The order of the checks and their refusals are under [Outbox](outbox.md#handlers).
+
 No call replaces the labels of an item as a set. Octokit does not escape a label name in the address of a removal, so
 `GitHubItemWrites` passes `Uri.EscapeDataString` of the name. A 404 to one removal counts as removed. After the last
 removal the adapter reads the item once and compares the removed names with its labels without regard to case.

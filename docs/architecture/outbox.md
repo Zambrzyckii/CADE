@@ -8,8 +8,8 @@ state change. `OutboxDispatcher` later runs the action. A crash between the call
 and each handler is written so that a second run changes nothing. This page describes the types the actions are made of,
 the dispatcher, the handlers and the retries. At this commit the task queue stores the actions in the transaction of a
 state change, see [Task queue](task-queue.md#transitions-and-the-outbox), and the dispatcher and the handlers of the
-nine action types exist. `TaskPipeline` writes the push, the pull request and the three gate actions in the transition of a task to `delivering`,
-see [Task pipeline](task-pipeline.md#delivery-actions). The issue ledger writes the `create_issue` actions of a split
+eleven action types exist. `TaskPipeline` writes the push, the pull request and the three gate actions in the transition
+of a task to `delivering`, see [Task pipeline](task-pipeline.md#delivery-actions). The issue ledger writes the `create_issue` actions of a split
 that the owner approved, see [Intake](intake.md#issues-cade-creates), and `TaskPipeline` writes the one of a proposed epic in
 the transition of an oversized issue task to `needs_human`, see [Intake](intake.md#the-proposed-epic). The finding store writes
 the one of a filed finding with the verdict of the triage, see [Intake](intake.md#the-filed-finding). `EpicLifecycle` writes the
@@ -25,7 +25,7 @@ commit no part of CADE writes such an action.
 
 ### Action types
 
-`OutboxActionType` in `src/Cade.Application/Outbox/OutboxActionType.cs` has nine values.
+`OutboxActionType` in `src/Cade.Application/Outbox/OutboxActionType.cs` has eleven values.
 
 | Type | Key name | What it does |
 |---|---|---|
@@ -38,6 +38,8 @@ commit no part of CADE writes such an action.
 | `CloseIssue` | `close_issue` | posts a comment on an issue and closes it |
 | `PostCommand` | `post_command` | posts a command of the owner as a comment on an issue or a pull request |
 | `CloseIssueSilently` | `close_issue_silently` | closes an issue and posts nothing |
+| `MergePullRequest` | `merge_pull_request` | merges a pull request with a merge commit at one commit |
+| `ClosePullRequest` | `close_pull_request` | closes a pull request without a merge |
 
 `OutboxActionTypes.KeyName` gives the key name, which is the spelling in an idempotency key. It returns the name of
 `OutboxActionTypeNames` in `src/Cade.Application/Outbox/`, the table that also spells the type in the database.
@@ -61,6 +63,8 @@ optional `OutboxPurpose`. The payload is an `object` there, and the type says ho
 | `CloseIssuePayload` | `Repository`, `Number` (an `IssueNumber`), `Comment` without the marker |
 | `PostCommandPayload` | `Repository`, `Number` (the `IssueNumber` of the issue or the pull request), `Kind` (an `OwnerCommandKind`), `Text` without the marker |
 | `CloseIssueSilentlyPayload` | `Item`, a `RepositoryItemId` with the repository and the number |
+| `MergePullRequestPayload` | `Item`, `Head` (a `CommitId`, the commit that the merge is for) and `BaseBranch` |
+| `ClosePullRequestPayload` | `Item` |
 
 `IssueTarget` names where a label or a comment goes. `IssueTarget.Issue(number)` names an issue and
 `IssueTarget.PullRequestFor(head)` names the open pull request of an agent branch, which the handler finds by its head.
@@ -107,7 +111,7 @@ It reads the JSON back through `Parse` of each value object, so a payload edited
 cannot bypass their rules. `Deserialize` takes the idempotency key of the row and throws `StoredDataException` with the
 table `outbox_actions`, that key and the reason for a branch that does not start with `agent/`, a `null` document, a
 document with a missing field or any other value it cannot read. `Serialize` throws `InvalidOperationException` that
-names the type for any object that is not one of the ten payload records.
+names the type for any object that is not one of the twelve payload records.
 
 ### Labels CADE writes
 
@@ -235,6 +239,8 @@ the task row and not the slug.
 | `CreateIssue` of the second child of a split | `task/42/attempt/1/create_issue/child-2` |
 | `CreateIssue` of the proposed epic of an oversized task | `task/42/attempt/1/create_issue/proposal` |
 | `CloseIssueSilently` of an item | `item/acme/widgets/7/close_issue_silently/form-7f3b2c1a-9d4e-4f6b-8a2c-1e5d9b7c3a10` |
+| `MergePullRequest` of an item | `item/acme/widgets/8/merge_pull_request/form-7f3b2c1a-9d4e-4f6b-8a2c-1e5d9b7c3a10` |
+| `ClosePullRequest` of an item | `item/acme/widgets/8/close_pull_request/form-7f3b2c1a-9d4e-4f6b-8a2c-1e5d9b7c3a10` |
 | `CloseIssue` of an epic | `task/42/attempt/1/close_issue/children-merged` |
 | `PostComment` on an epic for a child closed without a merge | `task/42/attempt/1/post_comment/child-closed-claushh-issue-12` |
 | `PostComment` on an epic for the children that are not confirmed as opened | `task/42/attempt/1/post_comment/children-unopened` |
@@ -370,7 +376,7 @@ It rebuilds `IssueCreated`, `CommentPosted` or `PullRequestOpened` from the fiel
 ### Handlers
 
 `IOutboxHandler` has the `Type` it serves and `ExecuteAsync(action, secrets, ct)`, which must be safe to run again after
-a crash at any point. `AddCadeApplication` registers one handler for each of the nine types.
+a crash at any point. `AddCadeApplication` registers one handler for each of the eleven types.
 
 | Handler | What it does | Why a second run is safe |
 |---|---|---|
@@ -383,6 +389,8 @@ a crash at any point. `AddCadeApplication` registers one handler for each of the
 | `CloseIssueHandler` | posts the comment of the payload with the hidden marker of the idempotency key, closes the issue and returns `OutboxResult.Done` | a closed issue is left alone and the marker is searched first, see below |
 | `PostCommandHandler` | checks the text, then posts it with the hidden command marker of the idempotency key on the number of the payload and returns the comment id in `OutboxResult.CommentPosted` | the marker is searched first, see below |
 | `CloseIssueSilentlyHandler` | reads the item, closes an open issue without a comment and returns `OutboxResult.Done` | a closed issue is left alone, see below |
+| `MergePullRequestHandler` | reads the item, checks it against the payload, the task of the pull request and the checks of the commit, merges it and returns `OutboxResult.Done` | a pull request that is merged with the head of the payload is done, see below |
+| `ClosePullRequestHandler` | reads the item, closes an open pull request and returns `OutboxResult.Done` | a closed pull request is left alone, see below |
 
 `IssueTargetResolver` in `src/Cade.Application/Outbox/Issues/IssueTargetResolver.cs` turns the `IssueTarget` of a label or
 comment payload into a number. An issue target is that number. A pull request target is the number of the open pull
@@ -457,6 +465,37 @@ closes the issue.
    with `ItemRefusals.Gone`.
 2. A pull request throws it with `ItemRefusals.NotAnIssue`.
 3. A closed issue is done. An open one is closed with `IRepositoryHost.CloseIssueAsync`, and no comment is posted.
+
+`MergePullRequestHandler` (`src/Cade.Application/Outbox/PullRequests/MergePullRequestHandler.cs`) does these steps. Each
+refusal is an `OutboxRefusedException` with a sentence of `ItemRefusals`.
+
+1. It reads the item with `IItemHost.FindItemAsync`. An item that GitHub no longer has is refused with `Gone`. An issue,
+   and a pull request without its detail, is refused with `NotAPullRequest`.
+2. A pull request that is merged and whose head is the commit of the payload is done. One that is merged with another
+   head, or closed, is refused with `NoLongerOpen`.
+3. An author other than the account of the token, which `IRepositoryHost.IdentityAsync` gives, is refused with
+   `OtherAccount`. The two are compared by id.
+4. A draft is refused with `Draft`, a head other than the one of the payload with `HeadMoved`, and a base branch other
+   than the one of the payload with `BaseChanged`.
+5. It asks `IDeliveryLedger.FindTaskStateAsync` for the task of the pull request. A task that
+   `PullRequestHolds.HeldByCade` holds is refused with `CadeWorks`. It holds a task that is `Queued`, `Delivering` or in
+   a leased state. A pull request without a task is not held.
+6. Only now it reads the checks of the commit with `IItemHost.ChecksOfAsync`. Checks that cannot be read, which is an
+   `UnavailableException`, are refused with `ChecksNotRead`, failed ones with `ChecksFailed` and running ones with
+   `ChecksRunning`. A commit without a check passes.
+7. It merges with `IItemHost.MergePullRequestAsync` and the head of the payload. A `StateChangedException` of that call
+   becomes a refusal with `GitHubRefused`, a space and the message of the exception.
+
+A `TransientException` passes at every step, so the action is tried again.
+
+`ClosePullRequestHandler` (`src/Cade.Application/Outbox/PullRequests/ClosePullRequestHandler.cs`) does these steps.
+
+1. It reads the item with `IItemHost.FindItemAsync`. An item that GitHub no longer has is refused with `Gone`, and an
+   issue with `NotAPullRequest`.
+2. A merged pull request is refused with `AlreadyMerged`. A closed one is done.
+3. A pull request whose task `PullRequestHolds.HeldByCade` holds is refused with `CadeWorks`.
+4. It closes the pull request with `IItemHost.ClosePullRequestAsync`. It does not check the author, so a pull request
+   of another account is closed too.
 
 `CommentText` in `src/Cade.Application/Intake/PostedComments/CommentText.cs` prepares text that CADE did not write, such
 as the agent's question, check output or a patch. `Fenced(text, info)` puts the text in a fenced block whose fence is
@@ -555,12 +594,14 @@ actions run. `EpicLifecycle` names the children of the failed and the skipped ac
 | Class | What it covers |
 |---|---|
 | `OutboxKeysTests` | the key with and without a purpose, the refusal of a purpose that breaks the grammar by `OutboxPurpose.For`, the key of an issue, the key of an item with its repository in lower case, the unchanged key of every purpose builder and fixed purpose, and the marker text |
-| `OutboxPayloadCodecTests` | the round trip of a push, a pull request, a comment and a remove labels payload, a fast forward push, a push without the flag read as `Force`, a stored `fastForwardOnly` read as its `PushMode`, an update pull request payload, a command of the kind `fix`, a silent close with the configured spelling of its repository, both pull request payloads with their stored JSON, a pull request payload without `updateOnly` read as `OpenPullRequestPayload`, a tampered branch, a missing field, a `null` document, an unknown payload type, the refusal of the label `agent` and a NUL character in a comment body written as U+FFFD |
+| `OutboxPayloadCodecTests` | the round trip of a push, a pull request, a comment and a remove labels payload, a fast forward push, a push without the flag read as `Force`, a stored `fastForwardOnly` read as its `PushMode`, an update pull request payload, a command of the kind `fix`, a silent close, a merge and a close of a pull request with the configured spelling of their repository, both pull request payloads with their stored JSON, a pull request payload without `updateOnly` read as `OpenPullRequestPayload`, a tampered branch, a missing field, a `null` document, an unknown payload type, the refusal of the label `agent` and a NUL character in a comment body written as U+FFFD |
 | `OutboxIssueActionsTests` | against `cade-postgres`. Issue actions are written once per key and run in `seq` order, task actions outside a lease need the expected state and follow the highest `seq`, concurrent writers never share a `seq`, an issue action completes without touching a task, and a failed issue action skips nothing else |
 | `PostgresOutboxStoreTests` | against `cade-postgres` with the Postgres trait. A task write for a task that moved on returns `TaskMovedOn` with the current state and writes nothing, and a `post_command` that fails for good leaves the label action behind it `pending` and its task `delivering` |
 | `ItemOutboxTests` | against `cade-postgres` with the Postgres trait. An action of an open item is written once, a stored key answers before the item is read, an item that is not open takes no action, a second action waits for the first and follows once that ended, and a claimed action carries its item and its wait |
 | `ItemActionRunnerTests` | against `cade-postgres` with the Postgres trait. A late action is refused without its handler, the item is read again after a result and after a refusal, a retry reads nothing, an item that is gone leaves the copy, and a failed reading does not change the result |
 | `CloseIssueSilentlyHandlerTests` | an open issue is closed without a comment, a second run changes nothing, and a pull request and a missing item are refused |
+| `MergePullRequestHandlerTests` | a pull request of the account of the token is merged at the commit of the payload, also without a check, and once when the handler runs twice. It is refused when it was merged at another commit or closed, when another account opened it, when it is a draft, when its head or base branch is not that of the payload, while CADE holds its task, when its checks failed, run or cannot be read and when GitHub refuses the merge, and an issue and a missing item are refused |
+| `ClosePullRequestHandlerTests` | an open pull request is closed, a second run changes nothing, and a merged pull request and one whose task CADE holds are refused |
 | `EnumNamesTests` | the round trip and the spelling of the outbox type names |
 | `OutboxDispatcherTests` | against `cade-postgres` with the Postgres trait. A pending action runs once and is marked done, a later action waits for the earlier one, the last action delivers the task and records the pull request and the pushed sha, an update-only completion that leaves a closed `merge_state` closed, a plain completion after a close that sets it back to `open`, an action of an older attempt that changes no column of the task, the git directory is released, a failure backs off, unreadable secrets back off without running the handler, the fifth failure fails the task and skips the rest, a missing handler and an unreadable payload fail at once, an error text and the log never hold a token, a crash after the GitHub call does not repeat the side effect, two dispatchers never run the same action, a cancelled dispatch counts no attempt, a refused action and a `StateChangedException` fail without a retry, a forced push that the remote rejects fails without a retry through the real handler, a `TransientException` backs off while the other three categories fail at once, a comment id is stored in the result, `Done`, `PullRequestOpened` and `CommentPosted` each complete the claim with their result document, the workspaces in use are those of `delivering` and `needs_human` tasks, an action of an item that waited too long goes through the runner and ends as refused, and a delivery continues a readable stored trace and still runs with a `traceparent` that cannot be read |
 | `OutboxRetryPolicyTests` | the backoff of 10, 20, 40 and 80 seconds and no retry after the fifth failure |
