@@ -293,7 +293,7 @@ public sealed class OutboxPayloadCodecTests
         Assert.Equal(
             "The outbox_actions row key-1 cannot be read, its payload is invalid: "
             + "Label 'agent' is invalid, it must be 1 to 50 characters with no control character, no line break and no space "
-            + "at either end, and no label of CADE.",
+            + "at either end, neither a single dot nor two dots, and no label of CADE.",
             error.Message);
     }
 
