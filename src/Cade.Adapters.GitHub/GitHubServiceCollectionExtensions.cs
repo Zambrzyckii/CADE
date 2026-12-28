@@ -1,3 +1,4 @@
+using Cade.Adapters.GitHub.Items;
 using Cade.Application;
 using Cade.Application.Composition;
 using Cade.Application.Ports.Repositories;
@@ -13,6 +14,7 @@ public static class GitHubServiceCollectionExtensions
         services.AddValidatedOptions<GitHubOptions, GitHubOptionsValidator>(configuration, GitHubOptions.SectionName);
 
         services.AddSingleton<IRepositoryHost, GitHubRepositoryHost>();
+        services.AddSingleton<IItemHost, GitHubItemHost>();
         return services.AddRequiredSecret(GitHubSecretKeys.Token);
     }
 }
