@@ -132,7 +132,7 @@ folder of `src/Cade.Application/Runs/Kinds`, one `AddRunKind<T>` line each.
 
 | Definition | Serves | Records | Profile | Prompt kind | Shape | Steps |
 |---|---|---|---|---|---|---|
-| `ImplementKind` | `ImplementRequest` | `RunKind.Implement` | `Cade:Agent` | `Implement` | workspace and sidecars, no answer, no skill | the five below |
+| `ImplementKind` | `ImplementRequest` | `RunKind.Implement` | `Cade:Agent` | `Implement` | workspace and sidecars, no answer, no skill | the six below |
 | `FixKind` | `FixRequest`, `ContinueRequest` | `RunKind.Fix` | `Cade:Agent` | `Fix`, `Continue` | as `ImplementKind` | the list of `ImplementKind` |
 | `ReviewKind` | `ReviewRequest` | `RunKind.Review` | `Cade:Review` | `Review` | no workspace, no sidecars, the answer `Verdict`, the review skill required | `AnswerStep` |
 | `PlanKind` | `PlanRequest` | `RunKind.Plan` | `Cade:Plan` | `Plan` | workspace, no sidecars, the answer `Split`, the plan skill required | `CreateWorkspaceStep`, `AnswerStep` |
@@ -145,11 +145,12 @@ The steps of `ImplementKind` are these.
 |---|---|---|
 | 1 | `CreateWorkspaceStep` | `BranchMoved` when the branch of a continued pull request no longer exists on the remote, when it no longer holds the last pushed commit because the mirror does not know that commit or the tip is neither that commit nor a descendant of it, or when git cannot find a branch, commit or object while the workspace store creates the workspace, see [Continuing a pull request](#continuing-a-pull-request) |
 | 2 | `RunAgentStep` | `TimedOut`, or `AgentFailed` when the agent did not finish cleanly |
-| 3 | `CommitChangesStep` | `NoChanges` when the tree equals the base |
-| 4 | `ScanCommitStep` | `SecretDetected` |
-| 5 | `FinishCommittedStep` | `Committed` |
+| 3 | `KeepDocumentStep` | Nothing. It records how a [document of the agent](run-records.md#the-document-of-an-agent) ended |
+| 4 | `CommitChangesStep` | `NoChanges` when the tree equals the base |
+| 5 | `ScanCommitStep` | `SecretDetected` |
+| 6 | `FinishCommittedStep` | `Committed` |
 
-`FixKind` takes the very list of `ImplementKind`, so a fix run has the same five steps. `CreateWorkspaceStep` starts the
+`FixKind` takes the very list of `ImplementKind`, so a fix run has the same six steps. `CreateWorkspaceStep` starts the
 workspace with the `Origin` of the request, `WorkspaceOrigin.FromWorkspace` at the head commit of the attempt for a
 `FixRequest`, and `FromBranch` at the branch of the open pull request for a `ContinueRequest`, see
 [Agent run](agent-run.md#fix-runs). A request without an origin is a bug there, and the step
@@ -899,7 +900,8 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 | `Environment_failure_takes_its_category_path` | a failing first stage requeues a `TransientException` and gives `needs_human` with the message for a `StateChangedException`, an `UnavailableException` and a `StoredDataException` |
 | `Fake_agent_in_docker_reaches_delivering` | the same success path against the containers, with five actions, a verifier run and a review run, the implement row holding `verification` passed, and no container or network of the run left. It needs the fake Claude image and the proxy container |
 | `Steps_of_the_run_kind_run_in_order` and `Missing_step_list_throws` | `RunPipeline` runs the steps of the definition that serves the request and throws `No run kind definition is registered for FixRequest.` when there is none |
-| `Fix_and_review_lists_are_registered` | `AddCadeApplication` registers six definitions, the fix definition with the same five steps as the implement definition and the review definition with `AnswerStep` only |
+| `Fix_and_review_lists_are_registered` | `AddCadeApplication` registers six definitions, the fix definition with the same six steps as the implement definition and the review definition with `AnswerStep` only |
+| `Only_implement_and_fix_lists_keep_a_document` | the registered definitions of `RunKind.Implement` and `RunKind.Fix` hold one `KeepDocumentStep`, right behind `RunAgentStep` and before `CommitChangesStep`, and no other definition holds one |
 | `Read_only_kind_list_has_no_commit_scan_or_push_step` | the registered definitions of `RunKind.Plan`, `RunKind.Sweep` and `RunKind.Triage` hold no `CommitChangesStep`, `ScanCommitStep` or `FinishCommittedStep`, and their shapes ask for no sidecars |
 | `Body_names_the_runtime` and `Body_lists_step_notes_after_the_record` | the runtime row and the note rows of the pull request body |
 | `Note_with_a_pipe_cannot_break_the_table` | a `\|` and a line break in a trusted note give one row of the table |

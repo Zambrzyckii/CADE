@@ -373,6 +373,7 @@ so the prompt takes that text and the fix run never reads the handoff store. `Fi
 | `RunPreparation` | Renders `fix.md` with a `FixPrompt`, which adds `{{failure}}` and `{{handoff}}` to the task values |
 | `CreateWorkspaceStep` | Passes `FixRequest.Origin`, which is `WorkspaceOrigin.FromWorkspace(fix.Source, fix.Commit)`, in the `WorkspaceRequest`. The store clones the new workspace from the orchestrator git directory of the head run, at its agent branch, and checks that it is at the head commit |
 | `RunAgentStep` | Runs the agent with the agent profile, a new handoff folder and the sidecars of the project, as for an implement run |
+| `KeepDocumentStep` | Keeps a copy of the [document of the agent](run-records.md#the-document-of-an-agent), as for an implement run. A run whose agent failed or ran out of time never reaches this step, so it keeps no document |
 | `CommitChangesStep` | Commits what the agent changed. The parent of the new commit is the head commit, because the workspace starts there |
 | `ScanCommitStep` | Scans the commit for secrets, as for an implement run |
 | `FinishCommittedStep` | Ends the run with `Committed` |

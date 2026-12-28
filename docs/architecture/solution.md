@@ -34,7 +34,7 @@ holds `PostCommandHandler` with its `PostCommandPayload`, and `CommandMarker`, t
 `RunService`, `RunPreparation`, `RunPipeline`, `RunFinalizer` and `ProvenanceFactory`, the types they pass around
 (`RunRequest` with its cases `ImplementRequest`, `FixRequest`, `ContinueRequest`, `ReviewRequest`, `PlanRequest`,
 `SweepRequest` and `TriageRequest`, `PreparedRun`, `RunPreparationResult`, `RunServiceResult`, `RunContext`, `RunReport`
-and `StepResult`), and the seven steps that implement `IRunStep`. The folder `Runs/Events/` holds what turns a run into
+and `StepResult`), and the eight steps that implement `IRunStep`. The folder `Runs/Events/` holds what turns a run into
 [run events](run-events.md). The folder `Panel/LiveView/` holds `RunEventLog` with its `RunSummary`, which keeps the run
 events of the newest runs in memory, and `NoRunEventSource`, see [Run events](run-events.md#reading-the-stream). It also
 holds `LiveRuns`, and the folder `Panel/` holds the rows of `IPanelQueries`, see [Panel](panel.md). The folder
