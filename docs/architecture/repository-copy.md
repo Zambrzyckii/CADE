@@ -168,14 +168,15 @@ hour. The user of the token is asked once for each token in the life of the proc
 
 `IRepositoryCopyQueries` in `src/Cade.Application/Ports/Panel/IRepositoryCopyQueries.cs` reads the copy.
 `PostgresRepositoryCopyQueries` in `src/Cade.Adapters.Postgres/Panel/Items/` implements it with the statements of
-`CopyQuerySql`, and `AddPostgres` registers it. It writes nothing. The records of the port are in
-`src/Cade.Application/Panel/Items/`.
+`CopyQuerySql`, and `AddPostgres` registers it. The statements of the actions of an item are in `SentActionSql`, which
+reads `outbox_actions`. The port writes nothing. The records of the port are in `src/Cade.Application/Panel/Items/`.
 
 | Type | What it holds |
 |---|---|
 | `CopiedRepository` | a repository with its base branch and owner, the times of its last reading and failure, the failure and the numbers of its open issues and pull requests |
 | `CopiedItem` | an item without its text, with its checks, its task and what is known of its finding |
 | `CopiedItemDetail` | a `CopiedItem`, its text and the labels of its repository |
+| `SentItemAction` | an outbox action of an item with its type and the last write of its row, as one of `Waiting`, `Done` with the id of a comment and `Failed` with its error |
 
 ### The contract of the read port
 
@@ -201,6 +202,19 @@ A repository is matched without regard to case here too.
 
 - It gives the item with its text and the labels of its repository, or null when the copy has no such item.
 - The labels include those of CADE.
+
+`LastSentAsync(items, ct)`
+
+- It gives for each of the items the action with the highest `seq`, and no entry for an item without an action.
+- A key of the answer is the id that the caller gave, also when its repository is spelled otherwise than in the copy.
+- A `skipped` action comes as `Failed`.
+- Only a `Done` action of a comment carries the id of a comment, and such an action without one throws `StoredDataException`.
+- An empty list gives an empty answer.
+
+`FindSentAsync(item, type, purpose, ct)`
+
+- It gives the action with the key of `OutboxKeys.ForItem`, also when later actions of the item came after it.
+- It gives null when no action with that key is stored.
 
 A `CopiedItem` follows these rules.
 

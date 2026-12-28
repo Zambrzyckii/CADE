@@ -57,7 +57,8 @@ holds `LiveRuns`, and the folder `Panel/` holds the rows of `IPanelQueries`, see
 [Run records](run-records.md#the-document-of-an-agent). The folder
 `Panel/Commands/` holds `SentCommand` and `TaskNote`, which `ICommandQueries` returns, see
 [Panel](panel.md#what-is-read-of-commands). The folder
-`Panel/Items/` holds `CopiedRepository`, `CopiedItem` and `CopiedItemDetail`, which `IRepositoryCopyQueries` returns, see
+`Panel/Items/` holds `CopiedRepository`, `CopiedItem`, `CopiedItemDetail` and `SentItemAction`, which
+`IRepositoryCopyQueries` returns, see
 [Repository copy](repository-copy.md#the-read-port). The folder
 `Runs/Kinds/` holds `RunKindDefinition`, `RunKindShape`, `SkillNeed` and one sub-folder for each kind, where its
 definition stands beside its requests. The definitions are `ImplementKind` in `Implement/`, `FixKind` in `Fix/`, `ReviewKind` in
@@ -114,8 +115,10 @@ headers of an answer, the index page and what an exception may become, and the f
 API, `GitHubLinks`, which belongs to no page, `Timelines`, which shapes the [timeline](panel.md#the-timeline) of an
 attempt and of a night, `Commands`, which holds the two writes and the offer of commands, see
 [Commands and the stop](panel.md#commands-and-the-stop), `Repositories`, which holds the
-[routes of the repository copy](panel.md#the-routes-of-the-repositories), and one folder for each page with its handlers
-and the records of its answers. The hub is in `Api/Runs`. It is an ASP.NET Core application and declares no package, because the framework comes with the runtime.
+[routes of the repository copy](panel.md#the-routes-of-the-repositories), `ItemActions`, which holds what an item takes
+and the write of its [actions](panel.md#actions-of-an-item), and one folder for each page with its handlers and the records
+of its answers. The hub is in `Api/Runs`. It is an ASP.NET Core application and declares no package, because the framework
+comes with the runtime.
 
 ### Module extensions
 

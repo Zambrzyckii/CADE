@@ -30,7 +30,9 @@ type exists today.
   text that a log gets for an exception. `Api/` holds the route table of the API, `GitHubLinks`, which belongs to
   no page, `Timelines/`, which the task page and the Night page share, `Commands/`, which holds the two writes and the
   offer of commands that the Decisions page and the task page share, `AgentDocuments/`, which holds the routes of a
-  document of an agent, `Repositories/`, which holds the routes of the repository copy, and one folder for each page,
+  document of an agent, `Repositories/`, which holds the routes of the repository copy, `ItemActions/`, which holds the
+  write of an action of an item and what an item takes, which the Repositories page and the Decisions page share, and one
+  folder for each page,
   which are `Now/`, `Decisions/`, `Agents/`, `Nights/`, `Tasks/`,
   `Runs/` and `Statistics/`. A page folder holds the handlers of its routes, the records of its answers and the rules
   that fill them, and the hub is in `Api/Runs/`. `Client/` holds the Angular application, see

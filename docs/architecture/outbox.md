@@ -18,8 +18,8 @@ the one of a filed finding with the verdict of the triage, see [Intake](intake.m
 review round with the move of the task, see [Task queue](task-queue.md#review-rounds). `OutboxDispatcherService` calls the dispatcher in a loop, see
 [Worker](worker.md#outbox-dispatcher).
 The panel writes the `post_command` action of a command of the owner, see [Panel](panel.md#commands-and-the-stop).
-An action can also belong to an item of a watched repository, see [Actions of an item](#actions-of-an-item). At this
-commit no part of CADE writes such an action.
+An action can also belong to an item of a watched repository, see [Actions of an item](#actions-of-an-item). The panel
+writes such an action for the owner, see [Panel](panel.md#actions-of-an-item).
 
 ## How it works
 
@@ -261,8 +261,8 @@ the task row and not the slug.
 | `PostComment` on an epic for a child closed without a merge | `task/42/attempt/1/post_comment/child-closed-claushh-issue-12` |
 | `PostComment` on an epic for the children that are not confirmed as opened | `task/42/attempt/1/post_comment/children-unopened` |
 
-The panel gives a command the purpose `form-<id>`, with the id of the form that sent it, so a form that is sent twice
-writes one action.
+The panel gives a command and an action of an item the purpose `form-<id>`, with the id of the form that sent it, so a
+form that is sent twice writes one action.
 
 `OutboxKeys.ForItem(item, type, purpose)` builds `item/<repository in lower case>/<number>/<key name>/<purpose>` from a
 `RepositoryItemId`, and the purpose is required.
@@ -529,9 +529,9 @@ A `TransientException` passes at every step, so the action is tried again.
 Step 3 stands before step 4, so a second run after a close still ends with the comment of the first one.
 
 `OwnerCommentText.Compose` (`src/Cade.Application/Outbox/Comments/OwnerCommentText.cs`) prepares the text of such a
-comment, and no part of CADE calls it yet. It trims the text. It refuses an empty text, one that holds
-`OutboxMarker.Prefix`, one over `OwnerComment.MaxTextBytes` of 8 KiB and one that `OwnerComment.Parse` does not read as a
-`PlainComment`, so a command does not travel this way.
+comment, and the [route of the panel](panel.md#actions-of-an-item) calls it. It trims the text. It refuses an empty text,
+one that holds `OutboxMarker.Prefix`, one over `OwnerComment.MaxTextBytes` of 8 KiB and one that `OwnerComment.Parse` does
+not read as a `PlainComment`, so a command does not travel this way.
 
 `ChangeLabelsHandler` (`src/Cade.Application/Outbox/Labels/ChangeLabelsHandler.cs`) does these steps.
 

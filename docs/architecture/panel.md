@@ -38,7 +38,8 @@ address. A `Kestrel` section of the settings is not read.
 The host also adds
 routing and SignalR, and maps the routes of the [API](#the-api) and the [hub](#the-hub). The panel never resolves the store
 of `secrets.env`, so it starts without that file. It holds no token and never calls GitHub. It writes to Postgres only for
-the two routes of [Commands and the stop](#commands-and-the-stop), and it applies no migration. `AddPanel` also sets
+the two routes of [Commands and the stop](#commands-and-the-stop) and the route of
+[Actions of an item](#actions-of-an-item), and it applies no migration. `AddPanel` also sets
 `ThrowOnBadRequest` of `RouteHandlerOptions` to false, so that a body that cannot be read answers 400 in every environment.
 
 `RunEventReaderService` in `src/Cade.Panel/Hosting/RunEventReaderService.cs` appends every event of
@@ -775,7 +776,7 @@ port, `IStatisticsQueries`, gives the facts of the Statistics page, see
 [the route of the Statistics page](#the-statistics-page) sums them. The fourth port, `ICommandQueries`, gives the command
 that was sent for a task, the text of a sent form and the notes of a task, see
 [What is read of commands](#what-is-read-of-commands). The fifth port, `IRepositoryCopyQueries`, gives the repositories
-and items of the [repository copy](repository-copy.md#the-read-port).
+and items of the [repository copy](repository-copy.md#the-read-port) and the last [action of an item](#actions-of-an-item).
 
 A read that needs more than one statement and compares their results runs them in one `REPEATABLE READ` transaction, so
 all of them see the database as it was at one moment. That is so for the nights, for what waits, for one task and for the
@@ -792,6 +793,7 @@ facts of the Statistics page. The evidence of a failed task is read after that t
 | `ListTasksAsync` | the tasks whose state changed last by `tasks.state_since`, the last change first | `tasks`, `issues`, `runs` and `decisions` |
 | `ListTasksAmongAsync` | those of the given tasks that exist, in the order of `ListTasksAsync` | `tasks`, `issues`, `runs` and `decisions` |
 | `FindTaskAsync` | one task with its text, every run of it, the oldest first, and the text of its pull request, or null | `tasks`, `issues`, `runs`, `decisions` and `outbox_actions` |
+| `FindOpenMergeDecisionAsync` | the `merge` decision of a task that has no answer yet, in whatever state the task is, or null | `decisions` and `runs` |
 | `FindRunAsync` | one run, or null while it works, because its row is written when it ends | `runs`, with `tasks`, `issues` and `jobs` |
 | `EndedAmongAsync` | those of the given runs that have a row | `runs` |
 
@@ -828,7 +830,7 @@ separates `Split` from `HeldChange`.
 |---|---|---|
 | `Question` | the task is in `awaiting_answer` | the task, and the question of the newest run of the current attempt that holds one, with its time and the kind of that run |
 | `Failure` | the task is in `needs_human` | the task, and the failed rungs and the reasons of the reviewer of the current attempt, read with `IRunEvidenceStore.ReadAttemptAsync` |
-| `Merge` | the task is `delivered` and its pull request is open | the task, and of its open `merge` decision the category, the proposal, its time and the reasons of the verdict of its run |
+| `Merge` | the task is `delivered` and its pull request is open | the task, and of its open `merge` decision the category, the proposal, its time, the reasons of the verdict of its run and `reviewed_sha`, the commit that the reviewer read |
 | `Split` | the task is in `awaiting_decision` and has an open `approve_split` decision | the task and the children of the split in the payload of that decision |
 | `HeldChange` | the task is in `awaiting_decision` and has no such decision | the task |
 | `Finding` | a finding has an open `file_finding` decision | the finding with its repository, the reason of the triage, and its issue once the outbox has created it |
@@ -905,8 +907,9 @@ died leaves the task in a leased state, and only the time of the lease tells.
 
 ### The API
 
-`PanelEndpoints` in `src/Cade.Panel/Api/PanelEndpoints.cs` maps these thirteen `GET` routes and the two `POST` routes of
-[Commands and the stop](#commands-and-the-stop). The handler of a `GET` route only reads. It is in the folder of its page
+`PanelEndpoints` in `src/Cade.Panel/Api/PanelEndpoints.cs` maps these thirteen `GET` routes and three `POST` routes, which
+are the two of [Commands and the stop](#commands-and-the-stop) and the one of [Actions of an item](#actions-of-an-item).
+The handler of a `GET` route only reads. It is in the folder of its page
 under `src/Cade.Panel/Api/`, for example `NowEndpoints` in `Now/`. The two [routes of a document](#the-routes-of-a-document)
 and the three [routes of the repositories](#the-routes-of-the-repositories) belong to no page. `AgentDocumentEndpoints`
 in `AgentDocuments/` handles the first two and `RepositoriesEndpoints` in `Repositories/` the other three. The log in the
@@ -915,7 +918,7 @@ table is the `RunEventLog`.
 | Route | Answers | Built from |
 |---|---|---|
 | `/api/now` | `liveEvents`, `brokerConfigured`, the tasks on the line, the number of things that wait and one line for each repository of the newest night | `ListActiveAsync`, `ListNightsAsync` of one night, `ListWaitingAsync`, the log with `EndedAmongAsync`, and `IRunEventSource.IsReachable` and `IsConfigured` |
-| `/api/decisions` | one card for each thing that waits for the owner, the longest wait first, a card of a task with its [offer of commands](#the-offer-of-commands) | `ListWaitingAsync` and `LastSentAsync` |
+| `/api/decisions` | one card for each thing that waits for the owner, the longest wait first, a card of a task with its [offer of commands](#the-offer-of-commands), a merge card and a card of a finding with [what its item takes](#what-an-item-takes) | `ListWaitingAsync`, `ListItemsAmongAsync` and the `LastSentAsync` of both `ICommandQueries` and `IRepositoryCopyQueries` |
 | `/api/agents` | the runs of the last seven days with the lines of their checks, the live ones first and then the newest first | `ListRunsAsync`, the log with `EndedAmongAsync`, `ListActiveAsync` and `ListNightsAsync`, and `ListTasksAsync` for the task of a run without a row |
 | `/api/nights` | the last fourteen nights with their runs, findings and timeline | `ListNightsAsync`, the log and `ListTracesAsync` |
 | `/api/tasks` | the 500 tasks whose state changed last | `ListTasksAsync` |
@@ -926,7 +929,7 @@ table is the `RunEventLog`.
 | `/api/runs/{id}/pictures/{name}` | the bytes of one picture of that copy, or 404 | `FindRunAsync` and `IAgentDocumentStore.FindPicture` |
 | `/api/repositories` | the repositories that have a copy, see [The routes of the repositories](#the-routes-of-the-repositories) | `IRepositoryCopyQueries.ListRepositoriesAsync` and `ListWaitingAsync` |
 | `/api/repositories/{owner}/{name}/lists/{list}/{state}` | one list of one repository, or 404 | `ListRepositoriesAsync`, `ListItemsAsync` and `ListTasksAmongAsync` |
-| `/api/repositories/{owner}/{name}/items/{number}` | one item with its text, or 404 | `FindItemAsync` and `ListTasksAmongAsync` |
+| `/api/repositories/{owner}/{name}/items/{number}` | one item with its text, [what it takes](#what-an-item-takes) and its offer of commands, or 404 | `FindItemAsync`, `ListTasksAmongAsync`, `FindOpenMergeDecisionAsync` and the `LastSentAsync` of both `IRepositoryCopyQueries` and `ICommandQueries` |
 
 An answer is a record in a folder under `src/Cade.Panel/Api/` whose name ends in `Dto`, made of strings, numbers,
 booleans, dates and other such records. A name is written in camelCase and a time in ISO 8601 in UTC. A state, a kind
@@ -1003,6 +1006,8 @@ first, at most `RepositoriesEndpoints.ItemsListed`, which is 500. `cut` is true 
 | `openedBy` | `cade` for a pull request with a task and for an issue of a finding. Otherwise `you` when the owner of the copy opened it and `other` when not |
 | `pullRequest` | `headBranch`, `baseBranch`, `head`, `draft` and `checks`, which is a word of `CommitChecksStatusNames` or null when the checks of the head are not read. It is null for an issue and for a pull request that was never read with its detail |
 | `repositoryLabels` | The labels of the repository without the six labels of CADE, compared without regard to case. `line.labels` holds every label of the item |
+| `offer` | [What the item takes](#what-an-item-takes) |
+| `commands` | [The offer of commands](#the-offer-of-commands) of the task of the item, or null |
 
 All three routes answer 404 when `{owner}/{name}` is no `RepositoryId`. The route of a list also answers 404 for another
 word in `{list}` or `{state}` and for a repository without a copy. The route of an item answers 404 when the copy has no
@@ -1192,11 +1197,11 @@ off.
 
 ### Commands and the stop
 
-Two routes write, and `CommandEndpoints` in `src/Cade.Panel/Api/Commands/CommandEndpoints.cs` handles both. A command is an
-[outbox action](outbox.md). The worker posts it as a comment of the owner, and the issue poller applies it as it applies a
-comment typed on GitHub, see [Intake](intake.md#owner-commands). A stop is one call of `ITaskQueue.StopAsync`, see
-[Task queue](task-queue.md#stop). The panel has no sign-in, so every program of the machine that reaches the port can send
-both.
+Two routes write a command or a stop, and `CommandEndpoints` in `src/Cade.Panel/Api/Commands/CommandEndpoints.cs` handles
+both. A command is an [outbox action](outbox.md). The worker posts it as a comment of the owner, and the issue poller
+applies it as it applies a comment typed on GitHub, see [Intake](intake.md#owner-commands). A stop is one call of
+`ITaskQueue.StopAsync`, see [Task queue](task-queue.md#stop). The panel has no sign-in, so every program of the machine
+that reaches the port can send both.
 
 | Route | Body | When it succeeds |
 |---|---|---|
@@ -1318,6 +1323,110 @@ The line of a task, `TaskLineDto`, has `canStop`, which is `OwnerStop.Takes` of 
 leased states. It has `stoppedByOwner`, which is `OwnerStop.IsStopped` of its state and `reason`, so true for a task in
 `needs_human` with the reason `OwnerStop.Reason`. `/api/tasks`, `/api/tasks/{key}` and `/api/runs/{id}` carry the line.
 
+### Actions of an item
+
+One route writes an action of an item, and `ItemActionEndpoints` in
+`src/Cade.Panel/Api/ItemActions/ItemActionEndpoints.cs` handles it. An item is an issue or a pull request of the
+[repository copy](repository-copy.md). The route stores one [outbox action](outbox.md#actions-of-an-item), and the worker
+carries it out on GitHub. The panel has no sign-in, so every program of the machine that reaches the port can send one.
+
+| Route | Body | When it succeeds |
+|---|---|---|
+| `POST /api/repositories/{owner}/{name}/items/{number}/actions` | `kind`, `text`, `add`, `remove`, `head`, `baseBranch` and `form` | 204, also when the same form is sent again with the same content |
+
+`{owner}/{name}` names a repository in any case. `form` is a UUID in the form `D` that names the filled in form. The route
+needs the own origin and host, see [A request](#a-request). A refusal of the route has the body `{"error": "<words>"}`.
+
+`kind` is a word of `ItemActionKindNames`. A field that the kind does not read is ignored.
+
+| `kind` | Type of the action | What the route reads beside it |
+|---|---|---|
+| `merge` | `merge_pull_request` | `head` and `baseBranch`, which must be those of the copy |
+| `close_pull_request` | `close_pull_request` | nothing |
+| `close_issue` | `close_issue_silently` | nothing |
+| `reject_finding` | `close_issue_silently` | nothing |
+| `comment` | `post_owner_comment` | `text`, which `OwnerCommentText.Compose` trims and checks |
+| `change_labels` | `change_labels` | `add` and `remove`, the names of labels |
+| `start` | `start_issue` | nothing |
+
+| Case | Status | `error` |
+|---|---|---|
+| a `form` that is no UUID | 400 | `This request did not come from a page of the panel.` |
+| no `kind`, or a word that is no kind | 400 | `The panel knows no such action.` |
+| `{owner}/{name}` is no `RepositoryId`, or the copy has no such item | 404 | none |
+| the item does not take the kind, and the copy does not show it as open | 409 | `The copy no longer shows this item as open.` |
+| the item does not take the kind, and another action of it waits | 409 | `Another action waits for this item.` |
+| the item does not take the kind for another reason | 409 | `The item does not take this now.` |
+| a merge whose `head` or `baseBranch` is not that of the copy | 409 | `The pull request changed since the page showed it. Look at it again.` |
+| an empty comment | 400 | `Write the comment first.` |
+| a comment that holds `OutboxMarker.Prefix` | 400 | `The text cannot hold a marker of CADE.` |
+| a comment above 8 KiB | 400 | `The text is too long. A comment takes 8 KiB.` |
+| a comment that `OwnerComment.Parse` does not read as a `PlainComment` | 400 | `CADE would read this text as a command. A command goes through the form of its task.` |
+| no name in `add` and none in `remove` | 400 | `Tick a label to add or to remove first.` |
+| a name that `OwnerLabel` refuses, such as a label of CADE | 400 | `'<name>' is no label that the page can change.` |
+| a name that the repository does not have | 400 | `The repository has no label '<name>'.` |
+| a name in both lists | 400 | `'<name>' cannot be added and removed at once.` |
+| the copy stopped showing the item as open between the read and the write | 409 | `The copy no longer shows this item as open.` |
+| another action of the item was written between the read and the write | 409 | `Another action waits for this item.` |
+| the same form with another content | 409 | `Your first request was already taken, so this one was not sent.` |
+| a body that is no JSON | 400 | none, the framework answers |
+| a content type that is not JSON | 415 | none, the framework answers |
+
+Names of labels are compared without regard to case.
+
+The route reads the item from the copy, its task and its last action. A form that is stored already passes although the
+item takes nothing by now, which `FindSentAsync` finds by the key of the action. Its body is still checked, so a merge
+that is sent again after the head or the base branch moved gets 409, and labels that the repository lost since get 400.
+The key is `OutboxKeys.ForItem` of the item as the copy spells it, the type and the purpose `form-<id>`. Before the write
+the route clears `Activity.Current`, as the route of the commands does.
+
+#### What an item takes
+
+The answer of an item carries `offer`, an `ItemOfferDto`, and so do some cards. `ItemOffer` in
+`src/Cade.Panel/Api/ItemActions/ItemOffer.cs` fills it from the row of the copy, the task of the item and its last action.
+The worker checks again against GitHub, so these rules only keep away a button whose action would be refused.
+
+| Member | What it holds |
+|---|---|
+| `repository`, `number`, `kind`, `title` | the item |
+| `finding` | true for an issue of a finding |
+| `takes` | the words of the kinds that the item takes now |
+| `hold` | a word of `ItemHoldNames` that says why the item takes no `merge` or no `start`, or null |
+| `merge` | for an open pull request that was read with its detail the facts below, else null |
+| `sent` | the last action of the item, see below, or null |
+
+`merge` has `head`, `baseBranch`, `checks`, `gate`, `reviewReasons`, `readThisCommit` and `changesUrl`, the address of the
+files of the pull request on GitHub. `gate` is the category of the open `merge` decision of the task and `reviewReasons`
+are its reasons. `readThisCommit` says whether the reviewer read the head. A pull request whose task has no open `merge`
+decision has no gate, no reasons and a null `readThisCommit`, which is null too when the decision names no commit.
+
+1. An item that is not open takes nothing, and so does an item whose last action waits.
+2. An open pull request takes `comment` and `change_labels`. It takes `close_pull_request` unless
+   `PullRequestHolds.HeldByCade` is true for the state of its task. It takes `merge` when it has no `hold`.
+3. The `hold` of an open pull request is the first of `cade_works`, for such a task, `other_account`, when the owner of the
+   copy did not open it, `draft`, `checks_failed`, `checks_running` and `checks_not_read`.
+4. An open night finding takes `start`, `reject_finding`, `comment` and `change_labels`. It is an open issue without a task
+   and without the label `agent`, whose finding still waits for the answer of the owner.
+5. Any other open issue takes `close_issue`, `comment` and `change_labels`. It takes `start` when it has no task, the owner
+   of the copy opened it and it does not carry the label `agent`.
+6. The `hold` of an open issue without a task is `labelled` when it carries the label `agent`, else `other_account` when
+   another account opened it, and else null. An issue with a task has no `hold`.
+7. An item whose task is in `awaiting_answer` takes no `comment`.
+
+`sent` carries the `kind`, a `state`, `since`, an `error` and a `url`. It is the newest action of the item while that waits,
+and for `ItemOffer.SentShownFor`, one hour, after it ended. `since` is the last write of its row. The `kind` comes from the
+type, and `close_issue_silently` reads as `reject_finding` on an issue of a finding and as `close_issue` otherwise.
+
+| The action | `state` | `error` | `url` |
+|---|---|---|---|
+| `pending` | `waiting` | null | null |
+| `done` | `done` | null | the comment for a comment, and else the item |
+| `failed` or `skipped` | `failed` | the `last_error` of the row, or null | null |
+
+A merge card of `/api/decisions` carries `item`, the offer of its pull request, and a card of a finding that of its issue.
+`item` is null for every other card and for a card whose item the copy does not have. The repository of a card is matched
+without regard to case. A merge card takes the decision of its item from the list of what waits.
+
 ## Configuration
 
 The panel reads `panelsettings.json` next to the executable and then the environment, so a `Cade__...` variable wins
@@ -1348,8 +1457,8 @@ and the section `Logging`, which mean what they mean for the worker, see
 | The reading of the run events ends with an exception | `RunEventReaderService` logs what `FailureText` returns and reads again after five seconds |
 | The copy of a kept document is gone from the folder of its run or cannot be read | The [route of the file](#the-routes-of-a-document) answers 404, and the [note of the agent](#the-note-of-an-agent) says that the document is no longer in the record |
 | A read of a document fails with another status than 404 or gets no answer within ten seconds | The note says "Reading the document." and the client [asks again](#the-reader-that-asks-once) five seconds later |
-| A write is refused | The status and the `error` of [Commands and the stop](#commands-and-the-stop), and nothing is written |
-| No worker runs | A command is written and stays `waiting` until a worker runs its action or a stop skips it. A stop changes the task at once |
+| A write is refused | The status and the `error` of [Commands and the stop](#commands-and-the-stop) or of [Actions of an item](#actions-of-an-item), and nothing is written |
+| No worker runs | A command is written and stays `waiting` until a worker runs its action or a stop skips it. A stop changes the task at once. An [action of an item](#actions-of-an-item) is written and waits too, and a worker that takes it after more than ten minutes refuses it |
 | A request throws, such as one for a file of the client folder that cannot be read | 500 with the headers of the panel, or a closed connection when the answer has started, see [A request that fails](#a-request-that-fails) |
 | No broker is named | `brokerConfigured` and `liveEvents` of `/api/now` are false, no event ever comes and the page Now shows no notice |
 | The named broker does not answer | `liveEvents` of `/api/now` is false and `brokerConfigured` true, the page Now shows its notice and the log stays without new events, see [Run events](run-events.md#failure-modes) |
@@ -1394,6 +1503,26 @@ row of the decision, because the payload is the split that the run recorded.
 | `RepositoriesEndpointTests.An_unknown_word_or_repository_is_not_found` | another state, another list and a repository without a copy get 404, and the known words get 200 |
 | `RepositoriesEndpointTests.An_item_says_who_opened_it` | an issue of the owner is `you`, one of another account `other`, and an issue of a finding and a pull request with a task are `cade` |
 | `RepositoriesEndpointTests.A_repository_counts_its_waiting_decisions` | two waiting tasks count for their repository, although they spell it in another case, and not for the other one |
+| `ItemOfferTests.A_pull_request_of_the_owner_takes_a_merge_with_passed_or_no_checks` | with checks `passed` and `none` it takes `merge`, `close_pull_request`, `comment` and `change_labels` and has no `hold` |
+| `ItemOfferTests.A_pull_request_is_held_by_its_first_reason` | a held task, another account, a draft and checks that failed, run or are not read each give their `hold` and no `merge`, and only the held task takes no `close_pull_request` |
+| `ItemOfferTests.An_open_finding_takes_start_and_reject` | it takes `start`, `reject_finding`, `comment` and `change_labels`, and no `close_issue` |
+| `ItemOfferTests.A_finding_with_the_label_or_with_an_answer_takes_no_reject` | a finding with the label `agent` is `labelled` and takes no `start`, and an answered one takes `close_issue` and `start` |
+| `ItemOfferTests.An_issue_of_the_owner_without_a_task_takes_start` | it takes `start` and `close_issue` |
+| `ItemOfferTests.An_issue_with_the_label_or_of_another_account_takes_no_start` | neither takes `start`, and their holds are `labelled` and `other_account` |
+| `ItemOfferTests.An_issue_whose_task_waits_for_an_answer_takes_no_comment` | the kinds lack `comment` |
+| `ItemOfferTests.A_closed_item_and_an_item_with_a_waiting_action_take_nothing` | neither takes a kind |
+| `ItemOfferTests.A_sent_action_is_shown_for_an_hour` | a failure of 59 minutes ago is in `sent`, one of 61 minutes ago is not, and the kinds are back both times |
+| `ItemActionEndpointTests.A_click_becomes_one_outbox_action` | a form sent twice, and once more after the action is done and the issue closed, answers 204 three times and writes one `close_issue_silently` with its item, no task and no `traceparent` |
+| `ItemActionEndpointTests.The_same_form_with_another_text_is_refused` | it gets 409, and the stored text stays the first one |
+| `ItemActionEndpointTests.A_merge_of_another_commit_is_refused` | another head and another base branch get 409 and write nothing |
+| `ItemActionEndpointTests.A_merge_stores_the_commit_and_the_base_of_the_copy` | the payload holds both |
+| `ItemActionEndpointTests.A_kind_that_the_item_does_not_take_is_refused` | a merge of a draft, a kind on a closed item and a second kind while the first waits get 409, each with its sentence |
+| `ItemActionEndpointTests.A_comment_that_reads_as_a_command_or_holds_a_marker_is_refused` | `/retry` and a marker get 400 with their sentence and write nothing |
+| `ItemActionEndpointTests.A_label_of_CADE_an_unknown_label_and_a_label_in_both_lists_are_refused` | each gets 400 with its sentence and writes nothing |
+| `ItemActionEndpointTests.An_unknown_kind_a_bad_form_and_an_unknown_item_are_refused` | they get 400, 400 and 404 |
+| `ItemActionEndpointTests.The_origin_rule_holds_for_the_action_route` | a foreign origin gets 403 and writes nothing |
+| `ItemActionEndpointTests.An_item_answer_carries_its_offer` | a pull request with a delivered task takes `merge` with the gate and `readThisCommit`, and so it does once the task is in `needs_human` |
+| `ItemActionEndpointTests.A_card_carries_what_its_item_takes` | the merge card of a pull request in the copy takes `merge`, and the one of a pull request that is not there has no `item` |
 | `CommandOfferTests.A_state_offers_what_the_design_names` | each state offers its kinds, and a merged pull request, an epic without an open split and a running task offer none |
 | `CommandOfferTests.A_task_without_an_issue_gets_no_offer` | there is no offer and no kind |
 | `CommandOfferTests.A_retry_waits_a_minute_after_a_stop` | 59 seconds after a stop there is no `retry` and `retryFrom` is set, and at 60 seconds `retry` is offered |
@@ -1435,11 +1564,12 @@ row of the decision, because the payload is the split that the run recorded.
 | `ConversationNotesTests.The_order_of_the_other_notes_is_kept` | two notes of CADE whose times run backwards keep their order, behind the note of the agent |
 
 The tests of the host, `CommandEndpointTests`, `TimelineAnswerTests`, `AgentDocumentEndpointTests`,
-`RepositoriesEndpointTests` and the last of the `StatisticsAnswerTests` in the table start a panel through
+`RepositoriesEndpointTests`, `ItemActionEndpointTests` and the last of the `StatisticsAnswerTests` in the table start a
+panel through
 `PanelFixture` in `tests/Cade.Tests/Support/Panel/` on a free port with a trial database. The other
 `StatisticsAnswerTests` call `StatisticsEndpoints.StatisticsAsync` on a trial database with a `FixedClock`, because the
-panel runs on the clock of the system. All of them need `cade-postgres` and carry the Postgres trait. `CommandOfferTests`
-and `ConversationNotesTests` need no database. The fixture passes
+panel runs on the clock of the system. All of them need `cade-postgres` and carry the Postgres trait. `CommandOfferTests`,
+`ItemOfferTests` and `ConversationNotesTests` need no database. The fixture passes
 `urls` and `preferHostingUrls` that would move the listener, so every test with it depends on `PreferHostingUrls(false)`.
 The fixture names no broker, so no test of the panel draws a live run. No test covers an answer that has started or a
 request that the browser ends, which would need a route made for the test.

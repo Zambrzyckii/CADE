@@ -18,12 +18,13 @@ queries read six tables and never write, see [What the Statistics page reads](#w
 command queries read `tasks`, `issues`, `outbox_actions` and `owner_commands` and never write, see
 [What is read of commands](panel.md#what-is-read-of-commands). The repository copy store writes `repository_copies`,
 `repository_labels` and `repository_items`, see [Repository copy](repository-copy.md). The repository copy queries read
-those three tables with `issues`, `tasks`, `findings` and `decisions` and never write, see
+those three tables with `issues`, `tasks`, `findings`, `decisions` and `outbox_actions` and never write, see
 [The read port](repository-copy.md#the-read-port).
 `PostgresOutboxStore` locks a row of `repository_items` when it stores an action of an item, see
 [Outbox](outbox.md#actions-of-an-item).
 The panel itself writes only through
-`IOutboxStore.EnqueueForTaskAsync` and `ITaskQueue.StopAsync`, see [Panel](panel.md#commands-and-the-stop).
+`IOutboxStore.EnqueueForTaskAsync`, `IOutboxStore.EnqueueForItemAsync` and `ITaskQueue.StopAsync`, see
+[Commands and the stop](panel.md#commands-and-the-stop) and [Actions of an item](panel.md#actions-of-an-item).
 
 ## How it works
 
@@ -330,7 +331,7 @@ The actions that leave CADE, such as a push or a pull request. The table is buil
 | `finding_id` | The `findings` row of an action that belongs to a finding, else null. `ApplyTriageAsync` writes it for the issue of a filed finding |
 | `item_repo`, `item_number` | The repository in lower case and the number of the item that an action belongs to, else null. They have no foreign key, because a full reading may remove the row of an item while an old action of it stays as a record. `EnqueueForItemAsync` writes them |
 | `seq` | The order of the actions of a task, of an issue, of a finding or of an item. `(task_id, seq)` is unique, and so are `(issue_id, seq)` where `issue_id` is set, `(finding_id, seq)` where `finding_id` is set and `(item_repo, item_number, seq)` where `item_repo` is set |
-| `type` | `push_branch`, `open_pull_request`, `add_labels`, `remove_labels`, `post_comment`, `create_issue`, `close_issue`, `post_command`, `close_issue_silently`, `merge_pull_request`, `close_pull_request`, `post_owner_comment`, `change_labels` or `start_issue`. No part of CADE writes `close_issue_silently`, `merge_pull_request`, `close_pull_request`, `post_owner_comment`, `change_labels` or `start_issue` yet. The pipeline writes the first five, and `create_issue` for the proposed epic of an oversized issue task. The issue poller and the merge observer write the label and comment types. The issue ledger writes `create_issue` for the children of an approved split, and the finding store for a filed finding. The merge observer writes `close_issue` for an epic whose children are all merged. The panel writes `post_command` for a command of the owner |
+| `type` | `push_branch`, `open_pull_request`, `add_labels`, `remove_labels`, `post_comment`, `create_issue`, `close_issue`, `post_command`, `close_issue_silently`, `merge_pull_request`, `close_pull_request`, `post_owner_comment`, `change_labels` or `start_issue`. The pipeline writes the first five, and `create_issue` for the proposed epic of an oversized issue task. The issue poller and the merge observer write the label and comment types. The issue ledger writes `create_issue` for the children of an approved split, and the finding store for a filed finding. The merge observer writes `close_issue` for an epic whose children are all merged. The panel writes `post_command` for a command of the owner, and `close_issue_silently`, `merge_pull_request`, `close_pull_request`, `post_owner_comment`, `change_labels` and `start_issue` for an [action of the owner on an item](panel.md#actions-of-an-item) |
 | `idempotency_key` | Unique, so an action cannot be written twice |
 | `payload` | The arguments of the action as JSON |
 | `status` | `pending`, `done`, `failed` or `skipped`, the values of the check `outbox_actions_status_check`. The adapter names them in `OutboxStatusNames`. A failure for good skips the pending actions of its attempt, see [Outbox](outbox.md#retries-and-failure), and an applied stop skips the waiting commands of its attempt, see [Task queue](task-queue.md#stop) |

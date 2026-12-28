@@ -75,10 +75,10 @@ span with it as the parent.
 | a transition of a stage in `TaskPipeline` | in the trace of the attempt, under that `stage` span |
 | the filing of a finding in a night | in the trace of the night, under `night` |
 | the issue intake, an owner command, a label repair, a failure report, the merge observer or an external review round | in a trace of its own |
-| the panel, for a command of the owner | in a trace of its own |
+| the panel, for a command of the owner or an action on an item | in a trace of its own |
 
 A request of the panel has a current activity that nobody records, and the worker would drop a delivery under it. So the
-panel clears `Activity.Current` before it writes a command, and the column of that row is null.
+panel clears `Activity.Current` before it writes a command or an action of an item, and the column of that row is null.
 
 A value that is null or cannot be read gives the delivery a trace of its own, and the action runs as it would with any
 other value. The column has no `check` constraint, so no value refuses the insert of an action. The dispatcher uses the
