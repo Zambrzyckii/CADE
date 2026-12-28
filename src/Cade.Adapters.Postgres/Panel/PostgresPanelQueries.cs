@@ -49,6 +49,19 @@ internal sealed class PostgresPanelQueries(NpgsqlDataSource db, IRunEvidenceStor
         return [.. rows.Select(TaskRowSql.ToTask)];
     }
 
+    public async Task<IReadOnlyList<TaskRow>> ListTasksAmongAsync(IReadOnlyCollection<TaskKey> tasks, CancellationToken ct)
+    {
+        if (tasks.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = tasks.Select(task => task.Value).ToArray();
+        await using var connection = await db.OpenAsync(ct);
+        var rows = await TaskRowSql.AmongAsync(connection, ids, ct);
+        return [.. rows.Select(TaskRowSql.ToTask)];
+    }
+
     public async Task<TaskDetail?> FindTaskAsync(TaskKey task, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);

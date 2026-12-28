@@ -17,6 +17,8 @@ public interface IPanelQueries
 
     Task<IReadOnlyList<TaskRow>> ListTasksAsync(int take, CancellationToken ct);
 
+    Task<IReadOnlyList<TaskRow>> ListTasksAmongAsync(IReadOnlyCollection<TaskKey> tasks, CancellationToken ct);
+
     Task<TaskDetail?> FindTaskAsync(TaskKey task, CancellationToken ct);
 
     // Null while the run works, because a run is recorded when it ends.
