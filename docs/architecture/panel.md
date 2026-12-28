@@ -8,7 +8,8 @@ beside the worker that listens on the loopback address only. It guards itself ag
 owner, reads the run events into memory and serves a JSON API and a SignalR hub. Behind what it shows is the read side of
 CADE, which is the port `IPanelQueries` in `src/Cade.Application/Ports/Panel/IPanelQueries.cs` and the ports
 `ISpanQueries`, `IStatisticsQueries` and `ICommandQueries` beside it, what the four return, the queries in Postgres
-behind them and the rule that says which run is live. Its client is an Angular application in `src/Cade.Panel/Client`.
+behind them and the rule that says which run is live. The document of an agent and its pictures are files of a run,
+which the panel reads through the port `IAgentDocumentStore`. Its client is an Angular application in `src/Cade.Panel/Client`.
 Its pages [Now](#the-page-now), [Decisions](#the-page-decisions), [Agents](#the-page-agents), [Night](#the-page-night),
 [Tasks](#the-page-tasks) and [Statistics](#the-page-statistics) show what happens, what waits and how it went. The owner
 opens [a task](#the-page-of-a-task) and [a run](#the-page-of-a-run) from the first five.
@@ -664,8 +665,10 @@ died leaves the task in a leased state, and only the time of the lease tells.
 ### The API
 
 `PanelEndpoints` in `src/Cade.Panel/Api/PanelEndpoints.cs` maps these `GET` routes and the two `POST` routes of
-[Commands and the stop](#commands-and-the-stop). The handler of a `GET` route is in the folder of its page under
-`src/Cade.Panel/Api/`, for example `NowEndpoints` in `Now/`, and it only reads. The log in the table is the `RunEventLog`.
+[Commands and the stop](#commands-and-the-stop). The handler of a `GET` route only reads. It is in the folder of its page
+under `src/Cade.Panel/Api/`, for example `NowEndpoints` in `Now/`. The two [routes of a document](#the-routes-of-a-document)
+belong to no page, and `AgentDocumentEndpoints` in `AgentDocuments/` handles them. The log in the table is the
+`RunEventLog`.
 
 | Route | Answers | Built from |
 |---|---|---|
@@ -677,11 +680,42 @@ died leaves the task in a leased state, and only the time of the lease tells.
 | `/api/tasks/{key}` | one task with its text, its attempts, each with its timeline, its offer of commands and its [notes](#notes-and-what-can-be-stopped), or 404 | `FindTaskAsync`, the log, `ListTracesAsync`, `LastSentAsync` and `ListNotesAsync` |
 | `/api/runs/{id}` | one run with its task and what the log holds of it, or 404 | `FindRunAsync` and the log, `FindTaskAsync` or `ListTasksAsync` for the task |
 | `/api/statistics/{period}` | the numbers of a period, see [The Statistics page](#the-statistics-page), or 404 | `IStatisticsQueries.ReadAsync` |
+| `/api/runs/{id}/document` | `text` and `pictures` of the kept copy of the [document of a run](#the-routes-of-a-document), or 404 | `FindRunAsync` and `IAgentDocumentStore.FindCopy` |
+| `/api/runs/{id}/pictures/{name}` | the bytes of one picture of that copy, or 404 | `FindRunAsync` and `IAgentDocumentStore.FindPicture` |
 
 An answer is a record in a folder under `src/Cade.Panel/Api/` whose name ends in `Dto`, made of strings, numbers,
 booleans, dates and other such records. A name is written in camelCase and a time in ISO 8601 in UTC. A state, a kind
 and an outcome are the words of their name tables. A member without a value is written as `null`. A link to GitHub is
-built by `GitHubLinks` from the repository and the number that Postgres holds.
+built by `GitHubLinks` from the repository and the number that Postgres holds. A picture of a document is the one answer
+that is no such record, because it is sent as its bytes.
+
+### The routes of a document
+
+The two routes serve the copy that CADE keeps of a [document of an agent](run-records.md#the-document-of-an-agent). The
+copy stands in the folder `document` beside the file that `runs.record_path` names. So the panel needs no setting for the
+data folder of the worker, but it must be able to read that folder. Neither route opens the handoff folder.
+
+`/api/runs/{id}/document` answers `text`, the text of the copy, and `pictures`, the names of its pictures in ordinal
+order.
+
+`/api/runs/{id}/pictures/{name}` answers one picture. Its content type is `image/png`, `image/jpeg`, `image/gif` or
+`image/webp`, as the first bytes of the file say, and no other. It carries `Cross-Origin-Resource-Policy: same-origin`, so
+that a page of another origin cannot show it.
+
+Both routes answer 404 in these cases.
+
+- `id` is no run id.
+- No row holds the run.
+- The `document` of the row is not `kept`.
+
+The route of the text also answers 404 when the text of the copy is not there, cannot be read, is a link, has no byte or
+is over the limit of a text.
+
+The route of a picture also answers 404 in these cases.
+
+- `name` is no `PictureName`.
+- The file is not there, cannot be read, is a link, has no byte or is over the limit of a picture.
+- The first bytes of the file name no format that fits the ending of its name.
 
 ### Runs without a row
 
@@ -1008,6 +1042,7 @@ and the section `Logging`, which mean what they mean for the worker, see
 | The port is taken | The panel prints the message of Kestrel, which says that the address is already in use, and exits with code 3 |
 | The database is away | The panel starts, and `/api/health` still answers `ok`, because neither asks the database. Every other route of the API answers 500 with `The panel could not answer the request.` |
 | The reading of the run events ends with an exception | `RunEventReaderService` logs what `FailureText` returns and reads again after five seconds |
+| The copy of a kept document is gone from the folder of its run or cannot be read | The [route of the file](#the-routes-of-a-document) answers 404 |
 | A write is refused | The status and the `error` of [Commands and the stop](#commands-and-the-stop), and nothing is written |
 | No worker runs | A command is written and stays `waiting` until a worker runs its action or a stop skips it. A stop changes the task at once |
 | A request throws, such as one for a file of the client folder that cannot be read | 500 with the headers of the panel, or a closed connection when the answer has started, see [A request that fails](#a-request-that-fails) |
@@ -1078,9 +1113,16 @@ row of the decision, because the payload is the split that the run recorded.
 | `StatisticsAnswerTests.A_day_ends_at_midnight_of_the_zone` | a run at 23:30 UTC belongs to the day before in UTC and to the day itself in `Europe/Warsaw` |
 | `StatisticsAnswerTests.An_unknown_zone_counts_in_utc` | a zone that does not exist gives the slots and the totals of UTC |
 | `StatisticsAnswerTests.The_route_answers_a_period_and_knows_no_other` | `week` answers 200 with no run on an empty database, and `year` answers 404 |
+| `AgentDocumentEndpointTests.A_kept_document_is_served_with_its_pictures` | the document route answers the text and the name of the picture, and the picture route the bytes as `image/png` with `nosniff` and `Cross-Origin-Resource-Policy: same-origin` |
+| `AgentDocumentEndpointTests.A_document_that_was_not_kept_is_not_served` | both routes answer 404 for a run whose `document` is null or `linked`, although the copy is there |
+| `AgentDocumentEndpointTests.Only_a_picture_name_is_served` | another ending, upper case, the text, the record and two encoded ways out of the folder get 404 |
+| `AgentDocumentEndpointTests.A_file_that_is_no_picture_is_not_served` | a text file under the name of a picture gets 404, and so does a link to a PNG outside the copy |
+| `AgentDocumentEndpointTests.A_run_that_does_not_exist_is_not_found` | a word that is no run id and a run id without a row get 404 on both routes |
+| `AgentDocumentEndpointTests.The_handoff_folder_is_never_served` | a run whose files stand only under `handoff` gets 404 on both routes |
 
-The tests of the host, `CommandEndpointTests`, `TimelineAnswerTests` and the last of the `StatisticsAnswerTests` in the
-table start a panel through `PanelFixture` in `tests/Cade.Tests/Support/Panel/` on a free port with a trial database. The other
+The tests of the host, `CommandEndpointTests`, `TimelineAnswerTests`, `AgentDocumentEndpointTests` and the last of the
+`StatisticsAnswerTests` in the table start a panel through `PanelFixture` in `tests/Cade.Tests/Support/Panel/` on a free
+port with a trial database. The other
 `StatisticsAnswerTests` call `StatisticsEndpoints.StatisticsAsync` on a trial database with a `FixedClock`, because the
 panel runs on the clock of the system. All of them need `cade-postgres` and carry the Postgres trait. `CommandOfferTests`
 need no database. The fixture passes
