@@ -2,6 +2,7 @@ using Cade.Adapters.Postgres.Connection;
 using Cade.Application.Ports.Runs;
 using Cade.Domain.Harness;
 using Cade.Domain.Runs;
+using Cade.Domain.Runs.AgentDocuments;
 using Cade.Domain.Runs.Record;
 using Npgsql;
 
@@ -20,11 +21,11 @@ internal sealed class PostgresRunRecordStore(IRunRecordStore inner, NpgsqlDataSo
             insert into runs (
                 id, task_id, attempt, job_id, kind, base_branch, base_commit, repo_commit, repo_dirty, harness_tree,
                 harness_dirty, agent_cli, agent_version, model, image_id, runtime, session_id, subtype, is_error, num_turns,
-                total_cost_usd, tool_calls, exit_code, started_at, duration_ms, outcome, error, record_path)
+                total_cost_usd, tool_calls, exit_code, started_at, duration_ms, outcome, error, record_path, document)
             select @id, owner.task_id, coalesce(@attempt, owner.attempt), owner.job_id, @kind, @baseBranch, @baseCommit,
                 @repoCommit, @repoDirty, @harnessTree, @harnessDirty, @agentCli, @agentVersion, @model, @imageId, @runtime,
                 @sessionId, @subtype, @isError, @numTurns, @totalCostUsd, @toolCalls, @exitCode, @startedAt, @durationMs,
-                @outcome, @error, @recordPath
+                @outcome, @error, @recordPath, @document
             from (
                 select t.id as task_id, t.attempt, null::bigint as job_id
                 from tasks t
@@ -65,6 +66,7 @@ internal sealed class PostgresRunRecordStore(IRunRecordStore inner, NpgsqlDataSo
                 outcome = RunOutcomeNames.Name(result.Outcome),
                 error = result.Error,
                 recordPath = location,
+                document = result.Document is { } ended ? AgentDocumentOutcomeNames.Name(ended) : null,
             },
             transaction: null,
             ct);

@@ -4,6 +4,7 @@ using Cade.Adapters.Postgres.Runs;
 using Cade.Application.Queue;
 using Cade.Domain.Repositories;
 using Cade.Domain.Runs;
+using Cade.Domain.Runs.AgentDocuments;
 using Cade.Domain.Tasks;
 using Dapper;
 
@@ -171,6 +172,31 @@ public sealed class PostgresRunRecordStoreTests : IAsyncLifetime
                     """,
                     new { id = $"run-{outcome}", outcome = RunOutcomeNames.Name(outcome) },
                     cancellationToken: Ct));
+        }
+    }
+
+    [Fact]
+    public async Task Every_document_word_passes_the_check()
+    {
+        await EnqueueTaskAsync();
+        await using var connection = await _database.DataSource.OpenConnectionAsync(Ct);
+        AgentDocumentOutcome?[] documents = [.. Enum.GetValues<AgentDocumentOutcome>(), null];
+
+        foreach (var (index, document) in documents.Index())
+        {
+            var run = RunId.For(TaskId.Parse("t1"), DateTimeOffset.UnixEpoch.AddSeconds(index));
+            var record = SampleRun.Record();
+            record = record with
+            {
+                Identity = record.Identity with { Run = run },
+                Result = record.Result with { Document = document },
+            };
+
+            await _store.SaveAsync(record, Ct);
+
+            var stored = await connection.ExecuteScalarAsync<string?>(
+                new CommandDefinition("select document from runs where id = @id", new { id = run.Value }, cancellationToken: Ct));
+            Assert.Equal(document is { } ended ? AgentDocumentOutcomeNames.Name(ended) : null, stored);
         }
     }
 }

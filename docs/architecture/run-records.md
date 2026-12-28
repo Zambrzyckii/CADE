@@ -536,6 +536,7 @@ None of these tests needs the sandbox images or the network. The ones that write
 | `Record_without_a_base_commit_stores_null` | the column `base_commit` is `null`. It needs `cade-postgres` |
 | `Run_without_a_task_row_throws_after_the_file_is_written` | the exception names the task and `record.json` exists. It needs `cade-postgres` |
 | `Every_stored_outcome_name_is_accepted_by_the_database` | the `check` constraint of `runs.outcome` accepts every name that `RunOutcomeNames.Name` returns, `reviewed` included. It needs `cade-postgres` |
+| `Every_document_word_passes_the_check` | a record with each `AgentDocumentOutcome` saves, and `runs.document` holds the word of `AgentDocumentOutcomeNames`, or null for a record without a document. It needs `cade-postgres` |
 | `Run_kind_names_are_lowercase` and `Run_outcome_names_are_snake_case` | `RunKindNames` writes `implement` and `fix`, and `RunOutcomeNames` writes `committed` and `orchestrator_error` |
 | `Reviewed_outcome_name_is_reviewed` | `RunOutcomeNames` writes `reviewed` |
 | `Run_record_store_is_decorated` and `Postgres_without_file_storage_throws` | `AddPostgres` wraps the file store and refuses to run without it |
