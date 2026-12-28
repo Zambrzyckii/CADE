@@ -2,6 +2,7 @@ using Cade.Panel.Api.AgentDocuments;
 using Cade.Panel.Api.Agents;
 using Cade.Panel.Api.Commands;
 using Cade.Panel.Api.Decisions;
+using Cade.Panel.Api.ItemActions;
 using Cade.Panel.Api.Nights;
 using Cade.Panel.Api.Now;
 using Cade.Panel.Api.Repositories;
@@ -30,5 +31,6 @@ internal static class PanelEndpoints
         routes.MapGet("/api/repositories/{owner}/{name}/items/{number:int}", RepositoriesEndpoints.ItemAsync);
         routes.MapPost("/api/tasks/{key:long}/commands", CommandEndpoints.SendAsync);
         routes.MapPost("/api/tasks/{key:long}/stop", CommandEndpoints.StopAsync);
+        routes.MapPost("/api/repositories/{owner}/{name}/items/{number:int}/actions", ItemActionEndpoints.SendAsync);
     }
 }
