@@ -6,6 +6,7 @@ using Cade.Application.Queue;
 using Cade.Domain.Repositories;
 using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Tasks;
+using Cade.Domain.Tasks.Lifecycle;
 
 namespace Cade.Application.Ports.Tasks;
 
@@ -31,6 +32,9 @@ public interface IDeliveryLedger
 
     // Null when the task has no pull request.
     Task<PullRequestState?> MergeStateOfAsync(TaskKey task, CancellationToken ct);
+
+    // Null when no task has this pull request.
+    Task<TaskState?> FindTaskStateAsync(RepositoryId repository, PullRequestNumber pullRequest, CancellationToken ct);
 
     Task<MergeDecisionCounts> RecentMergeDecisionsAsync(RepositoryId repository, int take, CancellationToken ct);
 }

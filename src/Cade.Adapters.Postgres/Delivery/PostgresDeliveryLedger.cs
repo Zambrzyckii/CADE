@@ -153,6 +153,24 @@ internal sealed class PostgresDeliveryLedger(NpgsqlDataSource db) : IDeliveryLed
         return state is null ? null : TaskSql.StoredMergeState(key: TaskSql.KeyOf(task.Value), mergeState: state);
     }
 
+    public async Task<TaskState?> FindTaskStateAsync(
+        RepositoryId repository, PullRequestNumber pullRequest, CancellationToken ct)
+    {
+        await using var connection = await db.OpenAsync(ct);
+        var status = await connection.QuerySingleOrDefaultAsync<string>(
+            """
+            select status
+            from tasks
+            where lower(repo) = @repo and pull_request_number = @number
+            order by created_at desc, id desc
+            limit 1
+            """,
+            new { repo = TaskSql.LowercaseRepository(repository), number = pullRequest.Value },
+            transaction: null,
+            ct);
+        return status is null ? null : TaskSql.StoredState(key: $"{repository}#{pullRequest.Value}", status: status);
+    }
+
     public async Task<MergeDecisionCounts> RecentMergeDecisionsAsync(RepositoryId repository, int take, CancellationToken ct)
     {
         await using var connection = await db.OpenAsync(ct);
