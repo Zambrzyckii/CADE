@@ -4,22 +4,28 @@ using Cade.Adapters.GitHub;
 using Cade.Adapters.Local.WorkspaceGit;
 using Cade.Adapters.Postgres.Outbox;
 using Cade.Adapters.Postgres.Queue;
+using Cade.Adapters.Postgres.RepositoryCopy;
 using Cade.Application.Delivery.PullRequests;
 using Cade.Application.Outbox;
 using Cade.Application.Outbox.Comments;
 using Cade.Application.Outbox.Dispatch;
 using Cade.Application.Outbox.Issues;
+using Cade.Application.Outbox.Items;
 using Cade.Application.Outbox.PullRequests;
 using Cade.Application.Queue;
+using Cade.Application.RepositoryCopy;
 using Cade.Application.Telemetry;
 using Cade.Domain.Errors;
+using Cade.Domain.Issues;
 using Cade.Domain.Repositories;
+using Cade.Domain.Repositories.Items;
 using Cade.Domain.Repositories.PullRequests;
 using Cade.Domain.Secrets;
 using Cade.Domain.Tasks;
 using Cade.Domain.Tasks.Lifecycle;
 using Cade.Domain.Workspaces;
 using Dapper;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cade.Tests.Application.Outbox.Dispatch;
 
@@ -90,8 +96,28 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
     private static FakeHandler Failing(OutboxActionType type, string message) =>
         new(type, (_, _) => Task.FromException<OutboxResult>(new InvalidOperationException(message)));
 
+    private ItemActionRunner Runner() => new(
+        new FakeItemHost(new FakeRepositoryHost("unused")), new PostgresRepositoryCopyStore(_database.DataSource),
+        TimeProvider.System, NullLogger<ItemActionRunner>.Instance);
+
     private OutboxDispatcher DispatcherWith(params IOutboxHandler[] handlers) =>
-        new(_store, handlers, Secrets, _workspaces, _logger);
+        new(_store, handlers, Secrets, _workspaces, Runner(), _logger);
+
+    private async Task WriteItemActionAsync(RepositoryItemId item)
+    {
+        var owner = new HostUser(Id: 7, Login: "owner");
+        var issue = new RepositoryItemSnapshot(
+            Number: item.Number, Kind: RepositoryItemKind.Issue, State: RepositoryItemState.Open, Title: "A title",
+            Body: "A text", Author: owner, Labels: [], CreatedAt: DateTimeOffset.UnixEpoch, ChangedAt: DateTimeOffset.UnixEpoch,
+            ClosedAt: null, PullRequest: null);
+        var watched = new WatchedRepository(item.Repository, BaseBranch: "main", owner);
+        var reading = new RepositoryReading(watched, DateTimeOffset.UnixEpoch, [issue]);
+        await new PostgresRepositoryCopyStore(_database.DataSource).RecordReadingAsync(reading, Ct);
+
+        var close = new PurposedOutboxAction(
+            OutboxActionType.CloseIssueSilently, new CloseIssueSilentlyPayload(item), OutboxPurpose.For("form-a"));
+        await _store.EnqueueForItemAsync(item, close, Ct);
+    }
 
     private async Task<long> TaskAtAsync(string slug, TaskState final, params NewOutboxAction[] actions)
     {
@@ -289,7 +315,7 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
     {
         await DeliveringTaskAsync(PushAction());
         var handler = Succeeding(OutboxActionType.PushBranch);
-        var dispatcher = new OutboxDispatcher(_store, [handler], new UnreadableSecretStore(), _workspaces, _logger);
+        var dispatcher = new OutboxDispatcher(_store, [handler], new UnreadableSecretStore(), _workspaces, Runner(), _logger);
 
         var ran = await dispatcher.DispatchOnceAsync(Ct);
 
@@ -619,6 +645,21 @@ public sealed class OutboxDispatcherTests : IAsyncLifetime
         Assert.Equal("done", await ActionStatus(1));
         Assert.NotNull(seen);
         Assert.Equal(continued, seen.Value.ToHexString() == "0af7651916cd43dd8448eb211c80319c");
+    }
+
+    [Fact]
+    public async Task An_action_of_an_item_goes_through_the_runner()
+    {
+        await WriteItemActionAsync(new RepositoryItemId(Repository, new IssueNumber(7)));
+        await Execute("update outbox_actions set created_at = now() - interval '11 minutes'");
+        var handler = Succeeding(OutboxActionType.CloseIssueSilently);
+
+        var ran = await DispatcherWith(handler).DispatchOnceAsync(Ct);
+
+        Assert.True(ran);
+        Assert.Equal(0, handler.Calls);
+        Assert.Equal("failed", await ActionStatus(1));
+        Assert.Equal(ItemRefusals.WaitedTooLong, await Scalar<string>("select last_error from outbox_actions"));
     }
 
     private static EnvironmentException EnvironmentFailure(string category) => category switch

@@ -17,6 +17,7 @@ using Cade.Application.Outbox.Commands;
 using Cade.Application.Outbox.Comments;
 using Cade.Application.Outbox.Dispatch;
 using Cade.Application.Outbox.Issues;
+using Cade.Application.Outbox.Items;
 using Cade.Application.Outbox.Labels;
 using Cade.Application.Outbox.PullRequests;
 using Cade.Application.Panel.LiveView;
@@ -190,6 +191,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<IOutboxHandler, CreateIssueHandler>();
         services.AddSingleton<IOutboxHandler, CloseIssueHandler>();
         services.AddSingleton<IOutboxHandler, PostCommandHandler>();
+        services.AddSingleton<ItemActionRunner>();
         services.AddSingleton<OutboxDispatcher>();
         return services;
     }
