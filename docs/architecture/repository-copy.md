@@ -7,7 +7,8 @@ watched repositories are those of `Cade:Intake:Repositories`. `RepositoryCopier`
 `src/Cade.Application/RepositoryCopy/RepositoryCopier.cs` reads them through `IItemHost`, see
 [Items of a repository](git-delivery.md#items-of-a-repository), and writes them through the port `IRepositoryCopyStore`
 in `src/Cade.Application/Ports/Repositories/IRepositoryCopyStore.cs`. The worker runs it in a loop once
-`Cade:RepositoryCopy:PollSeconds` is above 0. The [panel](panel.md) reads the copy through
+`Cade:RepositoryCopy:PollSeconds` is above 0. The worker also writes one item of the copy after an outbox action of that
+item, see [Actions of an item](outbox.md#actions-of-an-item). The [panel](panel.md) reads the copy through
 [the read port](#the-read-port).
 
 ## How it works
@@ -126,6 +127,10 @@ A repository is matched without regard to case, because `repo` holds it in lower
 
 ### How a row of an item is written
 
+`ItemActionRunner` writes a row beside the copier, after an action of the item. It records its reading with
+`RecordItemAsync`, so the rules below hold for both writers, and removes the row with `RemoveItemAsync` when GitHub no
+longer has the item.
+
 1. A snapshot replaces the row only when its `ChangedAt` is not older than `changed_at` of the row.
 2. An older snapshot moves `read_at` forward and changes nothing else.
 3. A snapshot without the detail of a pull request leaves `head_sha`, `head_branch`, `base_branch` and `draft` as they
@@ -152,6 +157,7 @@ hold too.
 | A pass between two full readings | 2, or more when a list has more than 100 rows |
 | A full reading | 4, or more when a list has more than 100 rows |
 | The checks of one pull request | 2, or more when the commit has more than 100 check runs |
+| The single reading after an action | 1 for an issue, 2 for a pull request |
 
 With `PollSeconds` at 60 a repository costs about 122 requests an hour for its lists and labels while each list fits in
 one page of 100, which is 59 passes of 2 and one full reading of 4. The checks of an open pull request of the owner are read on every pass while one of
@@ -217,8 +223,8 @@ A `CopiedItem` follows these rules.
 | `PollSeconds` | 0 | How long the copier loop waits after each pass. 0 starts no copier. Otherwise from 30 to 3600 |
 
 A value outside that rule gives `Cade:RepositoryCopy:PollSeconds must be 0 or from 30 to 3600.` The loop also needs an
-entry in `Cade:Intake:Repositories`. While the loop does not run, also after that list is emptied, the copy stays as it
-is.
+entry in `Cade:Intake:Repositories`. While the loop does not run, also after that list is emptied, the copy changes only through
+the reading after an action of an item.
 
 ## Failure modes
 

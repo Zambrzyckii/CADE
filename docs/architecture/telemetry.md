@@ -65,7 +65,7 @@ channel.
 ### The delivery belongs to the attempt
 
 The outbox dispatcher runs in its own loop, so no span of the attempt is current when it runs an action. The link goes
-through the database. Each insert into `outbox_actions`, in `TaskSql` and in `PostgresOutboxStore`, stores
+through the database. Each insert into `outbox_actions`, in `TaskSql`, in `PostgresOutboxStore` and in `ItemOutboxSql`, stores
 `Spans.CurrentTraceParent` in the column `traceparent`. That is the id of the current span in the W3C format, or null
 when no span is current. `Spans.StartDelivery` reads the stored value with `ActivityContext.TryParse` and starts the
 span with it as the parent.
