@@ -294,7 +294,7 @@ task file has none.
 
 A merge card and a card of a finding whose `item` is not null have the [buttons of its item](#the-buttons-of-an-item)
 under the hint, with `item` as their offer. Their main link leads to [Repositories](#the-page-repositories), with `at`,
-`list`, `state` set to `open` and `item` of that item in the query, and it shows no link to GitHub. A card whose item
+`list`, `state` set to `open` and `item` of that item in the query, in place of the link to GitHub. A card whose item
 the copy does not have keeps the hint and the link of a card without `item`.
 
 A card of a task with `commands` has the [command box](#the-command-box) under its hint and those buttons, without

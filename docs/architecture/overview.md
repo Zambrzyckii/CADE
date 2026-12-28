@@ -48,7 +48,7 @@ flowchart LR
     NL -->|write jobs and findings| J[(jobs and findings in Postgres)]
 ```
 
-The worker is the only long running part that changes anything. `cade enqueue` and `cade retry` talk to the database and
+The worker is the only long running part that changes GitHub. `cade enqueue` and `cade retry` talk to the database and
 exit. The state of the queue lives in Postgres, so a worker that stops or dies loses nothing, see
 [Task queue](task-queue.md) and [Worker](worker.md).
 
