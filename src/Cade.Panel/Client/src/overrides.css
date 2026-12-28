@@ -1,4 +1,5 @@
 .mt0 { margin-top: 0; }
+.mt6 { margin-top: 6px; }
 .mt10 { margin-top: 10px; }
 .mt12 { margin-top: 12px; }
 .mt14 { margin-top: 14px; }
@@ -7,6 +8,7 @@
 .mb20 { margin-bottom: 20px; }
 .ph2sub { margin: -8px 0 18px; }
 .pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ml8 { margin-left: 8px; }
 .ml10 { margin-left: 10px; }
 .mr10 { margin-right: 10px; }
 .ml12 { margin-left: 12px; }
