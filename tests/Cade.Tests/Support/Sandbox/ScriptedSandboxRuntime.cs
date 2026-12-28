@@ -114,6 +114,12 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
                 File.WriteAllText(Path.Combine(WorkspaceOf(spec), "fake-change.txt"), "changed by the fake agent\n");
                 WriteHandoff(spec, HandoffText);
                 break;
+            case "document" or "document-hostile" or "document-token" or "document-large" or "document-other-kind"
+                or "document-link":
+                File.WriteAllText(Path.Combine(WorkspaceOf(spec), "fake-change.txt"), "changed by the fake agent\n");
+                WriteHandoff(spec, HandoffText);
+                WriteDocument(spec, scenario);
+                break;
             case "fix-success":
                 File.AppendAllText(
                     Path.Combine(WorkspaceOf(spec), "fix-change.txt"),
@@ -333,6 +339,8 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             "workflow" or "workflow-with-token" or "workflow-with-marker" or "renamed-into-workflows"
                 or "fix-adds-workflow" => 0L,
             "lock-change" or "lock-broken" or "lock-and-big-migration" => 0L,
+            "document" or "document-hostile" or "document-token" or "document-large" or "document-other-kind" => 0L,
+            "document-link" => 0L,
             "question" or "question-with-change" or "question-secret" or "question-long" or "question-marker"
                 or "question-token" => 0L,
             "review-approve" or "review-changes" or "review-findings" or "review-none" or "review-leak" => 0L,
@@ -347,6 +355,8 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             "workflow" or "workflow-with-token" or "workflow-with-marker" or "renamed-into-workflows" or "fix-adds-workflow"
                 => Lines("success.jsonl"),
             "lock-change" or "lock-broken" or "lock-and-big-migration" => Lines("success.jsonl"),
+            "document" or "document-hostile" or "document-token" or "document-large" or "document-other-kind" or "document-link"
+                => Lines("success.jsonl"),
             "question" or "question-with-change" or "question-secret" or "question-long" or "question-marker" or "question-token"
                 => Lines("success.jsonl"),
             "slow" => SlowLines(name),
@@ -408,6 +418,54 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
         }
     }
 
+    private static void WriteDocument(SandboxSpec spec, string scenario)
+    {
+        if (spec.Handoff is null)
+        {
+            return;
+        }
+
+        var handoff = spec.Handoff.Value;
+        var text = Path.Combine(handoff, "document.md");
+        switch (scenario)
+        {
+            case "document":
+                File.Copy(FakeClaudeFile("document.md"), text);
+                File.Copy(FakeClaudeFile("paging.png"), PicturePath(handoff));
+                break;
+            case "document-hostile":
+                File.Copy(FakeClaudeFile("document-hostile.md"), text);
+                break;
+            case "document-token":
+                var template = File.ReadAllText(FakeClaudeFile("document-token.md"));
+                File.WriteAllText(text, FillTokens(template, spec.Command.Environment["CLAUDE_CODE_OAUTH_TOKEN"]));
+                break;
+            case "document-large":
+                File.WriteAllText(text, new string('a', 70_000));
+                break;
+            case "document-other-kind":
+                File.Copy(FakeClaudeFile("document.md"), text);
+                File.WriteAllText(PicturePath(handoff), "this is no picture\n");
+                break;
+            case "document-link":
+                File.Copy(FakeClaudeFile("document.md"), text);
+                File.CreateSymbolicLink(PicturePath(handoff), "/etc/hostname");
+                break;
+        }
+    }
+
+    private static string PicturePath(string handoff)
+    {
+        var path = Path.Combine(handoff, "pictures", "paging.png");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        return path;
+    }
+
+    private static string FillTokens(string text, string claudeToken) =>
+        text
+            .Replace("@CLAUDE_TOKEN@", claudeToken, StringComparison.Ordinal)
+            .Replace("@MADE_UP_TOKEN@", MadeUpToken, StringComparison.Ordinal);
+
     private IEnumerable<OutputLine> SlowLines(SandboxName name)
     {
         string claudeToken;
@@ -416,13 +474,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             claudeToken = _startedSpecs.Last(spec => spec.Name == name).Command.Environment["CLAUDE_CODE_OAUTH_TOKEN"];
         }
 
-        return Lines("slow.jsonl").Select(
-            line => line with
-            {
-                Text = line.Text
-                    .Replace("@CLAUDE_TOKEN@", claudeToken, StringComparison.Ordinal)
-                    .Replace("@MADE_UP_TOKEN@", MadeUpToken, StringComparison.Ordinal),
-            });
+        return Lines("slow.jsonl").Select(line => line with { Text = FillTokens(line.Text, claudeToken) });
     }
 
     // The 190 characters and the space put LeakedSecret across character 200 of the reason.
@@ -437,6 +489,8 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             });
 
     private static IEnumerable<OutputLine> Lines(string file) =>
-        File.ReadLines(Path.Combine(RepositoryRoot.Path, "tests", "Cade.Tests", "FakeClaude", file))
-            .Select(line => new OutputLine(OutputChannel.StdOut, line));
+        File.ReadLines(FakeClaudeFile(file)).Select(line => new OutputLine(OutputChannel.StdOut, line));
+
+    private static string FakeClaudeFile(string file) =>
+        Path.Combine(RepositoryRoot.Path, "tests", "Cade.Tests", "FakeClaude", file);
 }
