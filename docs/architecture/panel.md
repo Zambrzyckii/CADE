@@ -123,8 +123,9 @@ The client uses standalone components and signals, runs without a zone and has n
 library. `src/index.html` gives the root element the attribute `ngCspNonce="CADE_NONCE"`, so Angular puts the nonce of
 the response on every style that it inserts at run time. The build writes the name of the attribute in lower case, which
 a browser reads as the same attribute. The global styles are `src/styles.css` and the files beside it, which the build
-joins into one stylesheet in the order of `angular.json`. `public/noise.svg` is the grain over the page. The fonts are
-installed ones, so the client loads nothing from another host.
+joins into one stylesheet in the order of `angular.json`. `public/noise.svg` is the grain over the page, and
+`public/mark.svg` is the ring of the mark in the top bar. The fonts are installed ones, so the client loads nothing from
+another host.
 
 | Folder under `src/app/` | What it holds |
 |---|---|

@@ -62,7 +62,8 @@ code, .code { font: 15px/1.5 var(--mono); overflow-wrap: anywhere; }
 .tlink svg { transition: transform .25s var(--ease); }
 .tlink:hover svg { transform: translateX(4px); }
 .logo { display: inline-flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 600; letter-spacing: .04em; }
-.logo i { width: 18px; height: 18px; border-radius: 50%; box-shadow: 0 0 0 2px var(--violet), -4px 0 14px 1px rgb(255 92 120 / .65), 4px 0 14px 1px rgb(92 149 255 / .65), inset 0 0 6px rgb(166 125 255 / .5); }
+.logo i { position: relative; flex: none; width: 60px; height: 30px; background: url("/mark.svg") center / contain no-repeat; }
+.logo i::after { content: ""; position: absolute; top: 13px; left: 36px; width: 4px; height: 4px; border-radius: 50%; background: var(--paper); transform-origin: -6px 2px; animation: spin 7s linear infinite; }
 .rolechip, .pill { --c: var(--dust); display: inline-flex; align-items: center; gap: 8px; padding: 2px 12px 2px 10px; border-radius: 14px; font-size: 14px; line-height: 22px; font-weight: 500; white-space: nowrap; color: var(--c); background: color-mix(in srgb, var(--c) 13%, transparent); border: 1px solid color-mix(in srgb, var(--c) 40%, transparent); }
 .rolechip::before, .pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); }
 .chip { display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 6px; font: 14px/22px var(--mono); color: var(--dust); background: var(--ash); border: 1px solid var(--rule); white-space: nowrap; }
@@ -75,8 +76,6 @@ code, .code { font: 15px/1.5 var(--mono); overflow-wrap: anywhere; }
 #panel { position: relative; min-height: 100svh; padding-bottom: 130px; }
 #panel::before { content: ""; position: fixed; inset: 0 0 auto; height: 520px; pointer-events: none; background: radial-gradient(55% 100% at 50% -30%, rgb(166 125 255 / .13), transparent 70%); }
 .pnav { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 40px; height: 64px; padding: 0 38px; background: rgb(7 6 4 / .78); backdrop-filter: blur(16px); border-bottom: 1px solid var(--rule-soft); }
-.pnav .logo i { transition: box-shadow .3s; }
-.pnav .logo:hover i { box-shadow: 0 0 0 2px var(--violet), -5px 0 22px 3px rgb(255 92 120 / .75), 5px 0 22px 3px rgb(92 149 255 / .75), inset 0 0 6px rgb(166 125 255 / .5); }
 .ptabs { position: relative; display: flex; gap: 4px; align-self: stretch; align-items: center; }
 .ptab { display: inline-flex; align-items: center; gap: 9px; height: 40px; padding: 0 14px; font-size: 16px; color: var(--dust); white-space: nowrap; transition: color .2s; }
 .ptab:hover, .ptab[aria-current] { color: var(--paper); }
