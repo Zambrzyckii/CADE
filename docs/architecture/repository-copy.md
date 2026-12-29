@@ -253,47 +253,8 @@ the reading after an action of an item.
 
 ## Tests
 
-`PostgresRepositoryCopyStoreTests` in `tests/Cade.Tests/Adapters/Postgres/RepositoryCopy/` runs against `cade-postgres`
-and carries the Postgres trait.
-
-| Test | What it proves |
-|---|---|
-| `An_older_snapshot_changes_only_the_read_time` | the title stays and `read_at` moves |
-| `A_snapshot_without_detail_keeps_the_branches` | a closed pull request keeps its head, both branches and the draft flag |
-| `A_full_reading_removes_what_it_did_not_see` | an unseen item goes, the labels are the new list and `full_read_at` is set |
-| `A_reading_clears_the_failure_and_a_failure_keeps_the_items` | a failure keeps the items and the next reading clears it |
-| `A_failure_of_a_repository_without_a_copy_makes_its_row` | the row holds the failure and no `read_at` |
-| `A_nul_character_is_removed_from_title_and_text` | the item is stored without it |
-| `A_copy_that_is_no_longer_watched_is_removed` | the other copy goes with its items and labels |
-| `An_item_of_a_repository_without_a_copy_is_not_recorded` | no row and no exception |
-| `Checks_are_due_while_they_can_change` | each of the five conditions makes a pull request due, and one that meets none is not |
-| `Checks_of_another_account_or_a_closed_pull_request_are_never_due` | those and a pull request without a head are never due |
-| `A_check_reading_without_a_status_is_stored_as_not_read` | `checks` is null while the commit and the time are stored |
-
-`RepositoryCopierTests` in `tests/Cade.Tests/Application/RepositoryCopy/` runs the copier on
-`PostgresRepositoryCopyStore`, `FakeItemHost` and `FakeRepositoryHost` and carries the Postgres trait.
-
-| Test | What it proves |
-|---|---|
-| `The_first_pass_is_a_full_reading` | the items and the labels are stored |
-| `A_later_pass_asks_only_for_what_changed` | the changed list is asked from two minutes before the first reading, and the open list and the labels are not asked again |
-| `A_full_reading_comes_again_after_an_hour` | the open list and the labels are asked again after 61 minutes |
-| `An_item_closed_long_ago_is_not_kept` | an item closed 31 days ago gets no row |
-| `The_pull_request_list_wins_over_the_issue_list` | the row has the head and both branches |
-| `A_failing_repository_is_recorded_and_the_next_one_is_read` | the failure is stored without the token and the second repository has its items |
-| `Checks_that_cannot_be_read_are_stored_as_not_read` | `checks` is null with its time and the repository does not fail |
-| `A_repository_that_left_the_settings_loses_its_copy` | its copy is gone after the pass |
-
-`RepositoryCopyOptionsTests` in the same folder needs nothing. `Zero_and_thirty_to_an_hour_are_valid` and
-`Any_other_number_is_refused` prove the rule of `PollSeconds`.
-
-`PostgresRepositoryCopyQueriesTests` in `tests/Cade.Tests/Adapters/Postgres/Panel/Items/` runs against `cade-postgres`
-and carries the Postgres trait.
-
-| Test | What it proves |
-|---|---|
-| `An_item_finds_its_task_without_regard_to_case` | an issue and a pull request carry their tasks although the task and the call spell the repository otherwise, and their id has the spelling of the copy |
-| `A_pull_request_takes_its_newest_task` | of two tasks with its number the newer one |
-| `Checks_of_another_commit_read_as_not_read` | `Checks` is null when the checks were read for another commit than the head |
-| `A_closed_list_holds_the_merged_ones` | a closed and a merged pull request, the higher number first, and no open one and no issue |
-| `A_finding_is_open_until_its_decision_is_made` | `IsFinding` and `HasOpenFinding` of an issue with an open filing, of one with an accepted filing and of one without a finding |
+The tests of the store are in `tests/Cade.Tests/Adapters/Postgres/RepositoryCopy/`, those of the read port in
+`tests/Cade.Tests/Adapters/Postgres/Panel/Items/` and those of the copier and of the options in
+`tests/Cade.Tests/Application/RepositoryCopy/`. The tests of the store, of the read port and of the copier run against
+`cade-postgres` and carry the `Postgres` trait, while the tests of the options need nothing. The tests of the copier run
+it on `PostgresRepositoryCopyStore`, `FakeItemHost` and `FakeRepositoryHost`.
