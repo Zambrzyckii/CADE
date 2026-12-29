@@ -54,8 +54,7 @@ internal static class SettingsEndpoints
         return written switch
         {
             SettingsWriteResult.Written => Results.NoContent(),
-            SettingsWriteResult.Outdated outdated =>
-                Refused(StatusCodes.Status409Conflict, SettingsWords.Outdated(outdated.Role)),
+            SettingsWriteResult.Outdated outdated => RefusedAsOutdated(outdated.Role),
             _ => throw new InvalidOperationException($"A save cannot end as {written}."),
         };
     }
@@ -106,4 +105,7 @@ internal static class SettingsEndpoints
 
         return toStore;
     }
+
+    private static IResult RefusedAsOutdated(AgentRole role) =>
+        Refused(StatusCodes.Status409Conflict, SettingsWords.Outdated(role));
 }
