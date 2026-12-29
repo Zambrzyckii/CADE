@@ -312,11 +312,25 @@ step gives both, the one for [a unit](#run-the-worker-and-the-panel-as-services)
 
    ```bash
    docker compose -f deploy/compose.yaml up -d --wait
-   scripts/check-egress.sh
    ```
 
    With a [run event broker](#the-run-event-broker), use `docker compose -f deploy/compose.yaml --profile view up -d --wait`
    instead, so that the broker is covered too.
+
+   A changed `deploy/squid.conf` alone does not make compose recreate the proxy, and Squid
+   [reads the file at its start](../architecture/egress-proxy.md#adding-a-host). When
+   `git diff <commit> HEAD -- deploy/squid.conf`, with the commit of step 2, shows a change and `up` did not recreate
+   `cade-proxy`, restart the proxy.
+
+   ```bash
+   docker compose -f deploy/compose.yaml restart cade-proxy
+   ```
+
+   Then check the proxy.
+
+   ```bash
+   scripts/check-egress.sh
+   ```
 
 5. Build the sandbox image when the update changed it, before a worker starts. This command shows what changed in the
    inputs of the image since the commit that you noted in step 2.
@@ -854,7 +868,26 @@ repository root.
 4. Check out the commit that you noted before the update, which the older version was built from.
 
    ```bash
+   git diff <commit> HEAD -- deploy/squid.conf
    git switch --detach <commit>
+   ```
+
+   The proxy mounts `deploy/squid.conf` from the checkout, so bring the proxy to this commit too, before the worker starts.
+
+   ```bash
+   docker compose -f deploy/compose.yaml up -d --wait cade-proxy
+   ```
+
+   When the `git diff` above showed a change and `up` did not recreate `cade-proxy`, restart the proxy.
+
+   ```bash
+   docker compose -f deploy/compose.yaml restart cade-proxy
+   ```
+
+   Then check the proxy.
+
+   ```bash
+   scripts/check-egress.sh
    ```
 
 5. Start the worker. For a unit, run this.
