@@ -1,3 +1,4 @@
+using System.Globalization;
 using Cade.Adapters.Postgres.Connection;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Application.Agents;
@@ -8,6 +9,8 @@ namespace Cade.Adapters.Postgres.RoleSettings;
 
 internal static class RoleSettingsSql
 {
+    private const string SettingsTable = "role_settings";
+    private const string DefaultsTable = "role_defaults";
     private const decimal OneThatDropsTrailingZeros = 1.0000000000000000000000000000m;
 
     public static async Task LockAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken ct)
@@ -83,7 +86,7 @@ internal static class RoleSettingsSql
             args: null,
             transaction: null,
             ct);
-        return rows.ToDictionary(row => AgentRoleNames.Parse(row.Role), ToValues);
+        return rows.ToDictionary(row => StoredRole(table: DefaultsTable, key: row.Role, word: row.Role), ToValues);
     }
 
     public static async Task RecordDefaultAsync(
@@ -111,9 +114,15 @@ internal static class RoleSettingsSql
             MaxBudgetUsd: WithoutTrailingZeros(row.MaxBudgetUsd),
             TimeoutSeconds: row.TimeoutSeconds);
 
-        return new StoredRoleValues(
-            Id: row.Id, Role: AgentRoleNames.Parse(row.Role), Values: values, ChangedAt: TaskSql.ToUtc(row.ChangedAt));
+        var role = StoredRole(table: SettingsTable, key: row.Id.ToString(CultureInfo.InvariantCulture), word: row.Role);
+
+        return new StoredRoleValues(Id: row.Id, Role: role, Values: values, ChangedAt: TaskSql.ToUtc(row.ChangedAt));
     }
+
+    private static AgentRole StoredRole(string table, string key, string word) =>
+        AgentRoleNames.TryParse(word, out var role)
+            ? role
+            : throw TaskSql.Unknown(table: table, key: key, column: "role", value: word);
 
     private static object Parameters(AgentRole role, RoleValues values) => new
     {
