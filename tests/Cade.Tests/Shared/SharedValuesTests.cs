@@ -120,11 +120,7 @@ public sealed class SharedValuesTests
         var dockerfile = File.ReadAllLines(Path.Combine(RepositoryRoot.Path, "harness", "image", "Dockerfile"));
         var stages = dockerfile.Where(line => line.StartsWith("FROM ", StringComparison.Ordinal)).ToList();
 
-        Assert.NotEmpty(stages);
-        foreach (var stage in stages)
-        {
-            Assert.True(stage.Split(' ')[1] == Base, $"harness/image/Dockerfile has \"{stage}\", expected a stage from {Base}");
-        }
+        Assert.Equal([$"FROM {Base} AS tmux", $"FROM {Base} AS tools", "FROM tools"], stages);
     }
 
     [Fact]

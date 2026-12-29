@@ -1,6 +1,7 @@
 # The sandbox image that Claude Code runs in, with the .NET SDK, Node, tmux, git, Claude Code and the managed
 # settings with the push hook. Built only through scripts/build-sandbox-image.sh, which passes the version and
 # checksum pins of deploy/cade.env as build arguments. The guard steps stop a build without them.
+# CI publishes the stage tools as a public image, so nothing of Claude Code and nothing of CADE belongs in it.
 FROM mcr.microsoft.com/dotnet/sdk:10.0-resolute AS tmux
 ARG TMUX_VERSION
 ARG TMUX_SHA256
@@ -17,15 +18,12 @@ RUN curl -fsSLo /tmp/tmux.tar.gz "https://github.com/tmux/tmux/releases/download
  && make -j"$(nproc)" \
  && make install
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0-resolute
+FROM mcr.microsoft.com/dotnet/sdk:10.0-resolute AS tools
 
-ARG AGENT_UID=1000
-ARG AGENT_GID=1000
-ARG CLAUDE_CODE_VERSION
 ARG NODE_VERSION
 ARG NODE_SHA256
 
-RUN test -n "$CLAUDE_CODE_VERSION" && test -n "$NODE_VERSION" && test -n "$NODE_SHA256" || { echo "build this image with scripts/build-sandbox-image.sh" >&2; exit 1; }
+RUN test -n "$NODE_VERSION" && test -n "$NODE_SHA256" || { echo "build this image with scripts/build-sandbox-image.sh" >&2; exit 1; }
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl ca-certificates xz-utils git less libevent-core-2.1-7t64 libtinfo6 \
@@ -38,6 +36,14 @@ RUN curl -fsSLo /tmp/node.tar.xz "https://nodejs.org/dist/v${NODE_VERSION}/node-
  && rm /tmp/node.tar.xz
 
 COPY --from=tmux /usr/local/bin/tmux /usr/local/bin/tmux
+
+FROM tools
+
+ARG AGENT_UID=1000
+ARG AGENT_GID=1000
+ARG CLAUDE_CODE_VERSION
+
+RUN test -n "$CLAUDE_CODE_VERSION" || { echo "build this image with scripts/build-sandbox-image.sh" >&2; exit 1; }
 
 # userdel -r ubuntu frees uid 1000 for the agent user.
 RUN (! id ubuntu >/dev/null 2>&1 || userdel -r ubuntu) \

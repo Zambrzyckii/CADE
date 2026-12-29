@@ -202,7 +202,7 @@ runs in the fast set.
 | `Compose_names_the_shared_proxy_container` | `deploy/compose.yaml` must contain the line `container_name: <PROXY_CONTAINER>` and no `cade-sandbox` |
 | `Probe_network_is_created_like_a_run_network` | `scripts/lib/docker.sh` must contain `--driver bridge`, `--internal`, the gateway option of `DockerRunNetworks` with its value and `--label "$ROLE_LABEL=$RUN_NETWORK_ROLE"`, and `RUN_NETWORK_ROLE` and `ROLE_LABEL` must equal `DockerRunNetworks.Role` and `DockerContainerFactory.RoleLabel` |
 | `Tmux_is_pinned_with_its_checksum` | `TMUX_VERSION` in `deploy/cade.env` looks like a tmux release, `TMUX_SHA256` is 64 lowercase hex digits |
-| `Every_image_stage_uses_one_base` | every `FROM` line of `harness/image/Dockerfile` names `mcr.microsoft.com/dotnet/sdk:10.0-resolute` |
+| `Every_image_stage_uses_one_base` | the stages `tmux` and `tools` of `harness/image/Dockerfile` start from `mcr.microsoft.com/dotnet/sdk:10.0-resolute`, and the final stage starts from `tools` |
 | `Compose_uses_the_shared_postgres_image` | `deploy/compose.yaml` must contain the line `image: <POSTGRES_IMAGE>` |
 | `Claushh_verification_files_are_valid` | `harness/projects/claushh/verifiers.json` and `sidecars.json` read through `GitHarness` give the four check names, no architecture checks, no specification and one sidecar with the variable `CLAUSHH_TEST_DATABASE` |
 | `Claushh_sidecar_uses_the_shared_postgres_image` | the image of the Claushh sidecar in `harness/projects/claushh/sidecars.json` with `POSTGRES_IMAGE` |
@@ -588,7 +588,7 @@ types of its code and of its templates, see [CI](#ci). `dotnet build` and `dotne
 ### CI
 
 `.github/workflows/ci.yml` runs on every push to `main` and on every pull request, with the permission
-`contents: read` and a limit of 40 minutes. One job, `Tests`, runs on `ubuntu-latest` and does these steps in order.
+`contents: read`. The job `Tests` runs on `ubuntu-latest` with a limit of 40 minutes and does these steps in order.
 
 | Step | Why |
 |---|---|
@@ -600,7 +600,8 @@ types of its code and of its templates, see [CI](#ci). `dotnet build` and `dotne
 | `actions/setup-node` for Node `26`, with the npm cache keyed by `src/Cade.Panel/Client/package-lock.json` | Node for the client of the panel |
 | `npm ci` and `npm run build` in `src/Cade.Panel/Client`, with `NG_CLI_ANALYTICS` set to `false` | installs what the lock file pins and builds the client, so a type error in a template fails the job |
 | three `git grep` searches of the client sources | the job fails when they set HTML, name an `http` or `https` address other than the namespace of SVG, or turn a text into markup or code through `DOMParser`, `createContextualFragment`, `srcdoc`, `document.write`, `new Function` or `eval` |
-| `scripts/build-sandbox-image.sh` | builds `cade/sandbox:2.1.356` |
+| `scripts/find-sandbox-tools.sh` | looks up the [published tools](sandbox-image.md#the-published-tools) of the sandbox image, so the next step does not compile tmux again |
+| `scripts/build-sandbox-image.sh` | builds `cade/sandbox:2.1.356`, on top of the published tools when they were found |
 | `scripts/verify-sandbox-image.sh` | runs the checks on the image, such as the managed settings and the push hook |
 | `scripts/build-test-images.sh` | pulls `alpine` and `curl`, then builds `cade/fake-claude:test` from the sandbox image |
 | write `~/.config/cade/postgres.env` | a random `POSTGRES_PASSWORD` from `openssl rand -hex 24` with mode 600, which compose and the Postgres tests read |
@@ -608,10 +609,16 @@ types of its code and of its templates, see [CI](#ci). `dotnet build` and `dotne
 | `scripts/check-egress.sh` | creates a probe run network and checks that it reaches only the allowlisted hosts |
 | `dotnet test` | runs every test, the Docker tests included |
 
+The second job, `Publish the sandbox tools`, runs only on `main`, when `Tests` passed and found no published tools. It
+builds and pushes them with `scripts/publish-sandbox-tools.sh`. It is the only job with the permission `packages: write`,
+so the job that runs the tests cannot change a package. A pull request that changes the tools builds them in each of its
+runs until it is merged, and never pushes them. The same happens to every pull request after Microsoft refreshes the base
+image, until the next run on `main` publishes the tools again.
+
 All three actions are pinned by commit SHA, with the tag in a trailing comment. A tag can be moved to other code, a SHA cannot.
 The workflow relies on `shellcheck`, `node` and `jq` being installed on the `ubuntu-latest` runner image.
 
-CI has no secrets. Every test uses the fake Claude image, `FakeRepositoryHost` and local repositories, so no test talks
+CI has no secrets apart from the token that GitHub gives each job. Every test uses the fake Claude image, `FakeRepositoryHost` and local repositories, so no test talks
 to Anthropic or GitHub, and the secrets file of a test holds fake values. The database password of the job is random
 and exists only on the runner.
 
