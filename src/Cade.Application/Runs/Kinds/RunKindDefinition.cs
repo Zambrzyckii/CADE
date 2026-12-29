@@ -1,4 +1,5 @@
 using Cade.Application.Agents;
+using Cade.Application.Agents.RoleSettings;
 using Cade.Application.Prompts;
 using Cade.Application.Runs.Steps;
 using Cade.Application.Verification;
@@ -28,16 +29,22 @@ public abstract class RunKindDefinition(RunKind kind, string optionsName, RunKin
 
     public RunKind Kind { get; } = kind;
 
+    public AgentRole Role => AgentRoles.Of(Kind);
+
     public IReadOnlyList<IRunStep> Steps { get; } = steps;
 
     public string OptionsName { get; } = optionsName;
 
     public RunKindShape Shape { get; } = shape;
 
-    public AgentProfile ProfileFrom(AgentProfileOptions options) =>
+    public AgentProfile ProfileFrom(RoleValues values) =>
         new(
-            options.Model, options.Effort, options.MaxTurns, options.MaxBudgetUsd,
-            TimeSpan.FromSeconds(options.TimeoutSeconds), Shape.Answer);
+            Model: values.Model,
+            Effort: values.Effort,
+            MaxTurns: values.MaxTurns,
+            MaxBudgetUsd: values.MaxBudgetUsd,
+            Timeout: TimeSpan.FromSeconds(values.TimeoutSeconds),
+            Answer: Shape.Answer);
 
     protected static TaskPrompt TaskPromptFor(RunRequest request, ProjectInstructions instructions, VerificationRules rules) =>
         new(request.Repository, AgentBranch.For(request.Spec.Id), instructions, rules, request.Spec);

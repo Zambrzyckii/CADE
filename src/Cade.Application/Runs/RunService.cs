@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using Cade.Application.Agents;
+using Cade.Application.Agents.RoleSettings;
 using Cade.Application.Ports.Runs;
 using Cade.Application.Runs.Events;
 using Cade.Application.Runs.Kinds;
@@ -7,24 +7,31 @@ using Cade.Application.Runs.Preparation;
 using Cade.Application.Telemetry;
 using Cade.Domain.Runs;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace Cade.Application.Runs;
 
 public sealed class RunService(
     RunPreparation preparation, RunPipeline pipeline, RunFinalizer finalizer, IEnumerable<RunKindDefinition> kinds,
-    IOptionsMonitor<AgentProfileOptions> profiles, TimeProvider clock, ILogger<RunService> logger, IRunEvents events,
+    RoleProfiles profiles, TimeProvider clock, ILogger<RunService> logger, IRunEvents events,
     ILogger<RunEventPublisher> eventLogger)
 {
     public async Task<RunServiceResult> RunAsync(RunRequest request, CancellationToken ct)
     {
         var definition = RunKindDefinition.For(kinds, request);
+        var values = await profiles.CurrentAsync(definition.Role, ct);
+
+        return await RunAsync(request, values, ct);
+    }
+
+    public async Task<RunServiceResult> RunAsync(RunRequest request, RoleValues values, CancellationToken ct)
+    {
+        var definition = RunKindDefinition.For(kinds, request);
         using var span = Spans.StartRun(definition.Kind);
-        return await Spans.InsideAsync(span, () => RunWithinSpanAsync(definition, request, span, ct), ct);
+        return await Spans.InsideAsync(span, () => RunWithinSpanAsync(definition, request, values, span, ct), ct);
     }
 
     private async Task<RunServiceResult> RunWithinSpanAsync(
-        RunKindDefinition definition, RunRequest request, Activity? span, CancellationToken ct)
+        RunKindDefinition definition, RunRequest request, RoleValues values, Activity? span, CancellationToken ct)
     {
         var preparing = await preparation.PrepareAsync(request, ct);
         if (preparing is not RunPreparationResult.Prepared { Run: var prepared })
@@ -51,7 +58,7 @@ public sealed class RunService(
             Run: run,
             Prepared: prepared,
             Request: request,
-            Profile: definition.ProfileFrom(profiles.Get(definition.OptionsName)),
+            Profile: definition.ProfileFrom(values),
             Shape: definition.Shape,
             Events: publisher);
 
