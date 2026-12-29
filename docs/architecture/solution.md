@@ -23,7 +23,8 @@ describes an issue or a pull request of a repository, which is `RepositoryItemId
 `PullRequestDetail` and the enums `RepositoryItemKind`, `RepositoryItemState` and `CommitChecksStatus` with their name
 tables. `Cade.Application` holds the ports
 `IAgentCli`, `IRunEvents`, `IRunEventSource`, `IRunOutput`,
-`IRunOutputStore`, `IRunRecordStore`, `IRunEvidenceStore`, `IFindingStore`, `IPanelQueries`, `ISpanQueries`,
+`IRunOutputStore`, `IRunRecordStore`, `IRunEvidenceStore`, `IRoleSettingsStore`, `IFindingStore`, `IPanelQueries`,
+`ISpanQueries`,
 `IStatisticsQueries`, `ICommandQueries`, `ISandboxRuntime`, `ISecretStore`, `IWorkspaceStore`, `IWorkspaceGit`, `IPackageLockReader`,
 `IHarness`, `ICommitAuthorSource`, `IRepositoryHost`, `IItemHost`, `IRepositoryCopyStore`, `IRepositoryCopyQueries`,
 `ISchemaMigrator`,
@@ -40,7 +41,13 @@ holds `PostCommandHandler` with its `PostCommandPayload`, and `CommandMarker`, t
 [Outbox](outbox.md#idempotency-keys). The folder `Outbox/Items/` holds `ItemActionRunner`, `ItemActionLimits`,
 `ItemRefusals` and `ItemWriteResult`, see [Outbox](outbox.md#actions-of-an-item). The folder `RepositoryCopy/` holds `WatchedRepository`, `RepositoryReading`,
 `CopyState`, `ChecksDue`, `CopyIntervals`, `RepositoryCopyOptions`, `RepositoryCopier` and `CopyReport`, see
-[Repository copy](repository-copy.md). It also holds the run flow,
+[Repository copy](repository-copy.md). The folder `Agents/` holds `AgentRole`, the five roles of an agent, with
+`AgentRoleNames` and `AgentRoles`. The folder `Agents/RoleSettings/` holds `RoleValues`, the five values of a role, and
+`RoleValueChecks`, their rule, with its `BrokenValue`, see [Configuration](../operations/configuration.md#validation).
+It also holds `StoredRoleValues`, `NewRoleValues` and `SettingsWriteResult`, which `IRoleSettingsStore` speaks in, and
+`NoRoleSettingsStore`, its default, and `ValuesInForce`, which says whether the file or a row holds, and
+`RoleProfiles`, which reads the values of a role and records those of the file, see [Role settings](role-settings.md).
+It also holds the run flow,
 which is
 `RunService`, `RunPreparation`, `RunPipeline`, `RunFinalizer` and `ProvenanceFactory`, the types they pass around
 (`RunRequest` with its cases `ImplementRequest`, `FixRequest`, `ContinueRequest`, `ReviewRequest`, `PlanRequest`,
@@ -63,8 +70,8 @@ holds `LiveRuns`, and the folder `Panel/` holds the rows of `IPanelQueries`, see
 `Runs/Kinds/` holds `RunKindDefinition`, `RunKindShape`, `SkillNeed` and one sub-folder for each kind, where its
 definition stands beside its requests. The definitions are `ImplementKind` in `Implement/`, `FixKind` in `Fix/`, `ReviewKind` in
 `Review/`, `PlanKind` in `Plan/`, `SweepKind` in `Sweep/` and `TriageKind` in `Triage/`. A definition says which
-requests it serves, the `RunKind` its run records, the name of its `AgentProfileOptions` and the `AgentProfile` that
-`ProfileFrom` builds from them, its `RunKindShape`, its `PromptKind` and prompt values, and its steps. `FixKind` serves
+requests it serves, the `RunKind` its run records, the `Role` that follows from that kind and the `AgentProfile` that
+`ProfileFrom` builds from the values of the role, its `RunKindShape`, its `PromptKind` and prompt values, and its steps. `FixKind` serves
 both the `FixRequest` and the `ContinueRequest` and holds the step list of `ImplementKind`. The step order of a kind is
 written in one place, its definition. The folder `Night/JobRuns/` holds `JobSpecs`, which writes the spec of a run that
 a job owns, see [Agent run](agent-run.md#runs-of-a-job). `Night/Sweep/` holds `FindingsFile` and `FindingLine`, which
@@ -83,8 +90,8 @@ definition that runs it. `AnswerStep` is the exception, because a kind builds it
 has no `AddSingleton` line. `AddRunFlow` registers each definition with one `AddRunKind<T>` line. The task pipeline is
 in `Tasks/`. It holds `TaskPipeline`, `ITaskStage` with the running, verifying, reviewing and fixing stages and the
 pass-through stage of the gate in `Tasks/Stages/`, `Attempt`, `FixPolicy`, `FixBriefs`, `LadderNotes` and
-`DeliveryActions`, see [Task pipeline](task-pipeline.md). `AddCadeApplication` also registers `TimeProvider.System` and
-`NoRunEvents` when nothing else is registered, `AddCadePanel` registers `RunEventLog`, and `TimeProvider.System` and
+`DeliveryActions`, see [Task pipeline](task-pipeline.md). `AddCadeApplication` also registers `RoleProfiles`. It registers
+`TimeProvider.System`, `NoRunEvents` and `NoRoleSettingsStore` when nothing else is registered, `AddCadePanel` registers `RunEventLog`, and `TimeProvider.System` and
 `NoRunEventSource` when nothing else is registered, and `AddRequiredSecret` registers the secret keys that the secrets
 file must hold. `SecretStores` holds the service key of the second `ISecretStore`, the one that reads the database
 password file. `DecorationExtensions.Decorate` wraps a registered service in a decorator, and `AddMirrorLock` uses it to
@@ -96,7 +103,7 @@ wrap `IWorkspaceStore`, see [Task queue](task-queue.md#mirror-lock). The adapter
 | `Cade.Adapters.Docker` | `DockerSandboxRuntime` behind `ISandboxRuntime`, with its container factory, output reader, proxy environment and `DockerSandboxOptions` |
 | `Cade.Adapters.Local` | `SecretsFileStore` behind `ISecretStore`, `FileRunOutputStore` behind `IRunOutputStore`, `FileRunRecordStore` behind `IRunRecordStore`, `FileHandoffStore` behind `IHandoffStore`, `FileAgentDocumentStore` behind `IAgentDocumentStore` in the folder `Runs/AgentDocuments`, `GitWorkspaceStore` behind `IWorkspaceStore`, `LibGit2WorkspaceGit` behind `IWorkspaceGit`, `NpmPackageLockReader` behind `IPackageLockReader`, `GitHarness` behind `IHarness`, `HarnessAutonomyPolicy` behind `IAutonomyPolicy` and `GitConfigCommitAuthor` behind `ICommitAuthorSource`, and a second `SecretsFileStore` for the database password file, registered under the service key `SecretStores.Postgres` |
 | `Cade.Adapters.GitHub` | `GitHubRepositoryHost` behind `IRepositoryHost` with its parts `GitHubPullRequests`, `GitHubIssues`, `GitHubIssueComments`, `GitHubIdentities` and `GitHubClients`, `GitHubItemHost` behind `IItemHost` in the folder `Items` with its parts `GitHubItemLists`, `GitHubItemAddress`, `GitHubItemSnapshots`, `GitHubCommitChecks` and `GitHubItemWrites`, its `GitHubOptions`, and the secret key of the GitHub token |
-| `Cade.Adapters.Postgres` | `PostgresSchemaMigrator` behind `ISchemaMigrator` in the folder `Schema`, `PostgresTaskQueue` behind `ITaskQueue` in the folder `Queue`, `PostgresDeliveryLedger` behind `IDeliveryLedger` in the folder `Delivery`, `PostgresIssueLedger` behind `IIssueLedger` in the folder `Intake`, the three sharing the SQL helpers of `TaskSql` in `Queue`, `PostgresOutboxStore` and `PostgresOutboxClaim` behind `IOutboxStore` and `IOutboxClaim`, with the statements of an action of an item in `ItemOutboxSql` and the payload records of such actions in the folder `Outbox/Payloads/Items`, `PostgresRepositoryLock` behind `IRepositoryLock` in the folder `Workspaces`, `PostgresRepositoryCopyStore` behind `IRepositoryCopyStore` in the folder `RepositoryCopy`, `PostgresRunEvidenceStore` behind `IRunEvidenceStore`, `PostgresFindingStore` behind `IFindingStore` in the folder `Findings`, `PostgresJobLedger` behind `IJobLedger` in the folder `Night`, `PostgresPanelQueries` behind `IPanelQueries` in the folder `Panel`, `PostgresSpanStore` behind `ISpanStore` in the folder `Telemetry`, `PostgresSpanQueries` behind `ISpanQueries` in the folder `Panel/Timelines`, `PostgresStatisticsQueries` behind `IStatisticsQueries` in the folder `Panel/Statistics`, `PostgresCommandQueries` behind `ICommandQueries` in the folder `Panel/Commands`, `PostgresRepositoryCopyQueries` behind `IRepositoryCopyQueries` in the folder `Panel/Items`, `PostgresRunRecordStore`, which decorates `IRunRecordStore`, the data source factory, `PostgresOptions` and the secret key of the database password in the folder `Connection`, the migrations, `OutboxPayloadCodec` and `RunEvidenceCodec`, the two sharing the JSON options of `Json` in the folder `Jsonb` with `SpanJson`. The name tables it uses live beside their enums in `Cade.Domain` and `Cade.Application`, see [Database](database.md), [Task queue](task-queue.md), [Task states](task-states.md) and [Outbox](outbox.md) |
+| `Cade.Adapters.Postgres` | `PostgresSchemaMigrator` behind `ISchemaMigrator` in the folder `Schema`, `PostgresTaskQueue` behind `ITaskQueue` in the folder `Queue`, `PostgresDeliveryLedger` behind `IDeliveryLedger` in the folder `Delivery`, `PostgresIssueLedger` behind `IIssueLedger` in the folder `Intake`, the three sharing the SQL helpers of `TaskSql` in `Queue`, `PostgresOutboxStore` and `PostgresOutboxClaim` behind `IOutboxStore` and `IOutboxClaim`, with the statements of an action of an item in `ItemOutboxSql` and the payload records of such actions in the folder `Outbox/Payloads/Items`, `PostgresRepositoryLock` behind `IRepositoryLock` in the folder `Workspaces`, `PostgresRepositoryCopyStore` behind `IRepositoryCopyStore` in the folder `RepositoryCopy`, `PostgresRoleSettingsStore` behind `IRoleSettingsStore` in the folder `RoleSettings`, which replaces `NoRoleSettingsStore`, `PostgresRunEvidenceStore` behind `IRunEvidenceStore`, `PostgresFindingStore` behind `IFindingStore` in the folder `Findings`, `PostgresJobLedger` behind `IJobLedger` in the folder `Night`, `PostgresPanelQueries` behind `IPanelQueries` in the folder `Panel`, `PostgresSpanStore` behind `ISpanStore` in the folder `Telemetry`, `PostgresSpanQueries` behind `ISpanQueries` in the folder `Panel/Timelines`, `PostgresStatisticsQueries` behind `IStatisticsQueries` in the folder `Panel/Statistics`, `PostgresCommandQueries` behind `ICommandQueries` in the folder `Panel/Commands`, `PostgresRepositoryCopyQueries` behind `IRepositoryCopyQueries` in the folder `Panel/Items`, `PostgresRunRecordStore`, which decorates `IRunRecordStore`, the data source factory, `PostgresOptions` and the secret key of the database password in the folder `Connection`, the migrations, `OutboxPayloadCodec` and `RunEvidenceCodec`, the two sharing the JSON options of `Json` in the folder `Jsonb` with `SpanJson`. The name tables it uses live beside their enums in `Cade.Domain` and `Cade.Application`, see [Database](database.md), [Task queue](task-queue.md), [Task states](task-states.md) and [Outbox](outbox.md) |
 | `Cade.Adapters.OpenTelemetry` | The export of the spans and metrics of the core over OTLP, `SpanStoreExporter` in the folder `SpanExport`, which hands finished spans to `ISpanStore`, and its `TelemetryOptions`. It implements no port, see [Telemetry](telemetry.md) |
 | `Cade.Adapters.Kafka` | `KafkaRunEvents` behind `IRunEvents`, which replaces `NoRunEvents` only when servers are named, `KafkaRunEventSource` behind `IRunEventSource`, which replaces `NoRunEventSource` on the same condition, its `KafkaOptions`, and the wire format in `RunEventCodec`, see [Run events](run-events.md) |
 
@@ -116,9 +123,11 @@ API, `GitHubLinks`, which belongs to no page, `Timelines`, which shapes the [tim
 attempt and of a night, `Commands`, which holds the two writes and the offer of commands, see
 [Commands and the stop](panel.md#commands-and-the-stop), `Repositories`, which holds the
 [routes of the repository copy](panel.md#the-routes-of-the-repositories), `ItemActions`, which holds what an item takes
-and the write of its [actions](panel.md#actions-of-an-item), and one folder for each page with its handlers and the records
-of its answers. The hub is in `Api/Runs`. It is an ASP.NET Core application and declares no package, because the framework
-comes with the runtime.
+and the write of its [actions](panel.md#actions-of-an-item), `Settings`, which holds the
+[route of the settings](panel.md#the-route-of-the-settings) of the agent roles and their
+[save](panel.md#the-save-of-the-settings) together with the [night run limit](panel.md#the-night-run-limit), and one
+folder for each page with its handlers and the records of its answers. The hub is in `Api/Runs`. It is an ASP.NET Core
+application and declares no package, because the framework comes with the runtime.
 
 ### Module extensions
 

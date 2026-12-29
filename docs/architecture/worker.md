@@ -54,6 +54,9 @@ flowchart TD
     RC -->|write the repository copy| DB
 ```
 
+Before the host and its loops start, `cade worker` applies the database migrations and then records the five values that
+its file gives each agent role, see [Role settings](role-settings.md#the-start-of-the-worker).
+
 `AddWorkerLoops(IConfiguration)` in `src/Cade.Worker/Hosting/WorkerServiceCollectionExtensions.cs` registers `QueueWorkerService`,
 `ReaperService`, `OutboxDispatcherService` and `MergeObserverService`, in this order, as hosted services, and `WorkerFailure` and `StartupSignal`. It
 adds `IssuePollerService` and then `NightLoopService` after them when `Cade:Intake:Repositories` has at least one entry,
@@ -269,8 +272,9 @@ outcome of a limit. A triage that passed the check just before the end of the wi
 | The runs started in this night are at `MaxRunsPerNight`, or their cost is at `MaxCostUsdPerNight` | `cap_reached`, with the key of the cap in the reason |
 
 The caps count what was started and not what was recorded. `NightRuns` in `src/Cade.Application/Night/JobRuns/NightRuns.cs` starts
-both kinds of run. Right before a run it adds one run and the whole budget of the kind, `Cade:Sweep:MaxBudgetUsd` or
-`Cade:Triage:MaxBudgetUsd`, to `runs_started` and `cost_usd` of the job, and nothing runs when that write fails. After the
+both kinds of run. It asks once for the values of the role of the run, see [Role settings](role-settings.md#a-night).
+Right before the run it adds one run and the whole budget of those values to `runs_started` and `cost_usd` of the job,
+and it hands the same values to `RunService`. Nothing runs when the read or that write fails. After the
 run it replaces the budget with the cost that the run reported. When that second write fails, it logs a warning and the
 night goes on, so what the run has paid for is still stored.
 
@@ -403,6 +407,7 @@ What a clock change does to the window is in [Configuration](../operations/confi
 |---|---|
 | The worker is killed with `kill -9` | Its sandbox keeps running and its lease runs out. A reaper, in this or another process, returns the task to `queued`, or to `needs_human` after the last attempt. The next worker start removes the orphan sandbox and archives the leftover workspace. `<DataRoot>/runs/<run id>/` keeps `transcript.jsonl` and `stderr.log` and has no `record.json` and no `runs` row |
 | Postgres is not reachable at start | The migration fails before the host starts, so no loop and no sweep runs. `PostgresConnections.OpenAsync` turns the refused connection into a `TransientException`, which is a `CadeException`, so the command prints its message as one line without a stack trace and exits with 3. An Npgsql error that is not transient, such as a wrong password, is not a `CadeException`, so the command prints its message, logs the stack trace through `Log.CommandFailed` and exits with 3 |
+| The values of the roles cannot be recorded at start | The write runs before the host starts, so no loop and no sweep runs. The command prints the message and exits with 3, as for a failed migration |
 | Docker is not reachable at start, or a sandbox or a run network cannot be removed | The sweep throws and `QueueWorkerService` records the exception in `WorkerFailure`, which ends the wait of `WorkerCommand`. No slot has claimed anything. The command rethrows the exception and prints its message as one line. It exits with 3, and it also logs the exception through `Log.CommandFailed` when it is not a `CadeException`. A cancel that is not a stop, such as a timeout of the Docker client, fails the worker the same way. Ctrl+C or SIGTERM during the sweep is not a failure, and the command exits with 0 |
 | A worker pauses past its lease and another worker takes the task | The next renewal throws `LeaseLostException`, the keeper cancels its token and sets `Lost`, and the pipeline writes nothing more |
 | A task is stopped while its attempt runs | The next renewal finds the lease lost, the keeper cancels its token and the run ends as `Cancelled` with its sandbox removed. The task stays in `needs_human` with `stopped by the owner` |
@@ -421,6 +426,7 @@ What a clock change does to the window is in [Configuration](../operations/confi
 | The night of one repository throws, for example because GitHub cannot list its issues | The error is logged with the secrets redacted, the job ends `failed` with the message, and the next repository has its night |
 | The worker stops or dies during a night | The job stays without an outcome until the next tick of a worker, which ends it as `failed`, whenever that is. The repository is not swept again before the next night, and the run that was up counts toward the caps with its budget |
 | The outcome of a job cannot be written | The error is logged and the next repository has its night. The next tick finds the job without an outcome and ends it as interrupted |
+| The values of a role cannot be read for a run of a night | The run does not start, nothing is added to the job and the job ends `failed` with the message |
 | The start of a run cannot be written to the job | The run does not start and the job ends `failed` |
 | The cost of a run cannot be written to the job | A warning names the run kind and the job, with the secrets redacted. The budget stays on the job and counts toward the cost cap. The findings or the verdicts of the run are stored as usual |
 
@@ -449,6 +455,7 @@ others need nothing. [Testing](testing.md) says how to run them.
 | `Reaper_waits_less_after_a_failure` | with `ReaperPollSeconds` at an hour and `PollSeconds` at 0, a reap that throws is logged as `The reaper loop failed and goes on` and the next reap follows at once. After that good reap no third reap comes within 200 milliseconds |
 | `Dispatcher_drains_before_waiting` | with `PollSeconds` at an hour, one tick dispatches three due actions and claims once more to find the outbox empty, and no fifth claim comes within 200 milliseconds |
 | `Worker_migrates_a_fresh_database_before_its_loops_start` | the command `worker` on an empty database applies every migration, logs the startup sweep, stops when the test asks it to and exits with 0 |
+| `Worker_records_the_values_of_its_file_before_its_loops_start` | the command `worker` on an empty database writes five rows of `role_defaults`, the reviewer's with the turns it was given, and no row of `role_settings` |
 | `Failed_startup_sweep_prints_one_line_and_exits_3` | a sweep that throws `InvalidInputException` prints its message as the only stderr line and exits with 3 |
 | `Cancelled_call_that_is_not_a_stop_fails_the_worker` | a `TaskCanceledException` from the sweep exits with 3 and does not read as a stop |
 | `Worker_delivers_an_enqueued_task` | with real loops over a scripted sandbox, the task is delivered. The remote has one commit on `agent/<id>` by the configured author, one draft pull request exists, all five actions are done, the git directory is gone and the run row is `committed`. The test waits up to 30 seconds |

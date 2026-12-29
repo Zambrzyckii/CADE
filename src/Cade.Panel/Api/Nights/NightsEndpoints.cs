@@ -1,7 +1,9 @@
 using Cade.Application.Panel.LiveView;
 using Cade.Application.Panel.Timelines;
 using Cade.Application.Ports.Panel;
+using Cade.Application.Ports.Runs;
 using Cade.Panel.Api.Runs;
+using Cade.Panel.Api.Settings;
 using Cade.Panel.Hosting;
 using Microsoft.Extensions.Options;
 
@@ -16,12 +18,13 @@ internal static class NightsEndpoints
     /// <see cref="HeldRuns.LinesWithoutRow"/> is given no task, because a night lists runs of its job, which name no task.
     /// </summary>
     public static async Task<NightsResponseDto> NightsAsync(
-        IPanelQueries queries, ISpanQueries spanQueries, RunEventLog log, IOptions<PanelOptions> options, TimeProvider time,
-        CancellationToken ct)
+        IPanelQueries queries, ISpanQueries spanQueries, RunEventLog log, IOptions<PanelOptions> options,
+        IRoleSettingsStore store, TimeProvider time, CancellationToken ct)
     {
-        var held = await HeldRuns.ReadAsync(queries, log, HeldRuns.RunLimitOf(options), NightsListed, ct);
+        var runLimit = await NightRunLimit.ReadAsync(options, store, ct);
+        var held = await HeldRuns.ReadAsync(queries, log, runLimit, NightsListed, ct);
 
-        var nights = await queries.ListNightsAsync(NightsListed, HeldRuns.RunLimitOf(options), ct);
+        var nights = await queries.ListNightsAsync(NightsListed, runLimit, ct);
         var withRow = nights.SelectMany(night => night.Runs).Select(row => row.Id.Value).ToHashSet();
 
         RunLineDto[] unfinished = [.. held.LinesWithoutRow(_ => null).Where(line => !withRow.Contains(line.Id))];

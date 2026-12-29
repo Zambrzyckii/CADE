@@ -1,5 +1,6 @@
 using System.Runtime.Versioning;
 using Cade.Application.Agents;
+using Cade.Application.Agents.RoleSettings;
 using Cade.Application.Prompts;
 using Cade.Application.Runs;
 using Cade.Application.Runs.Kinds;
@@ -251,14 +252,14 @@ public sealed class RunPreparationTests
         var request = Request();
 
         var implement = RunKindDefinition.For(scenario.Services.GetServices<RunKindDefinition>(), request);
-        var options = scenario.Services.GetRequiredService<IOptionsMonitor<AgentProfileOptions>>().Get(implement.OptionsName);
+        var options = OptionsOf(scenario, implement);
 
         Assert.IsType<ImplementKind>(implement);
         Assert.Equal(RunKind.Implement, implement.Kind);
-        Assert.Equal(AgentProfileOptions.AgentSectionName, implement.OptionsName);
+        Assert.Equal(AgentRole.Writer, implement.Role);
         Assert.Equal(
             new AgentProfile("claude-sonnet-5-5", "high", 30, 2m, TimeSpan.FromSeconds(60), null),
-            implement.ProfileFrom(options));
+            implement.ProfileFrom(RoleValues.From(options)));
         Assert.Equal(PromptKind.Implement, implement.PromptKindFor(request));
         Assert.Equal(
             [
@@ -276,15 +277,15 @@ public sealed class RunPreparationTests
         var (fix, continued) = (FixRequest("backend-tests failed", null), ContinueRequest("Use a shorter name."));
 
         var definition = RunKindDefinition.For(kinds, fix);
-        var options = scenario.Services.GetRequiredService<IOptionsMonitor<AgentProfileOptions>>().Get(definition.OptionsName);
+        var options = OptionsOf(scenario, definition);
 
         Assert.IsType<FixKind>(definition);
         Assert.Same(definition, RunKindDefinition.For(kinds, continued));
         Assert.Equal(RunKind.Fix, definition.Kind);
-        Assert.Equal(AgentProfileOptions.AgentSectionName, definition.OptionsName);
+        Assert.Equal(AgentRole.Writer, definition.Role);
         Assert.Equal(
             new AgentProfile("claude-sonnet-5-5", "high", 30, 2m, TimeSpan.FromSeconds(60), null),
-            definition.ProfileFrom(options));
+            definition.ProfileFrom(RoleValues.From(options)));
         Assert.Equal(PromptKind.Fix, definition.PromptKindFor(fix));
         Assert.Equal(PromptKind.Continue, definition.PromptKindFor(continued));
         Assert.Same(RunKindDefinition.For(kinds, Request()).Steps, definition.Steps);
@@ -297,17 +298,20 @@ public sealed class RunPreparationTests
         var request = ReviewRequest("+added line", null);
 
         var review = RunKindDefinition.For(scenario.Services.GetServices<RunKindDefinition>(), request);
-        var options = scenario.Services.GetRequiredService<IOptionsMonitor<AgentProfileOptions>>().Get(review.OptionsName);
+        var options = OptionsOf(scenario, review);
 
         Assert.IsType<ReviewKind>(review);
         Assert.Equal(RunKind.Review, review.Kind);
-        Assert.Equal(AgentProfileOptions.ReviewSectionName, review.OptionsName);
+        Assert.Equal(AgentRole.Reviewer, review.Role);
         Assert.Equal(
             new AgentProfile("claude-sonnet-5-5", "high", 15, 1m, TimeSpan.FromSeconds(600), AnswerKind.Verdict),
-            review.ProfileFrom(options));
+            review.ProfileFrom(RoleValues.From(options)));
         Assert.Equal(PromptKind.Review, review.PromptKindFor(request));
         Assert.Equal([typeof(AnswerStep)], review.Steps.Select(step => step.GetType()));
     }
+
+    private static AgentProfileOptions OptionsOf(RunScenario scenario, RunKindDefinition definition) =>
+        scenario.Services.GetRequiredService<IOptionsMonitor<AgentProfileOptions>>().Get(AgentRoles.SectionOf(definition.Role));
 
     private static CommitId Commit() => CommitId.Parse(SampleRun.BaseCommit);
 

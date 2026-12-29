@@ -1,4 +1,4 @@
-using Cade.Application.Agents;
+using Cade.Application.Agents.RoleSettings;
 using Cade.Application.Ports;
 using Cade.Application.Ports.Night;
 using Cade.Application.Runs;
@@ -7,14 +7,13 @@ using Cade.Application.Tasks;
 using Cade.Domain.Jobs;
 using Cade.Domain.Runs;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace Cade.Application.Night.JobRuns;
 
 // Every run of a night starts here, so that the caps count what was started and not what was recorded.
 public sealed class NightRuns(
-    RunService runs, IEnumerable<RunKindDefinition> kinds, IOptionsMonitor<AgentProfileOptions> profiles, IJobLedger jobs,
-    ISecretStore secrets, ILogger<NightRuns> logger)
+    RunService runs, IEnumerable<RunKindDefinition> kinds, RoleProfiles profiles, IJobLedger jobs, ISecretStore secrets,
+    ILogger<NightRuns> logger)
 {
     /// <summary>
     /// The job carries the whole budget before the run starts, and nothing runs when that write fails.
@@ -23,12 +22,12 @@ public sealed class NightRuns(
     public async Task<RunServiceResult> RunAsync(JobKey job, RunRequest request, CancellationToken ct)
     {
         var definition = RunKindDefinition.For(kinds, request);
-        var budget = profiles.Get(definition.OptionsName).MaxBudgetUsd;
-        await jobs.RecordRunStartAsync(job, budget, ct);
-        var ran = await runs.RunAsync(request, ct);
+        var values = await profiles.CurrentAsync(definition.Role, ct);
+        await jobs.RecordRunStartAsync(job, values.MaxBudgetUsd, ct);
+        var ran = await runs.RunAsync(request, values, ct);
         if (CostOf(ran) is { } cost)
         {
-            await TryRecordCostAsync(job, definition.Kind, budgetUsd: budget, costUsd: cost);
+            await TryRecordCostAsync(job, definition.Kind, budgetUsd: values.MaxBudgetUsd, costUsd: cost);
         }
 
         return ran;

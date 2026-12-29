@@ -3,9 +3,10 @@
 ## Purpose
 
 CADE is one worker process in front of a Postgres queue, and a [panel](panel.md), a second process that shows the work
-and takes commands, stops and [actions on an issue or a pull request](panel.md#actions-of-an-item) of the owner. The
-operator enqueues task files, or opens issues in a
-repository that intake reads, see [Intake](intake.md). The worker claims the tasks, runs each one in a Docker sandbox
+and takes commands, stops, [actions on an issue or a pull request](panel.md#actions-of-an-item) and
+[changes of the settings of the agent roles](panel.md#the-save-of-the-settings) of the owner, which he makes on its
+[page Settings](panel.md#the-page-settings). The operator enqueues task
+files, or opens issues in a repository that intake reads, see [Intake](intake.md). The worker claims the tasks, runs each one in a Docker sandbox
 through the task pipeline and delivers the result as a pull request. This page shows
 the process, the three commands, the task file and the exit codes, and then follows one run through `RunService` in
 `src/Cade.Application/Runs/RunService.cs`, which runs one task from a prepared input to a saved record. The command line
@@ -54,15 +55,16 @@ exit. The state of the queue lives in Postgres, so a worker that stops or dies l
 
 The panel is not part of the diagram. It is the process of `src/Cade.Panel`, started on its own, and a second reader of
 `Cade:Postgres` and of `Cade:Kafka`. It reads the database and the run events that the worker sends to Kafka. It writes
-to the database for a command, for a stop and for an action on an item, see [Panel](panel.md#commands-and-the-stop) and
-[Actions of an item](panel.md#actions-of-an-item). It holds no token and never calls GitHub. It changes GitHub only
-through an outbox action that the worker carries out.
+to the database in four places, which are a command, a stop, an action on an item and the rows of `role_settings`, see
+[Commands and the stop](panel.md#commands-and-the-stop), [Actions of an item](panel.md#actions-of-an-item) and
+[The save of the settings](panel.md#the-save-of-the-settings). It holds no token and never calls GitHub. It changes
+GitHub only through an outbox action that the worker carries out.
 
 ### The commands
 
 | Command | What it does |
 |---|---|
-| `cade worker` | Applies the database migrations, starts the startup sweep, the queue slots, the reaper, the outbox dispatcher and the merge observer, and the issue poller and the night loop when `Cade:Intake:Repositories` lists a repository, with the repository copier beside them when `Cade:RepositoryCopy:PollSeconds` is above 0. It runs until Ctrl+C or SIGTERM |
+| `cade worker` | Applies the database migrations, records the values of the five agent roles, starts the startup sweep, the queue slots, the reaper, the outbox dispatcher and the merge observer, and the issue poller and the night loop when `Cade:Intake:Repositories` lists a repository, with the repository copier beside them when `Cade:RepositoryCopy:PollSeconds` is above 0. It runs until Ctrl+C or SIGTERM |
 | `cade enqueue --repo <owner/name> --task <file> --base <branch> [--priority <n>]` | Checks the task file, the repository, the base branch and the harness files, and inserts the task. It prints `task <id> (<row id>): queued`, or `task <id> (<row id>): already exists, <state>` when the id is known |
 | `cade retry <task>` | Moves a task from `needs_human` back to `queued` with three more attempts. It prints `task <id>: queued again`, `no task <id>` or `task <id> is <state>, only needs_human can be retried` |
 
@@ -135,7 +137,8 @@ of the code.
 
 1. `RunningStage` builds an `ImplementRequest` from the claimed task, or a `ContinueRequest` when the task continues an
    open pull request. `cade enqueue` read the task file with `TaskFile.Read`
-   and parsed the repository and the base branch when the task was queued, so a run reads no task file.
+   and parsed the repository and the base branch when the task was queued, so a run reads no task file. `RunService`
+   then reads the values of the role of the request once, see [Role settings](role-settings.md#a-run).
 2. `RunPreparation.PrepareAsync` loads the secrets file, loads `harness/projects/<project>/CLAUDE.md`,
    `verifiers.json` and `sidecars.json` of the same folder, resolves the `RunKindDefinition` that serves the request, loads
    the prompt template of its `PromptKind` and, for a review, `review-skill.md`, for a plan, `plan-skill.md` or, for a sweep, `sweep-skill.md`, renders the prompt, reads the harness
@@ -304,8 +307,9 @@ steps in order.
 3. `IStartupValidator` validates the options before the host starts, so the host has nothing to log. A bad value prints
    its message and returns 3, and so does a value that cannot be converted to its type.
 4. For `worker`, `ISchemaMigrator.MigrateAsync` runs before `IHost.StartAsync`, so no hosted service sees a database
-   without its tables. Ctrl+C or SIGTERM during the migration returns 0. `IHost.StartAsync` then lets `ConsoleLifetime`
-   take Ctrl+C, SIGTERM and SIGQUIT.
+   without its tables. `RoleProfiles.RecordDefaultsAsync` follows it and writes the values that the file gives each
+   agent role, see [Role settings](role-settings.md#the-start-of-the-worker). Ctrl+C or SIGTERM during these two returns
+   0. `IHost.StartAsync` then lets `ConsoleLifetime` take Ctrl+C, SIGTERM and SIGQUIT.
 5. `WorkerCommand` waits until the host is stopping and returns 0. When `QueueWorkerService` recorded a failed startup
    sweep in `WorkerFailure`, the command throws it instead, see [Worker](worker.md#failure-modes).
 6. `EnqueueCommand` and `RetryCommand` check their input, apply the migrations and call `ITaskQueue`. They return 0, or
@@ -347,7 +351,7 @@ the real `RunService`, the real Local adapters and a `ScriptedSandboxRuntime`, s
 | `Fix_request_renders_the_fix_template`, `Review_request_renders_the_review_template_with_the_review_skill` | `RunPreparation` renders the template of the request with its input |
 | `Continuation_without_a_request_renders_as_today` | a continuation whose request is null renders the same prompt as one with an empty request, the owner's ask for a new attempt |
 | `Broken_template_fails_before_the_run_exists`, `Prompt_over_the_argument_limit_fails_before_the_run_exists` | an unknown placeholder throws `InvalidInputException` and a prompt over 120 000 bytes gives `RunPreparationResult.OversizedPrompt`, no container starts and `<DataRoot>/runs` stays empty |
-| `Implement_kind_definition`, `Fix_kind_definition_serves_fix_and_continue`, `Review_kind_definition` | the registered definition that serves each request records `Implement`, `Fix` or `Review`, names the `Cade:Agent` or `Cade:Review` profile, builds from those options an `AgentProfile` that asks for a verdict only in a review run, gives the `PromptKind` of the request and holds its steps. A `FixRequest` and a `ContinueRequest` resolve to one `FixKind`, which holds the step list of `ImplementKind` itself |
+| `Implement_kind_definition`, `Fix_kind_definition_serves_fix_and_continue`, `Review_kind_definition` | the registered definition that serves each request records `Implement`, `Fix` or `Review`, has the writer or the reviewer role, builds from the values of its section an `AgentProfile` that asks for a verdict only in a review run, gives the `PromptKind` of the request and holds its steps. A `FixRequest` and a `ContinueRequest` resolve to one `FixKind`, which holds the step list of `ImplementKind` itself |
 | `A_run_whose_agent_edits_the_readme_commits_it_and_keeps_its_git_directory` | the outcome is `Committed`, no draft goes out, the remote has no agent branch, the git directory of the run holds `agent/<id>` with one commit over the base commit by the given author, the saved record reads back equal to `record.json` at the returned path, the transcript has 5 lines and the workspace is gone |
 | `A_run_starts_its_sandbox_on_its_own_network_and_removes_it` | the started spec has the run network of the run and the role `Agent`, and the events are `create-network`, `start`, `remove` and `remove-network` in that order |
 | `A_run_mounts_its_handoff_folder_and_keeps_what_the_agent_wrote` | the started spec mounts `<DataRoot>/runs/<runId>/handoff`, and `IHandoffStore.Read` returns the handoff that the scripted agent wrote there |

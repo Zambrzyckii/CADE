@@ -15,9 +15,8 @@ using Cade.Domain.Secrets;
 
 namespace Cade.Tests.Support.Runs;
 
-internal sealed class StubRunKind(
-    RunKind kind, IReadOnlyList<IRunStep> steps, string optionsName = AgentProfileOptions.AgentSectionName)
-    : RunKindDefinition(kind, optionsName, ShapeOf(kind), steps)
+internal sealed class StubRunKind(RunKind kind, IReadOnlyList<IRunStep> steps)
+    : RunKindDefinition(kind, ShapeOf(kind), steps)
 {
     public static RunKindShape ShapeOf(RunKind kind) => kind switch
     {

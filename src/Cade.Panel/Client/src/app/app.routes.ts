@@ -6,6 +6,7 @@ import { NightPage } from './night/night-page';
 import { NowPage } from './now/now-page';
 import { RepositoriesPage } from './repositories/repositories-page';
 import { RunPage } from './run/run-page';
+import { SettingsPage } from './settings/settings-page';
 import { StatisticsPage } from './statistics/statistics-page';
 import { TaskPage } from './task/task-page';
 import { TasksPage } from './tasks/tasks-page';
@@ -22,5 +23,6 @@ export const routes: Routes = [
   { path: 'runs/:id', component: RunPage },
   { path: 'statistics', pathMatch: 'full', redirectTo: 'statistics/week' },
   { path: 'statistics/:period', component: StatisticsPage },
+  { path: 'settings', component: SettingsPage },
   { path: '**', redirectTo: 'now' },
 ];

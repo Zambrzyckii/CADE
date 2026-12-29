@@ -11,7 +11,6 @@ namespace Cade.Application.Runs.Kinds.Triage;
 public sealed class TriageKind(CreateWorkspaceStep workspace, AgentRunner agents)
     : RunKindDefinition(
         RunKind.Triage,
-        AgentProfileOptions.TriageSectionName,
         new RunKindShape(Workspace: true, Sidecars: false, Answer: AnswerKind.Triage, Skill: SkillNeed.None),
         [workspace, new AnswerStep(agents, RunOutcome.Triaged, NoTriage)])
 {

@@ -19,12 +19,17 @@ command queries read `tasks`, `issues`, `outbox_actions` and `owner_commands` an
 [What is read of commands](panel.md#what-is-read-of-commands). The repository copy store writes `repository_copies`,
 `repository_labels` and `repository_items`, see [Repository copy](repository-copy.md). The repository copy queries read
 those three tables with `issues`, `tasks`, `findings`, `decisions` and `outbox_actions` and never write, see
-[The read port](repository-copy.md#the-read-port).
+[The read port](repository-copy.md#the-read-port). The role settings store writes `role_settings` and `role_defaults`,
+see [Role settings](role-settings.md). The start of the worker writes `role_defaults`, and the values of a run are read
+from `role_settings` through `FindNewestAsync`. The panel reads both tables through `ListDefaultsAsync`,
+`ListNewestAsync` and `ListChangesAsync`, see [Panel](panel.md#the-route-of-the-settings), and writes `role_settings`
+through `RecordAsync`.
 `PostgresOutboxStore` locks a row of `repository_items` when it stores an action of an item, see
 [Outbox](outbox.md#actions-of-an-item).
-The panel itself writes only through
-`IOutboxStore.EnqueueForTaskAsync`, `IOutboxStore.EnqueueForItemAsync` and `ITaskQueue.StopAsync`, see
-[Commands and the stop](panel.md#commands-and-the-stop) and [Actions of an item](panel.md#actions-of-an-item).
+The panel itself writes in four places alone, which are `IOutboxStore.EnqueueForTaskAsync`,
+`IOutboxStore.EnqueueForItemAsync`, `ITaskQueue.StopAsync` and `IRoleSettingsStore.RecordAsync`, see
+[Commands and the stop](panel.md#commands-and-the-stop), [Actions of an item](panel.md#actions-of-an-item) and
+[The save of the settings](panel.md#the-save-of-the-settings).
 
 ## How it works
 
@@ -83,7 +88,7 @@ a wrong password, passes unchanged.
 
 ### Schema
 
-The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`, changed by twelve migrations.
+The schema is the file `src/Cade.Adapters.Postgres/Migrations/0001_initial.sql`, changed by thirteen migrations.
 `0002_review_outcome.sql` adds `reviewed` to the `check` constraint `runs_outcome_check` of `runs.outcome`.
 `0003_intake.sql` adds the tables `issues` and `owner_commands`, the columns `tasks.labels` and `tasks.state_since`,
 and the actions of an issue and the type `remove_labels` in `outbox_actions`.
@@ -122,6 +127,7 @@ panel writes.
 `0013_item_actions.sql` adds the columns `item_repo` and `item_number` to `outbox_actions`, which let an action belong to
 an item of a watched repository, two unique indexes for such actions and six values of `type`, see
 [`outbox_actions`](#outbox_actions).
+`0014_role_settings.sql` adds the tables `role_settings` and `role_defaults`, see [`role_settings`](#role_settings).
 Table and column names are snake_case. Every enumeration is a `text` column with a `check` constraint that lists its values. A column that a later
 stage of CADE fills is named as such in the tables below.
 
@@ -406,7 +412,7 @@ for a run and `NightLoop` the others, see [Worker](worker.md#night-loop).
 | `EndInterruptedAsync` | `outcome` `failed`, `reason` and `finished_at` of every row without an outcome, whatever its night, at the start of each tick. It returns the repository and the night of each |
 | `OpenAsync` | inserts the row with `kind`, `repo`, `night`, `window_start` and `window_end` before anything else of the night happens. When the pair of `repo` and `night` has a row, it changes nothing and returns null |
 | `RecordGateAsync` | `gate`, once the self-start gate was checked |
-| `RecordRunStartAsync` | adds 1 to `runs_started` and the budget of the run to `cost_usd`, right before the run |
+| `RecordRunStartAsync` | adds 1 to `runs_started` and the budget of the values that `NightRuns` hands to the run to `cost_usd`, right before the run |
 | `RecordRunCostAsync` | replaces that budget in `cost_usd` with the cost of the run, after a run that reported one or did not start |
 | `RecordProgressAsync` | `progress` and `findings_waiting`, after every sweep and after a triage that ended as it should. A sweep that did not end as it should leaves `progress` at `none`. A number that could not be read leaves `findings_waiting` as it is |
 | `FinishAsync` | `outcome`, `reason` and `finished_at`. It keeps `progress` |
@@ -576,6 +582,37 @@ One row per issue or pull request of a repository.
 
 The index `repository_items_list` orders the items by `repo`, `kind`, `state` and `number`, the highest number first.
 
+#### `role_settings`
+
+One row per change of the settings of an agent role. `PostgresRoleSettingsStore` writes this table and the one below,
+see [Role settings](role-settings.md). The rows of this table come from the
+[save of the settings](panel.md#the-save-of-the-settings) in the panel. CADE only adds rows, and the row of a role with
+the highest `id` is its newest. No check of the table compares a value with the rule of
+[Role settings](role-settings.md#the-rule).
+
+| Column | Meaning |
+|---|---|
+| `id` | A generated number. It is the key |
+| `role` | `writer`, `reviewer`, `planner`, `sweep` or `triage` |
+| `model`, `effort` | The model and the effort level |
+| `max_turns` | The turns of a run at most |
+| `max_budget_usd` | The budget of a run in US dollars, a `numeric(18, 6)` |
+| `timeout_seconds` | The time limit of a run in seconds |
+| `changed_at` | The time of the database when the row was written |
+
+The index `role_settings_newest` orders the rows by `role` and `id`, the highest id first.
+
+#### `role_defaults`
+
+At most one row per role, for the values that the role has without a change. The worker writes the row of each of the
+five roles at every start, see [Role settings](role-settings.md#the-start-of-the-worker).
+
+| Column | Meaning |
+|---|---|
+| `role` | The role, with the same words as in `role_settings`. It is the key |
+| `model`, `effort`, `max_turns`, `max_budget_usd`, `timeout_seconds` | The five values, as in `role_settings` |
+| `recorded_at` | The time of the database when the row was last written |
+
 ### What the Statistics page reads
 
 `IStatisticsQueries` in `src/Cade.Application/Ports/Panel/IStatisticsQueries.cs` has the one method `ReadAsync`, and
@@ -674,6 +711,8 @@ null and no constraint changes.
 `outbox_actions_owner_check` and `outbox_actions_type_check` with checks that accept every existing row, and creates two
 unique partial indexes.
 
+`0014_role_settings.sql` has no guard. It creates two tables and one index and changes no other table.
+
 Migrations are the one place where SQL is not a raw string literal next to the method that runs it. Every other
 statement is written in the adapter's code, in a raw string literal beside the method. The reason is readability.
 A statement that decides which task runs next and who owns it must be readable whole where it runs, not assembled
@@ -705,7 +744,9 @@ the value.
 
 `AddPostgres` also registers `ISchemaMigrator`, `ITaskQueue`, `IDeliveryLedger`, `IIssueLedger`, `IOutboxStore`,
 `IRepositoryLock`, `IRunEvidenceStore`, `IFindingStore`, `IJobLedger`, `IPanelQueries`, `ISpanStore`, `ISpanQueries`,
-`IStatisticsQueries`, `ICommandQueries`, `IRepositoryCopyStore`, `IRepositoryCopyQueries` and the data source.
+`IStatisticsQueries`, `ICommandQueries`, `IRepositoryCopyStore`, `IRepositoryCopyQueries`, `IRoleSettingsStore` and the
+data source. For `IRoleSettingsStore` it replaces the default of `AddCadeApplication`, see
+[Role settings](role-settings.md#the-store).
 `Program.cs` of the Worker calls it after the other modules, and `AddPanel` of the [panel](panel.md#the-host) calls it too.
 
 The compose service reads its password file from `$XDG_CONFIG_HOME/cade/postgres.env` or
@@ -718,12 +759,14 @@ An enum crosses the database boundary only through its own name table, never thr
 table is a static class beside the enum over one `EnumNames<T>`, such as `TaskStateNames` in `src/Cade.Domain/Tasks/Lifecycle/`
 or `OutboxActionTypeNames` in `src/Cade.Application/Outbox/`. Its `Name` turns a value into its snake_case text and
 its `TryParse` reads the text back, so the text matches the `check` constraints above. `PostgresRepositoryCopyStore`
-writes the words of `RepositoryItemKindNames`, `RepositoryItemStateNames` and `CommitChecksStatusNames`.
+writes the words of `RepositoryItemKindNames`, `RepositoryItemStateNames` and `CommitChecksStatusNames`, and
+`PostgresRoleSettingsStore` those of `AgentRoleNames`.
 A reader that finds a text no
 table knows throws `StoredDataException` with the table, the key of the row and a reason that names the column and the
 text, for example `The tasks row <slug> cannot be read, its status '<text>' is unknown.` The key of a `tasks` row is its
 slug, or its id where the reader holds only the id. The key of an `outbox_actions` row is its idempotency key, the key of
-an `owner_commands` row its comment id and the key of a `runs` row its run id. `OutboxPayloadCodec`
+an `owner_commands` row its comment id and the key of a `runs` row its run id. The key of a `role_settings` row is its id
+and the key of a `role_defaults` row its role. `OutboxPayloadCodec`
 writes the `payload` column and reads it back through the `Parse` of each value object, see [Outbox](outbox.md) and
 [Task states](task-states.md). `PostgresTaskQueue`, `PostgresDeliveryLedger` and `PostgresIssueLedger` use the name tables,
 and the codec through the insert of outbox actions they share in `TaskSql`. `PostgresFindingStore` uses a second insert
@@ -768,15 +811,16 @@ JSON `null` throws `its <what> is empty`.
 | `PostgresSpanQueriesTests` | a search by a task, by a run and by a night reads each picked trace whole and ordered by start, and an empty search reads nothing |
 | `PostgresStatisticsQueriesTests` | a pull request with several done actions is one fact at the earliest and a pending action is none, an answer is paired with the question of its own attempt and left out when that question has no `askedAt` or one later than the comment, a decided merge and a decided split are waits and an open merge and a filing are not, a decided pull request keeps the number of its own delivery, and a stage span is a fact while an `attempt` span and an unknown stage word are not |
 | `PostgresCommandQueriesTests` | the newest sent command of the attempt and the waiting period, no entry for a task without one, each status as its case, and the notes of a task in the order of the database clock, see [Panel](panel.md#tests) |
-| `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a decision before its proposal. On a database at `0004_retried_at.sql`, `0005_names_and_outcomes.sql`, `0006_stage_2_day.sql`, `0007_stage_2_night.sql`, `0008_outbox_traceparent.sql`, `0009_spans.sql`, `0010_post_command.sql`, `0011_agent_document.sql`, `0012_repository_copy.sql` and `0013_item_actions.sql` apply in this order, and the first fills `agent_cli`, `agent_version` and the `reviewed_sha` of the open decision only, keeps the decided one and makes a second open `merge` decision violate `decisions_open`, and its guard refuses an `approve_split` decision and leaves the database at `0004_retried_at.sql` |
+| `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a decision before its proposal. On a database at `0004_retried_at.sql`, `0005_names_and_outcomes.sql`, `0006_stage_2_day.sql`, `0007_stage_2_night.sql`, `0008_outbox_traceparent.sql`, `0009_spans.sql`, `0010_post_command.sql`, `0011_agent_document.sql`, `0012_repository_copy.sql`, `0013_item_actions.sql` and `0014_role_settings.sql` apply in this order, and the first fills `agent_cli`, `agent_version` and the `reviewed_sha` of the open decision only, keeps the decided one and makes a second open `merge` decision violate `decisions_open`, and its guard refuses an `approve_split` decision and leaves the database at `0004_retried_at.sql` |
 | `PostgresRepositoryCopyStoreTests` | the writes of the repository copy and which checks are due, see [Repository copy](repository-copy.md#tests) |
 | `PostgresRepositoryCopyQueriesTests` | what the panel reads of the repository copy, see [Repository copy](repository-copy.md#tests) |
+| `PostgresRoleSettingsStoreTests` | the rules of a save of role settings and what the store reads back, see [Role settings](role-settings.md#tests) |
 | `PostgresConnectionTests` | the data source connects with the password file, and the error for a wrong password does not contain it |
 
 `IntakeSchemaTests`, `StateSinceTests`, `PostgresSpanStoreTests`, `PostgresSpanQueriesTests`,
 `PostgresStatisticsQueriesTests`, `PostgresCommandQueriesTests`, `PostgresRepositoryCopyStoreTests`,
-`PostgresRepositoryCopyQueriesTests` and the last two
-classes carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The
+`PostgresRepositoryCopyQueriesTests`, `PostgresRoleSettingsStoreTests`, `PostgresSchemaMigratorTests` and
+`PostgresConnectionTests` carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The
 queue and the lock have their own classes, see [Task queue](task-queue.md#tests), and the outbox store is covered by `OutboxDispatcherTests` and `ItemOutboxTests`, see [Outbox](outbox.md#tests). `PostgresRunRecordStoreTests` also
 needs `cade-postgres`, and [Run records](run-records.md#tests) lists its tests. So does `PostgresRunEvidenceStoreTests`, which
 stores a report and a verdict on a `runs` row, checks the database time of `recordedAt`, checks that a verdict keeps an

@@ -2,20 +2,24 @@
 
 ## Purpose
 
-The panel is where the owner sees what CADE does. It also takes three writes of his, a command for a task and a stop, see
-[Commands and the stop](#commands-and-the-stop), and an action of an issue or a pull request, see
-[Actions of an item](#actions-of-an-item). `Cade.Panel` in `src/Cade.Panel` is its application, a second process
-beside the worker that listens on the loopback address only. It guards itself against foreign pages in the browser of the
-owner, reads the run events into memory and serves a JSON API and a SignalR hub. Behind what it shows is the read side
+The panel is where the owner sees what CADE does. It also takes four writes of his, which are a command for a task and a
+stop, see [Commands and the stop](#commands-and-the-stop), an action of an issue or a pull request, see
+[Actions of an item](#actions-of-an-item), and a change of the settings of the agent roles, which is stored as rows of
+`role_settings`, see [The save of the settings](#the-save-of-the-settings). `Cade.Panel` in `src/Cade.Panel` is its
+application, a second process beside the worker that listens on the loopback address only. It guards itself against
+foreign pages in the browser of the owner, reads the run events into memory and serves a JSON API and a SignalR hub.
+Behind what it shows is the read side
 of CADE, which is the port `IPanelQueries` in `src/Cade.Application/Ports/Panel/IPanelQueries.cs` and the ports
 `ISpanQueries`, `IStatisticsQueries`, `ICommandQueries` and `IRepositoryCopyQueries` beside it, what the five return,
 the queries in Postgres behind them and the rule that says which run is live. The document of an agent and its pictures
-are files of a run, which the panel reads through the port `IAgentDocumentStore`. Its client is an Angular application
-in `src/Cade.Panel/Client`.
+are files of a run, which the panel reads through the port `IAgentDocumentStore`. The settings of the agent roles go
+through the port `IRoleSettingsStore`, see [The route of the settings](#the-route-of-the-settings). Its client is an
+Angular application in `src/Cade.Panel/Client`.
 Its pages [Now](#the-page-now), [Decisions](#the-page-decisions), [Agents](#the-page-agents), [Night](#the-page-night),
 [Tasks](#the-page-tasks), [Repositories](#the-page-repositories) and [Statistics](#the-page-statistics) show what happens,
 what waits and how it went. The owner opens [a task](#the-page-of-a-task) and [a run](#the-page-of-a-run) from the first
-five, and a task also from Repositories.
+five, and a task also from Repositories. The gear of the top bar opens [Settings](#the-page-settings), where the owner
+reads and changes the settings of the agent roles.
 
 ## How it works
 
@@ -39,9 +43,10 @@ address. A `Kestrel` section of the settings is not read.
 The host also adds
 routing and SignalR, and maps the routes of the [API](#the-api) and the [hub](#the-hub). The panel never resolves the store
 of `secrets.env`, so it starts without that file. It holds no token and never calls GitHub, so it changes GitHub only
-through an outbox action that the worker carries out. It writes to Postgres only for a command and a stop, on the two
-routes of [Commands and the stop](#commands-and-the-stop), and for an action on an item, on the route of
-[Actions of an item](#actions-of-an-item). It applies no migration. `AddPanel` also sets
+through an outbox action that the worker carries out. It writes to Postgres in four places alone, which are a command and
+a stop on the two routes of [Commands and the stop](#commands-and-the-stop), an action on an item on the route of
+[Actions of an item](#actions-of-an-item) and the rows of `role_settings` on the route of
+[The save of the settings](#the-save-of-the-settings). It applies no migration. `AddPanel` also sets
 `ThrowOnBadRequest` of `RouteHandlerOptions` to false, so that a body that cannot be read answers 400 in every environment.
 
 `RunEventReaderService` in `src/Cade.Panel/Hosting/RunEventReaderService.cs` appends every event of
@@ -126,7 +131,7 @@ installed ones, so the client loads nothing from another host.
 | `api/` | the types of the answers, the read and write requests, the poll, the reader that asks once and the feed |
 | `shared/` | the words, the colours of the pills, the roles, the turns, the link back, the rule of a stopped run, the small components, the [command box](#the-command-box), the [stop bar](#the-stop-bar) and the [buttons of an item](#the-buttons-of-an-item) |
 | `markdown/` | the components and functions that show a text as [Markdown](#markdown) |
-| `now/`, `decisions/`, `agents/`, `night/`, `tasks/`, `task/`, `run/`, `repositories/`, `statistics/` | the page and its parts |
+| `now/`, `decisions/`, `agents/`, `night/`, `tasks/`, `task/`, `run/`, `repositories/`, `statistics/`, `settings/` | the page and its parts |
 
 #### Routes
 
@@ -142,6 +147,7 @@ installed ones, so the client loads nothing from another host.
 | `/repositories` | Repositories, with what is picked in [its query](#the-page-repositories) |
 | `/statistics/:period` | Statistics |
 | `/statistics` | redirects to `/statistics/week` |
+| `/settings` | Settings |
 | `/` and every other path | redirects to `/now` |
 
 The routes use the view transitions of the router. The first page gets none. For a visitor who asked the system for less
@@ -151,12 +157,15 @@ The router of Angular keeps a component while only a part of its address changes
 run to another. `PagePerAddress` in `src/app/page-per-address.ts` turns that off, so another task, run or period gets a new
 page with a new poll and, for a run, a new follow.
 
-The shell in `src/app/app.ts` is the top bar with seven tabs and the page below it. The tab Now carries the number of
-[working agents](#the-page-now) and the tab Decisions the number `waiting` of `/api/now`. A number of 0 is not drawn.
+The shell in `src/app/app.ts` is the top bar with seven tabs and a gear, and the page below it. The tab Now carries the
+number of [working agents](#the-page-now) and the tab Decisions the number `waiting` of `/api/now`. A number of 0 is not
+drawn. The gear is a link to `/settings` and no tab. On the page Settings it is marked as the current page, and no tab has
+the line under it. The gear is the icon of Font Awesome Free under the licence CC BY 4.0.
 
 A page with a tab stands under its own tab. A task or a run that was opened from such a page stands under that tab, also
 after a reload. One that was opened from another task or run leaves the marked tab as it is, whichever it is, also when
-the browser goes back to it after a click on a tab. In every other case a task stands under Tasks and a run under Now.
+the browser goes back to it after a click on a tab. After a click on the gear it leaves the gear marked in the same way.
+In every other case a task stands under Tasks and a run under Now.
 That covers an address that is opened directly, and a reload of a page that was opened from a task or a run. Every address
 below `/statistics` stands under the tab Statistics, which opens the week.
 
@@ -208,8 +217,8 @@ way is stopped and its late answer is dropped. The request also stops when the c
 
 `sendJson` in `src/app/api/panel-api.ts` sends a body as JSON with `POST`, within the same ten seconds as a read. It gives
 null for a status of success. For another status whose body holds a text in `error` it gives that text, which is the refusal
-of the panel. Everything else throws. The routes are in [Commands and the stop](#commands-and-the-stop) and
-[Actions of an item](#actions-of-an-item).
+of the panel. Everything else throws. The routes are in [Commands and the stop](#commands-and-the-stop),
+[Actions of an item](#actions-of-an-item) and [The save of the settings](#the-save-of-the-settings).
 
 #### The feed
 
@@ -580,6 +589,65 @@ the name and the numbers of the slot. An hour of today is named by the clock of 
 day by the calendar of the browser. "Show the table" shows the numbers as a table in place of the chart, and the choice
 stays over the polls.
 
+#### The page Settings
+
+`SettingsPage` in `src/app/settings/` shows [`/api/settings`](#the-route-of-the-settings), which it asks with
+[the poll](#the-poll), and stores changes with [the save of the settings](#the-save-of-the-settings). It draws nothing
+until the first answer. Under the title "Settings" it says "The model and the limits of each agent."
+
+| Part | What it shows |
+|---|---|
+| Not recorded | While `recorded` is false, "The worker has not recorded its settings yet. Start the worker once, and this page shows them." The table, the outcome and the bar are then not drawn |
+| Table | One line for each of `roles`, with the columns "Agent", "Model", "Effort", "Turns in a run", "Budget for a run" and "Time limit" |
+| "Agent" | The role and a line about its stored row. "From the worker's file" without a row, and else when the newest row was stored, as "Changed today at 14:05", "Changed yesterday at 14:05" or "Changed 3 days ago". For a row that is not used it adds the `refusal` and "The worker runs this agent with its own file. Save to replace the stored settings." |
+| "Model" and "Effort" | A `cade-choice` each. The models are `models` and, when they do not hold it, `fileModel`. The efforts are `efforts` |
+| The numbers | A `cade-amount` each for the turns, the budget in USD and the time limit in minutes, which are `timeoutSeconds` divided by 60 and rounded to two decimals |
+| Outcome | What became of the last save |
+| Bar | "An agent that works now keeps the settings it started with.", "Discard" and "Save changes" |
+| "Last changes" | One line for each of `changes`, the newest first, with when it was saved, such as "28 Dec, 14:05", the role, the model, the effort, the turns, the budget and the time limit in minutes. Without a change it says "No change yet. Every agent runs with the worker's own file." |
+
+A field shows the value of the answer. What the owner types or picks is kept apart from the answer as an edit, and the
+functions of `settings-edits.ts` keep the edits.
+
+- The page never writes an edit back into its field. So a number that is not finished, such as `1.`, stays as it was
+  typed while the page polls.
+- A field whose edit reads as the value of the answer has no edit.
+- A poll that brings another value for an edited field shows that value and drops the edit. The other edits stay. A
+  dropped edit does not come back when the value returns.
+- "Discard" is enabled while there is an edit and no save is on its way. It removes every edit and builds the lines
+  again, so every field shows the answer.
+- While a save is on its way, the lists and the number fields are disabled.
+- "Save changes" is enabled while a role has an edit or a row that is not used, and no save is on its way.
+- A save holds one entry for each of these roles, with its `basis` of the answer. A field without an edit goes as the
+  answer holds it, and edited minutes go as the nearest whole number of seconds. An empty number field goes as null.
+- The browser checks no value. The panel refuses what [the rule](role-settings.md#the-rule) does not take.
+- An edit and "Discard" remove the outcome of the last save.
+
+| What comes back for a save | What the page does |
+|---|---|
+| The save is taken | It removes every edit, builds the lines again, asks for the answer again and says "Saved. Runs that start later use these settings." |
+| A refusal with a text in `error` | It keeps the edits, asks for the answer again and shows the text |
+| No answer, or a failed one without `error` | It keeps the edits and says "The panel did not answer. Try again." |
+
+Until the next answer after a taken save, the fields show the values of the last one. After a refusal for a change from
+another page, the next answer brings the values of that page, and the next save carries its `basis`. The words of the
+page stand in `settings-words.ts`.
+
+`cade-choice` in `choice.ts` is a button with a list, because a browser gives the list of a `select` no style that every
+browser follows.
+
+- The list lies above the page as a popover, under its button, or over it when there is no room below. The table does not
+  cut it.
+- It opens with a click, Enter, Space and the up and down arrows. A click, Enter and Space pick a name.
+- While it is open, the arrows, Home and End move the mark, and a letter moves it to the next name that starts with it.
+- Escape, Tab and a click elsewhere close it without a pick.
+- The focus stays on the button, which has the role `combobox` and names the marked option to a screen reader.
+- The button is as wide as its longest name, so a pick does not move the table.
+- A picked name stays until `value` changes, also when `names` no longer holds it.
+
+`cade-amount` in `amount.ts` is a number field with two arrows of its own in place of those of the browser. An arrow
+changes the number by one step, as the arrow keys do in the field.
+
 #### Shared by the pages
 
 `cade-run-row` in `src/app/shared/run-row.ts` is the line of one run or of the checks. It takes a `RunLine` and shows the
@@ -911,7 +979,8 @@ return.
   action of the same type. An edit that a person made on GitHub is not read.
 - The repository of the run of a task comes from `tasks.repo` and the one of a job from `jobs.repo`.
 - `NightRow.IsWindowOver` is true once the end of the window plus the given time limit of a run has passed, by the clock
-  of the database. `ListNightsAsync` counts nights by their date, so two repositories of one night count once.
+  of the database. The panel gives the [night run limit](#the-night-run-limit). `ListNightsAsync` counts nights by their
+  date, so two repositories of one night count once.
 - `NightFinding.DuplicateOfIssue` is the issue that a duplicate repeats. A duplicate of another finding gives the issue
   of that finding, or the issue that the other finding repeats. It is empty when neither is there. A chain of more
   duplicates is not followed.
@@ -996,36 +1065,52 @@ a `RunLiveness`. The first rule that fits decides.
 3. A run of a task is `Live` when the task is active in a leased state with a live lease, its attempt is the attempt of
    the start, and no other run of the log for the same task and attempt started later. Otherwise it is `Interrupted`.
 4. A run of a job is `Live` when the nights hold the job without an outcome and its `IsWindowOver` is false, so it stays
-   live until the end of the window plus the time limit of a run. Otherwise it is `Interrupted`.
+   live until the end of the window plus the [night run limit](#the-night-run-limit). Otherwise it is `Interrupted`.
 
 A working worker renews the lease of its task, so an expired lease means that nobody works on the task. A worker that
 died leaves the task in a leased state, and only the time of the lease tells.
 
+### The night run limit
+
+A night without an outcome counts as running until the end of its window plus the night run limit. `NightRunLimit` in
+`src/Cade.Panel/Api/Settings/NightRunLimit.cs` gives it as the longest of `Cade:Panel:NightRunLimitSeconds` and of the
+time limits of the sweep and the triage that are [in force](role-settings.md#the-values-in-force). So the key is the
+lower bound. A night role without a recorded default adds nothing, also when it has a row.
+
+`/api/now`, `/api/agents`, `/api/nights`, `/api/tasks/{key}` and `/api/runs/{id}` read the limit once for a request,
+through `ListDefaultsAsync` and `ListNewestAsync` of `IRoleSettingsStore`. So a saved time limit holds from the next
+request. A run keeps the values that it started with. So after a time limit was lowered, the night run limit can be
+shorter than the time limit of a run that still works.
+
 ### The API
 
-`PanelEndpoints` in `src/Cade.Panel/Api/PanelEndpoints.cs` maps these thirteen `GET` routes and three `POST` routes, which
-are the two of [Commands and the stop](#commands-and-the-stop) and the one of [Actions of an item](#actions-of-an-item).
+`PanelEndpoints` in `src/Cade.Panel/Api/PanelEndpoints.cs` maps these fourteen `GET` routes and four `POST` routes, which
+are the two of [Commands and the stop](#commands-and-the-stop), the one of [Actions of an item](#actions-of-an-item) and
+the one of [The save of the settings](#the-save-of-the-settings).
 The handler of a `GET` route only reads. It is in the folder of its page
 under `src/Cade.Panel/Api/`, for example `NowEndpoints` in `Now/`. The two [routes of a document](#the-routes-of-a-document)
 and the three [routes of the repositories](#the-routes-of-the-repositories) belong to no page. `AgentDocumentEndpoints`
-in `AgentDocuments/` handles the first two and `RepositoriesEndpoints` in `Repositories/` the other three. The log in the
+in `AgentDocuments/` handles the first two and `RepositoriesEndpoints` in `Repositories/` the other three.
+`SettingsEndpoints` in `Settings/` handles the [route of the settings](#the-route-of-the-settings) and the
+[save of the settings](#the-save-of-the-settings), and [the page Settings](#the-page-settings) calls both. The log in the
 table is the `RunEventLog`.
 
 | Route | Answers | Built from |
 |---|---|---|
-| `/api/now` | `liveEvents`, `brokerConfigured`, the tasks on the line, the number of things that wait and one line for each repository of the newest night | `ListActiveAsync`, `ListNightsAsync` of one night, `ListWaitingAsync`, the log with `EndedAmongAsync`, and `IRunEventSource.IsReachable` and `IsConfigured` |
+| `/api/now` | `liveEvents`, `brokerConfigured`, the tasks on the line, the number of things that wait and one line for each repository of the newest night | `ListActiveAsync`, `ListNightsAsync` of one night, `ListWaitingAsync`, the log with `EndedAmongAsync`, `IRunEventSource.IsReachable` and `IsConfigured`, and the [night run limit](#the-night-run-limit) |
 | `/api/decisions` | one card for each thing that waits for the owner, the longest wait first, a card of a task with its [offer of commands](#the-offer-of-commands), a merge card and a card of a finding with [what its item takes](#what-an-item-takes) | `ListWaitingAsync`, `ListItemsAmongAsync` and the `LastSentAsync` of both `ICommandQueries` and `IRepositoryCopyQueries` |
-| `/api/agents` | the runs of the last seven days with the lines of their checks, the live ones first and then the newest first | `ListRunsAsync`, the log with `EndedAmongAsync`, `ListActiveAsync` and `ListNightsAsync`, and `ListTasksAsync` for the task of a run without a row |
-| `/api/nights` | the last fourteen nights with their runs, findings and timeline | `ListNightsAsync`, the log and `ListTracesAsync` |
+| `/api/agents` | the runs of the last seven days with the lines of their checks, the live ones first and then the newest first | `ListRunsAsync`, the log with `EndedAmongAsync`, `ListActiveAsync` and `ListNightsAsync`, `ListTasksAsync` for the task of a run without a row, and the [night run limit](#the-night-run-limit) |
+| `/api/nights` | the last fourteen nights with their runs, findings and timeline | `ListNightsAsync`, the log, `ListTracesAsync` and the [night run limit](#the-night-run-limit) |
 | `/api/tasks` | the 500 tasks whose state changed last | `ListTasksAsync` |
-| `/api/tasks/{key}` | one task with its text, its attempts, each with its timeline, its offer of commands, its [notes](#notes-and-what-can-be-stopped) and the text of its pull request, or 404 | `FindTaskAsync`, the log, `ListTracesAsync`, `LastSentAsync` and `ListNotesAsync` |
-| `/api/runs/{id}` | one run with its task and what the log holds of it, or 404 | `FindRunAsync` and the log, `FindTaskAsync` or `ListTasksAsync` for the task |
+| `/api/tasks/{key}` | one task with its text, its attempts, each with its timeline, its offer of commands, its [notes](#notes-and-what-can-be-stopped) and the text of its pull request, or 404 | `FindTaskAsync`, the log, `ListTracesAsync`, `LastSentAsync`, `ListNotesAsync` and the [night run limit](#the-night-run-limit) |
+| `/api/runs/{id}` | one run with its task and what the log holds of it, or 404 | `FindRunAsync` and the log, `FindTaskAsync` or `ListTasksAsync` for the task, and the [night run limit](#the-night-run-limit) |
 | `/api/statistics/{period}` | the numbers of a period, see [The Statistics page](#the-statistics-page), or 404 | `IStatisticsQueries.ReadAsync` |
 | `/api/runs/{id}/document` | `text` and `pictures` of the kept copy of the [document of a run](#the-routes-of-a-document), or 404 | `FindRunAsync` and `IAgentDocumentStore.FindCopy` |
 | `/api/runs/{id}/pictures/{name}` | the bytes of one picture of that copy, or 404 | `FindRunAsync` and `IAgentDocumentStore.FindPicture` |
 | `/api/repositories` | the repositories that have a copy, see [The routes of the repositories](#the-routes-of-the-repositories) | `IRepositoryCopyQueries.ListRepositoriesAsync` and `ListWaitingAsync` |
 | `/api/repositories/{owner}/{name}/lists/{list}/{state}` | one list of one repository, or 404 | `ListRepositoriesAsync`, `ListItemsAsync` and `ListTasksAmongAsync` |
 | `/api/repositories/{owner}/{name}/items/{number}` | one item with its text, [what it takes](#what-an-item-takes) and its offer of commands, or 404 | `FindItemAsync`, `ListTasksAmongAsync`, `FindOpenMergeDecisionAsync` and the `LastSentAsync` of both `IRepositoryCopyQueries` and `ICommandQueries` |
+| `/api/settings` | the values of the five agent roles and their last changes, see [The route of the settings](#the-route-of-the-settings) | `ListDefaultsAsync`, `ListNewestAsync` and `ListChangesAsync` of `IRoleSettingsStore` |
 
 An answer is a record in a folder under `src/Cade.Panel/Api/` whose name ends in `Dto`, made of strings, numbers,
 booleans, dates and other such records. A name is written in camelCase and a time in ISO 8601 in UTC. A state, a kind
@@ -1108,6 +1193,75 @@ first, at most `RepositoriesEndpoints.ItemsListed`, which is 500. `cut` is true 
 All three routes answer 404 when `{owner}/{name}` is no `RepositoryId`. The route of a list also answers 404 for another
 word in `{list}` or `{state}` and for a repository without a copy. The route of an item answers 404 when the copy has no
 such item.
+
+### The route of the settings
+
+`/api/settings` answers the values that each agent role runs with, see [Role settings](role-settings.md), and
+`SettingsEndpoints` in `src/Cade.Panel/Api/Settings/` handles it. This route only reads, and
+[The save of the settings](#the-save-of-the-settings) has the route that stores a change.
+
+| Member | Meaning |
+|---|---|
+| `recorded` | True when the database holds the defaults of all five roles, which the worker [records at its start](role-settings.md#the-start-of-the-worker) |
+| `roles` | One entry for each role, in the order writer, reviewer, planner, sweep and triage. Empty while `recorded` is false |
+| `models` | `RoleValueChecks.OfferedModels` |
+| `efforts` | `RoleValueChecks.EffortLevels` |
+| `changes` | The last `SettingsWords.ChangesListed` rows of all roles, which is 20, the newest first |
+
+| Member of an entry of `roles` | Meaning |
+|---|---|
+| `role` | The stored word of the role, as `AgentRoleNames` gives it |
+| `model`, `effort`, `maxTurns`, `maxBudgetUsd`, `timeoutSeconds` | [The values in force](role-settings.md#the-values-in-force), from the default of the role and its newest row |
+| `basis`, `changedAt` | The id and the time of the newest row of the role, also when that row is not used. Null without a row |
+| `fileModel` | The model of the default of the role |
+| `refusal` | Null unless the newest row breaks [the rule](role-settings.md#the-rule). Then it is the sentence of the first broken value |
+
+The sentence of `refusal` reads `The {role}'s {noun} {rule}.`, such as
+`The reviewer's model must be one of the offered models.`. `{rule}` is the clause of the rule. The nouns are `model`,
+`effort`, `number of turns`, `budget in USD` and `time limit in seconds`, and `SettingsWords` holds them.
+
+An entry of `changes` is one stored row with `id`, `role`, the five values and `changedAt`. It holds the values as they
+are stored, also when the rule refuses them.
+
+### The save of the settings
+
+`POST /api/settings` stores new values for one or more agent roles, and `SettingsEndpoints` handles it too. It writes
+rows of `role_settings`, see [Role settings](role-settings.md#the-save). The panel has no sign-in, so every program of
+the machine that reaches the port can send it. The route needs the own origin and host, see [A request](#a-request). A
+refusal of the route has the body `{"error": "<words>"}`.
+
+The body is `{"roles": [...]}` with one entry for each role that the sender saves.
+
+| Member of an entry | Meaning |
+|---|---|
+| `role` | The stored word of the role |
+| `basis` | The id of the newest row of the role that the sender read, which is the `basis` of the [route of the settings](#the-route-of-the-settings). Null or absent for a role without a row |
+| `model`, `effort` | The model and the effort level |
+| `maxTurns`, `maxBudgetUsd`, `timeoutSeconds` | The turns, the budget and the time limit as numbers |
+
+The route gives the first of these eight answers that fits. A refusal stores nothing, whatever the other roles of the
+body hold.
+
+| Step | Case | Status | `error` |
+|---|---|---|---|
+| 1 | no body, no `roles`, an empty list, an entry that is null, a `role` that is no stored word or a role twice | 400 | `This request did not come from a page of the panel.` |
+| 2 | one of the five values of a role is null or absent | 400 | such as `The writer's budget in USD is missing.` |
+| 3 | `maxTurns` or `timeoutSeconds` is no whole number or does not fit an `int` | 400 | such as `The writer's number of turns must be a whole number of at most 2147483647.` |
+| 4 | the database does not hold the defaults of all five roles | 409 | `The worker has not recorded its settings yet. Start the worker once, then save again.` |
+| 5 | a value breaks [the rule](role-settings.md#the-rule) of a row, with the model of the default of its role | 400 | such as `The writer's budget in USD must be above 0.` |
+| 6 | every role of the body holds its values in force already and none has a row that is not used | 204 | none, and nothing is stored |
+| 7 | `RecordAsync` returns `Outdated` | 409 | `The writer's settings changed after this page read them. Check them and save again.` |
+| 8 | `RecordAsync` returns `Written` | 204 | none |
+
+`SettingsDrafts` holds steps 1 to 3 and reads no database. Each of the steps 2, 3 and 5 goes through the roles in the
+order of the body, and inside a role through the values in the order of the rule. A step goes through every role before
+the next step starts. The sentences of these three steps have the form of `refusal`.
+
+Step 6 drops each role whose values equal its values in force, unless its newest row is not used. `RecordAsync` gets the
+other roles, each with the `basis` of the body. So the `basis` of a dropped role is not compared with anything.
+
+A body that is not empty and is no JSON, or that holds a word where a number belongs, gets 400 without an `error`. A
+content type that is not JSON gets 415. The framework gives both answers.
 
 ### Runs without a row
 
@@ -1532,7 +1686,7 @@ over the file. The command line is read before the file, so it overrides no key 
 | Key | Default | Meaning |
 |---|---|---|
 | `Cade:Panel:Port` | `18080` | The port on the loopback address, from 1024 to 65535 |
-| `Cade:Panel:NightRunLimitSeconds` | `1800` | The longest time limit of a run of the night, above 0. A test compares it with the timeouts of the worker. A night without an outcome counts as running until the end of its window plus this time |
+| `Cade:Panel:NightRunLimitSeconds` | `1800` | The lower bound of the [night run limit](#the-night-run-limit), above 0. A test compares it with the timeouts of the worker |
 | `Cade:Panel:ClientRoot` | empty | The folder of the built client. Empty means `wwwroot` next to the executable, and a relative path starts there too |
 
 The panel also reads `Cade:Postgres:ConnectionString`, `Cade:Kafka:BootstrapServers`, the three keys of `Cade:Storage`
@@ -1553,8 +1707,8 @@ and the section `Logging`, which mean what they mean for the worker, see
 | The reading of the run events ends with an exception | `RunEventReaderService` logs what `FailureText` returns and reads again after five seconds |
 | The copy of a kept document is gone from the folder of its run or cannot be read | The [route of the file](#the-routes-of-a-document) answers 404, and the [note of the agent](#the-note-of-an-agent) says that the document is no longer in the record |
 | A read of a document fails with another status than 404 or gets no answer within ten seconds | The note says "Reading the document." and the client [asks again](#the-reader-that-asks-once) five seconds later |
-| A write is refused | The status and the `error` of [Commands and the stop](#commands-and-the-stop) or of [Actions of an item](#actions-of-an-item), and nothing is written |
-| No worker runs | A command is written and stays `waiting` until a worker runs its action or a stop skips it. A stop changes the task at once. An [action of an item](#actions-of-an-item) is written and waits too, and a worker that takes it after more than ten minutes refuses it |
+| A write is refused | The status and the `error` of [Commands and the stop](#commands-and-the-stop), of [Actions of an item](#actions-of-an-item) or of [The save of the settings](#the-save-of-the-settings), and nothing is written |
+| No worker runs | A command is written and stays `waiting` until a worker runs its action or a stop skips it. A stop changes the task at once. An [action of an item](#actions-of-an-item) is written and waits too, and a worker that takes it after more than ten minutes refuses it. A [save of the settings](#the-save-of-the-settings) is stored for the runs that a worker starts later, and on a database where no worker recorded its values it gets 409 |
 | A request throws, such as one for a file of the client folder that cannot be read | 500 with the headers of the panel, or a closed connection when the answer has started, see [A request that fails](#a-request-that-fails) |
 | No broker is named | `brokerConfigured` and `liveEvents` of `/api/now` are false, no event ever comes and the page Now shows no notice |
 | The named broker does not answer | `liveEvents` of `/api/now` is false and `brokerConfigured` true, the page Now shows its notice and the log stays without new events, see [Run events](run-events.md#failure-modes) |
@@ -1568,6 +1722,8 @@ and the section `Logging`, which mean what they mean for the worker, see
 | An action of the client gets no answer within ten seconds, or a failed one without `error` | The part says "The panel did not answer. Try again." and the same request can go out again. A send at the same `sent.since` keeps the `form` id. When the first send had written the action after all, such a send answers 204 with the same content and 409 with another one. A send after another `sent.since` has a new id |
 | The panel refuses a stop of the client with a text in `error` | The [stop bar](#the-stop-bar) shows that text under its buttons, and the question stays open |
 | A stop of the client gets no answer within ten seconds, or a failed one without `error` | The stop bar says "The panel did not answer. Try again." and the stop can be sent again |
+| The panel refuses a save of the Settings page with a text in `error` | [The page](#the-page-settings) shows that text and keeps the edits |
+| A save of the Settings page gets no answer within ten seconds, or a failed one without `error` | The page says "The panel did not answer. Try again." and keeps the edits. When the save was stored after all, the next answer shows its values |
 | The stream of a run ends before its `run-finished` | The client follows the run again after a second |
 | A worker of the client gives no answer in time, fails or cannot start | A text of [Markdown](#markdown) shows as one code block, and a [diagram](#diagrams) as its text under a sentence |
 | The events of an ended run have left the topic | Its page shows the side and the path of its record |
@@ -1651,6 +1807,24 @@ row of the decision, because the payload is the split that the run recorded.
 | `StatisticsAnswerTests.A_day_ends_at_midnight_of_the_zone` | a run at 23:30 UTC belongs to the day before in UTC and to the day itself in `Europe/Warsaw` |
 | `StatisticsAnswerTests.An_unknown_zone_counts_in_utc` | a zone that does not exist gives the slots and the totals of UTC |
 | `StatisticsAnswerTests.The_route_answers_a_period_and_knows_no_other` | `week` answers 200 with no run on an empty database, and `year` answers 404 |
+| `SettingsEndpointTests.Without_a_start_of_the_worker_no_role_is_shown` | on an empty database `recorded` is false and `roles` is empty, and `models` and `efforts` are still filled |
+| `SettingsEndpointTests.The_answer_shows_the_file_until_a_row_exists` | five roles come in their order, each with the values and the model of its default and no `basis`, `changedAt` or `refusal` |
+| `SettingsEndpointTests.The_answer_shows_the_newest_row_of_a_role` | the planner has the values, the id and the time of its second row and keeps the model of its default as `fileModel`, and `changes` holds both rows, the newest first |
+| `SettingsEndpointTests.A_row_that_breaks_the_rule_is_shown_as_not_used` | a row with a model that is not offered leaves the reviewer the values of its default, with the id and the time of the row and the sentence of the refusal |
+| `SettingsEndpointTests.A_save_stores_one_row_for_each_changed_role` | a save of the writer with another budget and of the sweep with its values in force answers 204 and stores one row, of the writer, which the route of the settings shows with its id as `basis` |
+| `SettingsEndpointTests.A_refused_value_stores_nothing` | a broken or missing value of the writer gets 400 with its sentence, and the valid change of the reviewer before it is not stored either |
+| `SettingsEndpointTests.A_body_that_no_page_sends_is_refused` | `{}`, an empty list, the role `checks` and the writer twice get 400 and write nothing |
+| `SettingsEndpointTests.A_save_before_the_worker_recorded_its_values_is_refused` | on a database without defaults a save gets 409 and writes nothing |
+| `SettingsEndpointTests.A_save_from_an_old_page_is_refused` | a save with a null `basis` for a role that has a row gets 409, and that row stays the only one |
+| `SettingsEndpointTests.The_same_save_sent_twice_stores_one_row` | both sends answer 204, and one row is stored |
+| `SettingsEndpointTests.The_model_of_the_file_is_taken_though_no_list_offers_it` | a model that only the default of the writer names is stored |
+| `SettingsEndpointTests.A_save_replaces_a_row_that_is_not_used` | a save of the values in force over a row that breaks the rule stores a second row, and the route of the settings shows no refusal |
+| `SettingsEndpointTests.The_origin_rule_holds_for_the_settings_route` | a save with the origin of the panel stores a row, and one with a foreign origin gets 403 and stores none |
+| `NightRunLimitTests.The_floor_holds_without_values` | without values of the night roles the limit is the lower bound of 30 minutes |
+| `NightRunLimitTests.A_longer_time_limit_of_a_night_role_wins` | the limit is 60 minutes with a sweep of 3600 seconds and a triage of 1200, and 120 minutes once the triage has 7200 |
+| `NightRunLimitTests.A_shorter_time_limit_leaves_the_floor` | with 60 seconds for both the limit stays 30 minutes |
+| `SettingsEndpointTests.A_raised_time_limit_keeps_a_night_from_reading_as_interrupted` | a night without an outcome whose window ended an hour ago is interrupted, and no longer once a row gives the sweep 7200 seconds. `/api/now`, `/api/agents`, `/api/tasks/{key}` and `/api/runs/{id}` then answer 200, the last two for a stored task and its run |
+| `RoleWordsTests.Every_run_kind_has_the_role_word_of_its_agent_role` | the word that the pages give a run kind is the stored word of its agent role |
 | `AgentDocumentEndpointTests.A_kept_document_is_served_with_its_pictures` | the document route answers the text and the name of the picture, and the picture route the bytes as `image/png` with `nosniff` and `Cross-Origin-Resource-Policy: same-origin` |
 | `AgentDocumentEndpointTests.A_document_that_was_not_kept_is_not_served` | both routes answer 404 for a run whose `document` is null or `linked`, although the copy is there, and the 404 of the picture route carries the resource policy |
 | `AgentDocumentEndpointTests.Only_a_picture_name_is_served` | another ending, upper case, the text, the record and two encoded ways out of the folder get 404 with the resource policy |
@@ -1662,14 +1836,14 @@ row of the decision, because the payload is the split that the run recorded.
 | `ConversationNotesTests.The_order_of_the_other_notes_is_kept` | two notes of CADE whose times run backwards keep their order, behind the note of the agent |
 
 The tests of the host, `CommandEndpointTests`, `TimelineAnswerTests`, `AgentDocumentEndpointTests`,
-`RepositoriesEndpointTests`, `ItemActionEndpointTests` and the last of the `StatisticsAnswerTests` in the table start a
-panel through
-`PanelFixture` in `tests/Cade.Tests/Support/Panel/` on a free port with a trial database. The other
-`StatisticsAnswerTests` call `StatisticsEndpoints.StatisticsAsync` on a trial database with a `FixedClock`, because the
-panel runs on the clock of the system. All of them need `cade-postgres` and carry the Postgres trait. `CommandOfferTests`,
-`ItemOfferTests` and `ConversationNotesTests` need no database. The fixture passes
-`urls` and `preferHostingUrls` that would move the listener, so every test with it depends on `PreferHostingUrls(false)`.
-The fixture names no broker, so no test of the panel draws a live run. No test covers an answer that has started or a
-request that the browser ends, which would need a route made for the test.
+`RepositoriesEndpointTests`, `ItemActionEndpointTests`, `SettingsEndpointTests` and the last of the
+`StatisticsAnswerTests` in the table start a panel through `PanelFixture` in `tests/Cade.Tests/Support/Panel/` on a free
+port with a trial database. The other `StatisticsAnswerTests` call `StatisticsEndpoints.StatisticsAsync` on a trial
+database with a `FixedClock`, because the panel runs on the clock of the system. All of them need `cade-postgres` and
+carry the Postgres trait. `CommandOfferTests`, `ItemOfferTests`, `ConversationNotesTests`, `RoleWordsTests` and
+`NightRunLimitTests` need no database. The fixture passes `urls` and `preferHostingUrls` that would move the listener,
+so every test with it depends on `PreferHostingUrls(false)`. The fixture names no broker, so no test of the panel draws
+a live run. No test covers an answer that has started or a request that the browser ends, which would need a route made
+for the test.
 
 The client has no tests. CI builds it, see [Testing](testing.md#the-client-of-the-panel).

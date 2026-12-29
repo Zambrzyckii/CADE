@@ -1,4 +1,3 @@
-using Cade.Application.Agents;
 using Cade.Application.Prompts;
 using Cade.Application.Runs.Kinds.Implement;
 using Cade.Application.Verification;
@@ -10,7 +9,6 @@ namespace Cade.Application.Runs.Kinds.Fix;
 public sealed class FixKind(ImplementKind implement)
     : RunKindDefinition(
         RunKind.Fix,
-        AgentProfileOptions.AgentSectionName,
         new RunKindShape(Workspace: true, Sidecars: true, Answer: null, Skill: SkillNeed.None),
         implement.Steps)
 {

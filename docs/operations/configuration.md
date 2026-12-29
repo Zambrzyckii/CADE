@@ -14,6 +14,12 @@ paths are resolved, and the format of the secrets file. The settings of the work
 overridden with an environment variable that has the prefix `Cade__` and one `__` for each level, for example
 `Cade__Agent__MaxBudgetUsd=0.01`. This is the standard .NET configuration naming.
 
+The five values of a role section, which are `Model`, `Effort`, `MaxTurns`, `MaxBudgetUsd` and `TimeoutSeconds`, are the
+default of its role. A stored row of `role_settings` that passes the rule replaces all five for the runs that start after
+it was stored, see [Role settings](../architecture/role-settings.md#the-values-in-force). So a change of the file or of
+an environment variable does not reach the runs of a role that has such a row. The owner stores such a row on the page
+Settings of the panel, see [Setup](setup.md#the-settings-of-the-agents).
+
 | Key | Default | Meaning |
 |---|---|---|
 | `Cade:Agent:Model` | `claude-sonnet-5-6` | The model passed to `claude --model` |
@@ -89,10 +95,10 @@ change from 02:00 to 03:00, `02:30` means 03:00. A window that lies inside the s
 time that the change repeats means its second pass.
 
 The caps are checked before a run starts. A run that has started may pass `MaxCostUsdPerNight` by its own budget, which is
-`Cade:Sweep:MaxBudgetUsd` or `Cade:Triage:MaxBudgetUsd`, and it may end after the window closed. A run that reports no
-cost, because it timed out or died with the worker, counts with that whole budget. With the default budgets of 4 USD for a
-sweep and 2 USD for a triage, three runs add up to at most 12 USD, so the run cap ends a night first and the cost cap counts
-only when you raise `MaxRunsPerNight` or a budget.
+`Cade:Sweep:MaxBudgetUsd` or `Cade:Triage:MaxBudgetUsd` while the role has no stored row that passes the rule, and it may
+end after the window closed. A run that reports no cost, because it timed out or died with the worker, counts with that
+whole budget. With the default budgets of 4 USD for a sweep and 2 USD for a triage, three runs add up to at most 12 USD,
+so the run cap ends a night first and the cost cap counts only when you raise `MaxRunsPerNight` or a budget.
 
 The section `Logging` is the standard .NET logging configuration. The default level is `Information`, and
 `Microsoft` is `Warning`. `Logging:Console:FormatterName` is `simple`, and the formatter option `IncludeScopes` is
@@ -141,7 +147,7 @@ The section `Cade:Panel` belongs to the panel alone.
 | Key | Default | Meaning |
 |---|---|---|
 | `Cade:Panel:Port` | `18080` | The port on the loopback address, from 1024 to 65535 |
-| `Cade:Panel:NightRunLimitSeconds` | `1800` | The longest time limit of a run of the night, above 0 |
+| `Cade:Panel:NightRunLimitSeconds` | `1800` | The lower bound of the night run limit, above 0. The panel takes the longest of this key and of the time limits in force of the sweep and the triage, see [The night run limit](../architecture/panel.md#the-night-run-limit) |
 | `Cade:Panel:ClientRoot` | empty | The folder of the built client. Empty means `wwwroot` next to the executable |
 
 The panel is a second reader of `Cade:Postgres` and `Cade:Kafka`, and it reads `Cade:Storage` and `Logging`. See
@@ -165,33 +171,36 @@ options are first read and turns the binder's `InvalidOperationException` into a
 command host prints it like any other input error. `Unconvertible_value_prints_one_line_and_exits_3` pins the start of
 the line and `Unconvertible_value_names_its_section` the whole line.
 
+The rule of the five role sections lives in `RoleValueChecks` in `src/Cade.Application/Agents/RoleSettings/`. A budget is
+at most 1000 US dollars and a time limit at most 86400 seconds, which is 24 hours.
+
 | Key | Rule |
 |---|---|
 | `Cade:Agent:Model` | not empty |
 | `Cade:Agent:Effort` | one of `low`, `medium`, `high`, `xhigh`, `max`, in lower case |
 | `Cade:Agent:MaxTurns` | at least 1 |
-| `Cade:Agent:MaxBudgetUsd` | above 0 |
-| `Cade:Agent:TimeoutSeconds` | at least 1 |
+| `Cade:Agent:MaxBudgetUsd` | above 0 and at most 1000 |
+| `Cade:Agent:TimeoutSeconds` | at least 1 and at most 86400 |
 | `Cade:Review:Model` | not empty |
 | `Cade:Review:Effort` | one of `low`, `medium`, `high`, `xhigh`, `max`, in lower case |
 | `Cade:Review:MaxTurns` | at least 1 |
-| `Cade:Review:MaxBudgetUsd` | above 0 |
-| `Cade:Review:TimeoutSeconds` | at least 1 |
+| `Cade:Review:MaxBudgetUsd` | above 0 and at most 1000 |
+| `Cade:Review:TimeoutSeconds` | at least 1 and at most 86400 |
 | `Cade:Plan:Model` | not empty |
 | `Cade:Plan:Effort` | one of `low`, `medium`, `high`, `xhigh`, `max`, in lower case |
 | `Cade:Plan:MaxTurns` | at least 1 |
-| `Cade:Plan:MaxBudgetUsd` | above 0 |
-| `Cade:Plan:TimeoutSeconds` | at least 1 |
+| `Cade:Plan:MaxBudgetUsd` | above 0 and at most 1000 |
+| `Cade:Plan:TimeoutSeconds` | at least 1 and at most 86400 |
 | `Cade:Sweep:Model` | not empty |
 | `Cade:Sweep:Effort` | one of `low`, `medium`, `high`, `xhigh`, `max`, in lower case |
 | `Cade:Sweep:MaxTurns` | at least 1 |
-| `Cade:Sweep:MaxBudgetUsd` | above 0 |
-| `Cade:Sweep:TimeoutSeconds` | at least 1 |
+| `Cade:Sweep:MaxBudgetUsd` | above 0 and at most 1000 |
+| `Cade:Sweep:TimeoutSeconds` | at least 1 and at most 86400 |
 | `Cade:Triage:Model` | not empty |
 | `Cade:Triage:Effort` | one of `low`, `medium`, `high`, `xhigh`, `max`, in lower case |
 | `Cade:Triage:MaxTurns` | at least 1 |
-| `Cade:Triage:MaxBudgetUsd` | above 0 |
-| `Cade:Triage:TimeoutSeconds` | at least 1 |
+| `Cade:Triage:MaxBudgetUsd` | above 0 and at most 1000 |
+| `Cade:Triage:TimeoutSeconds` | at least 1 and at most 86400 |
 | `Cade:Sandbox:Image` | an image reference without whitespace |
 | `Cade:Sandbox:MemoryBytes` | above 0 |
 | `Cade:Sandbox:Cpus` | above 0 |
@@ -364,8 +373,10 @@ A missing file makes every `docker compose up` fail with `env file ... not found
 | `HarnessOptionsTests` | the relative harness path made absolute against a given current directory, and the rule of `Cade:Harness:Path`, which refuses an empty path and accepts a relative one |
 | `StorageOptionsTests` | the rule of `Cade:Storage`, a set path that is not absolute fails, and an empty or absolute one passes |
 | `AgentProfileOptionsTests`, `SandboxOptionsTests`, `PostgresOptionsTests`, `GitHubOptionsTests`, `DockerSandboxOptionsTests` | each validator class alone, with the exact messages of its broken rules. The messages of a profile start with its section, which is also its options name |
+| `AgentRolesTests` | the role of each run kind and the section of each role |
+| `RoleValueChecksTests` | the values of `appsettings.json`, each value that `RoleValueChecks.BrokenBy` refuses, the two ceilings, and the offered models and the six decimals that `BrokenByRow` adds |
 | `SecretsFileStoreTests` | the file format, the failing checks, the registered keys and the mode `700`, all with files written under a temporary directory. The tests of the format rules name the step of `read_secret` that mirrors the rule in their failure message |
-| `OptionsValidationTests` | a table of bad values, which covers every rule of `Cade:Agent`, `Cade:Review`, `Cade:Sandbox`, `Cade:Docker`, `Cade:Harness` and `Cade:GitHub`, two `Cade:Queue` values below 1, an empty `Cade:Postgres:ConnectionString`, a `Cade:Telemetry:OtlpEndpoint` without a scheme, a `Cade:Kafka:BootstrapServers` without a port and a `Cade:Spans:RetentionDays` below 0, each of which must exit with code 3 and name the key, the case of several bad values, and a value that cannot be converted, whose line names its section |
+| `OptionsValidationTests` | a table of bad values, which covers every rule of `Cade:Agent`, `Cade:Review`, `Cade:Sandbox`, `Cade:Docker`, `Cade:Harness` and `Cade:GitHub` except the ceilings of the role sections, two `Cade:Queue` values below 1, an empty `Cade:Postgres:ConnectionString`, a `Cade:Telemetry:OtlpEndpoint` without a scheme, a `Cade:Kafka:BootstrapServers` without a port and a `Cade:Spans:RetentionDays` below 0, each of which must exit with code 3 and name the key, the case of several bad values, and a value that cannot be converted, whose line names its section |
 | `RepositoryCopyOptionsTests` | the rule of `Cade:RepositoryCopy:PollSeconds`, 0 or from 30 to 3600 |
 | `IntakeOptionsTests` | the three rules of `Cade:Intake`, a poll interval below 30, a repository that is not `<owner>/<name>` and a repository listed twice, each with exit code 3 |
 | `CommandLineTests` | the retired-key checks, a value that cannot be converted, a malformed or unreadable `appsettings.json`, the console scopes, printed by the real console logger under the shipped `appsettings.json`, and the two configuration sources |

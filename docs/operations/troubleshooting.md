@@ -578,6 +578,8 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   a cap that does not work.
 - Cause: the cached rerun of that task had cost 0.0091 USD, under the cap.
 - Fix: use `Cade__Agent__MaxBudgetUsd=0.001`. The run then ends with `error_max_budget_usd`, `AgentFailed` and exit code 1.
+  A stored row of the writer that passes [the rule](../architecture/role-settings.md#the-rule) replaces this value. See
+  [The settings of the agents](setup.md#the-settings-of-the-agents) for how to remove the row.
 
 ### `npm ci` warns that install scripts are not approved
 

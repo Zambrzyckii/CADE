@@ -31,10 +31,9 @@ type exists today.
   no page, `Timelines/`, which the task page and the Night page share, `Commands/`, which holds the two writes and the
   offer of commands that the Decisions page and the task page share, `AgentDocuments/`, which holds the routes of a
   document of an agent, `Repositories/`, which holds the routes of the repository copy, `ItemActions/`, which holds the
-  write of an action of an item and what an item takes, which the Repositories page and the Decisions page share, and one
-  folder for each page,
-  which are `Now/`, `Decisions/`, `Agents/`, `Nights/`, `Tasks/`,
-  `Runs/` and `Statistics/`. A page folder holds the handlers of its routes, the records of its answers and the rules
+  write of an action of an item and what an item takes, which the Repositories page and the Decisions page share,
+  `Settings/`, which holds the two routes of the settings of the agent roles and the night run limit, and one folder for
+  each page, which are `Now/`, `Decisions/`, `Agents/`, `Nights/`, `Tasks/`, `Runs/` and `Statistics/`. A page folder holds the handlers of its routes, the records of its answers and the rules
   that fill them, and the hub is in `Api/Runs/`. `Client/` holds the Angular application, see
   [The client of the panel](#the-client-of-the-panel).
 - Extension order in `Program.cs` is meaningful. An extension that needs another one registered first says so with a
@@ -255,8 +254,9 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
   `overrides.css`, and a value that changes is a style binding such as `[style.--c]` or `[style.width.%]`.
 - The global styles are `src/styles.css` and the files beside it, and `angular.json` lists them in the order in which the
   build joins them. A rule goes in the file that holds what it styles. `styles.css` holds the tokens, the elements, the
-  buttons, the chips and the frame of the panel, and `repositories.css` the rules of the page Repositories. `overrides.css`
-  stays last and takes what has to win over the other files, such as offsets, narrow windows, roles and states.
+  buttons, the chips and the frame of the panel, `repositories.css` the rules of the page Repositories and `settings.css`
+  those that only the page Settings uses. `overrides.css` stays last and takes what has to win over the other files, such
+  as offsets, narrow windows, roles and states.
 - A class is used under its name and is not restyled for one page, and a component has no styles of its own.
 - A button that only leads somewhere is a link with the classes of the button.
 - Nothing is loaded from another host.

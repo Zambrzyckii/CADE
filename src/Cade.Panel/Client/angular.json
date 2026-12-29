@@ -60,6 +60,7 @@
               "src/commands.css",
               "src/markdown.css",
               "src/repositories.css",
+              "src/settings.css",
               "src/overrides.css"
             ],
             "outputPath": "dist/cade-panel"

@@ -1,4 +1,5 @@
 using Cade.Application.Agents;
+using Cade.Application.Agents.RoleSettings;
 using Cade.Application.Prompts;
 using Cade.Application.Runs.Steps;
 using Cade.Application.Verification;
@@ -13,7 +14,7 @@ namespace Cade.Application.Runs.Kinds;
 /// A kind that has no step that commits, scans or pushes lets nothing it changes in the workspace leave the sandbox.
 /// Such a kind gets no sidecars, because it runs no checks.
 /// </summary>
-public abstract class RunKindDefinition(RunKind kind, string optionsName, RunKindShape shape, IReadOnlyList<IRunStep> steps)
+public abstract class RunKindDefinition(RunKind kind, RunKindShape shape, IReadOnlyList<IRunStep> steps)
 {
     public static RunKindDefinition For(IEnumerable<RunKindDefinition> definitions, RunRequest request) =>
         definitions.FirstOrDefault(definition => definition.Serves(request))
@@ -28,16 +29,20 @@ public abstract class RunKindDefinition(RunKind kind, string optionsName, RunKin
 
     public RunKind Kind { get; } = kind;
 
-    public IReadOnlyList<IRunStep> Steps { get; } = steps;
+    public AgentRole Role => AgentRoles.Of(Kind);
 
-    public string OptionsName { get; } = optionsName;
+    public IReadOnlyList<IRunStep> Steps { get; } = steps;
 
     public RunKindShape Shape { get; } = shape;
 
-    public AgentProfile ProfileFrom(AgentProfileOptions options) =>
+    public AgentProfile ProfileFrom(RoleValues values) =>
         new(
-            options.Model, options.Effort, options.MaxTurns, options.MaxBudgetUsd,
-            TimeSpan.FromSeconds(options.TimeoutSeconds), Shape.Answer);
+            Model: values.Model,
+            Effort: values.Effort,
+            MaxTurns: values.MaxTurns,
+            MaxBudgetUsd: values.MaxBudgetUsd,
+            Timeout: TimeSpan.FromSeconds(values.TimeoutSeconds),
+            Answer: Shape.Answer);
 
     protected static TaskPrompt TaskPromptFor(RunRequest request, ProjectInstructions instructions, VerificationRules rules) =>
         new(request.Repository, AgentBranch.For(request.Spec.Id), instructions, rules, request.Spec);

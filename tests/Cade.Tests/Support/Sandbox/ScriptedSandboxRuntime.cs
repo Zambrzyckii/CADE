@@ -74,6 +74,8 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
 
     public string? LeakedSecret { get; set; }
 
+    public Func<Task>? BeforeRemoveAll { get; init; }
+
     public Task FirstLineSent => _firstLineSent.Task;
 
     public Task<SandboxImage> ResolveImageAsync(ImageReference image, CancellationToken ct) =>
@@ -262,7 +264,15 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             : Task.CompletedTask;
     }
 
-    public Task<int> RemoveAllAsync(CancellationToken ct) => Task.FromResult(0);
+    public async Task<int> RemoveAllAsync(CancellationToken ct)
+    {
+        if (BeforeRemoveAll is not null)
+        {
+            await BeforeRemoveAll();
+        }
+
+        return 0;
+    }
 
     public Task CreateNetworkAsync(RunNetworkName network, CancellationToken ct)
     {

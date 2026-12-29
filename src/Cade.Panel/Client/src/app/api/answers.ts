@@ -239,3 +239,47 @@ export interface RunEventMessage {
   turns?: number;
   costUsd?: number;
 }
+
+export interface SettingsChange {
+  id: number;
+  role: Role;
+  model: string;
+  effort: string;
+  maxTurns: number;
+  maxBudgetUsd: number;
+  timeoutSeconds: number;
+  changedAt: string;
+}
+
+export interface RoleSettings {
+  role: Role;
+  model: string;
+  effort: string;
+  maxTurns: number;
+  maxBudgetUsd: number;
+  timeoutSeconds: number;
+  basis: number | null;
+  changedAt: string | null;
+  fileModel: string;
+  refusal: string | null;
+}
+
+export interface SettingsAnswer {
+  recorded: boolean;
+  roles: RoleSettings[];
+  models: string[];
+  efforts: string[];
+  changes: SettingsChange[];
+}
+
+export interface SaveSettingsBody {
+  roles: {
+    role: Role;
+    basis: number | null;
+    model: string;
+    effort: string;
+    maxTurns: number | null;
+    maxBudgetUsd: number | null;
+    timeoutSeconds: number | null;
+  }[];
+}

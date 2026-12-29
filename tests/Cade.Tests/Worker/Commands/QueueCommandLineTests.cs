@@ -44,6 +44,36 @@ public sealed class QueueCommandLineTests : IAsyncLifetime
             "update tasks set status = 'needs_human', status_reason = 'The agent failed.' where slug = @slug", new { slug });
     }
 
+    private async Task<(int ExitCode, string Error, bool Swept)> RunWorkerUntilSweptAsync(ISandboxRuntime? sandbox = null)
+    {
+        _fixture.Set("Logging:LogLevel:Default", "Information");
+        StopAfterSweepProvider? stopper = null;
+
+        var result = await _fixture.RunAsync(
+            ["worker"],
+            services =>
+            {
+                if (sandbox is not null)
+                {
+                    services.AddSingleton(sandbox);
+                }
+
+                services.RemoveAll<ILoggerProvider>();
+                services.AddSingleton<ILoggerProvider>(
+                    provider => stopper = new StopAfterSweepProvider(
+                        () => provider.GetRequiredService<IHostApplicationLifetime>()));
+            });
+
+        return (result.ExitCode, result.Error, stopper!.SweepLogged);
+    }
+
+    private static async Task<IReadOnlyList<(string Role, int MaxTurns)>> ReadDefaultTurnsAsync(PostgresTestDatabase database)
+    {
+        await using var connection = await database.DataSource.OpenConnectionAsync(Ct);
+        var rows = await connection.QueryAsync<(string Role, int MaxTurns)>("select role, max_turns from role_defaults");
+        return [.. rows];
+    }
+
     [Fact]
     public async Task Enqueue_prints_queued_and_exits_0()
     {
@@ -244,31 +274,44 @@ public sealed class QueueCommandLineTests : IAsyncLifetime
     {
         await using var fresh = await PostgresTestDatabase.CreateAsync(migrate: false);
         _fixture.UseDatabase(fresh);
-        _fixture.Set("Logging:LogLevel:Default", "Information");
-        StopAfterSweepProvider? stopper = null;
 
-        var result = await _fixture.RunAsync(
-            ["worker"],
-            services =>
-            {
-                services.RemoveAll<ILoggerProvider>();
-                services.AddSingleton<ILoggerProvider>(
-                    provider => stopper = new StopAfterSweepProvider(
-                        () => provider.GetRequiredService<IHostApplicationLifetime>()));
-            });
+        var result = await RunWorkerUntilSweptAsync();
 
         Assert.Equal(0, result.ExitCode);
         Assert.Equal("", result.Error);
-        Assert.True(stopper!.SweepLogged);
+        Assert.True(result.Swept);
         await using var connection = await fresh.DataSource.OpenConnectionAsync(Ct);
         Assert.Equal(
             [
                 "0001_initial.sql", "0002_review_outcome.sql", "0003_intake.sql", "0004_retried_at.sql",
                 "0005_names_and_outcomes.sql", "0006_stage_2_day.sql", "0007_stage_2_night.sql",
                 "0008_outbox_traceparent.sql", "0009_spans.sql", "0010_post_command.sql", "0011_agent_document.sql",
-                "0012_repository_copy.sql", "0013_item_actions.sql",
+                "0012_repository_copy.sql", "0013_item_actions.sql", "0014_role_settings.sql",
             ],
             (await connection.QueryAsync<string>("select name from schema_migrations")).ToList());
+    }
+
+    [Fact]
+    public async Task Worker_records_the_values_of_its_file_before_its_loops_start()
+    {
+        await using var fresh = await PostgresTestDatabase.CreateAsync(migrate: false);
+        _fixture.UseDatabase(fresh);
+        _fixture.Set("Cade:Review:MaxTurns", 9);
+        IReadOnlyList<(string Role, int MaxTurns)> atSweep = [];
+        var sandbox = new ScriptedSandboxRuntime("success")
+        {
+            BeforeRemoveAll = async () => atSweep = await ReadDefaultTurnsAsync(fresh),
+        };
+
+        var result = await RunWorkerUntilSweptAsync(sandbox);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal("", result.Error);
+        Assert.True(result.Swept);
+        Assert.Equal(5, atSweep.Count);
+        Assert.Equal(9, Assert.Single(atSweep, line => line.Role == "reviewer").MaxTurns);
+        await using var connection = await fresh.DataSource.OpenConnectionAsync(Ct);
+        Assert.Equal(0, await connection.ExecuteScalarAsync<int>("select count(*) from role_settings"));
     }
 
     [Fact]
