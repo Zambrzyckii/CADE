@@ -116,6 +116,17 @@ public sealed class RunPreparationTests
     }
 
     [Fact]
+    public async Task Implement_request_renders_the_task_template()
+    {
+        await using var scenario = RunScenario.InProcess().WithRuntime(_runtime);
+        var request = Request();
+
+        var prepared = await Prepare(scenario, request);
+
+        Assert.Equal($"test/sample agent/{RunScenario.TaskName} Sample.\n {SizeLimit} {request.Spec.Body}", prepared.Prompt);
+    }
+
+    [Fact]
     public async Task Broken_template_fails_before_the_run_exists()
     {
         await using var scenario = RunScenario.InProcess()
