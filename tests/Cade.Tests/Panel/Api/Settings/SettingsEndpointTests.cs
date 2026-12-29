@@ -99,6 +99,83 @@ public sealed class SettingsEndpointTests : IAsyncLifetime
         Assert.Equal(reviewer, RoleOf(answer, AgentRole.Reviewer));
     }
 
+    [Fact]
+    public async Task A_save_stores_one_row_for_each_changed_role()
+    {
+        await RecordDefaultsAsync();
+        var writer = DefaultOf(AgentRole.Writer) with { MaxBudgetUsd = 7.5m };
+        var sweep = DefaultOf(AgentRole.Sweep);
+
+        using var response = await PostAsync(BodyOf(ChangeOf(AgentRole.Writer, writer), ChangeOf(AgentRole.Sweep, sweep)));
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal([("writer", writer.Model, writer.MaxBudgetUsd)], await RowsAsync());
+        var answer = await ReadAsync();
+        var shown = RoleOf(answer, AgentRole.Writer);
+        Assert.Equal(writer.MaxBudgetUsd, shown.MaxBudgetUsd);
+        Assert.Equal(Assert.Single(answer.Changes).Id, shown.Basis);
+    }
+
+    [Fact]
+    public async Task A_save_from_an_old_page_is_refused()
+    {
+        await RecordDefaultsAsync();
+        var stored = DefaultOf(AgentRole.Writer) with { MaxBudgetUsd = 4 };
+        await RecordRowAsync(AgentRole.Writer, stored, Noon);
+        var old = ChangeOf(AgentRole.Writer, stored with { MaxBudgetUsd = 5 });
+
+        using var response = await PostAsync(BodyOf(old));
+
+        await AssertRefusedAsync(
+            response, HttpStatusCode.Conflict,
+            "The writer's settings changed after this page read them. Check them and save again.");
+        Assert.Equal([("writer", stored.Model, stored.MaxBudgetUsd)], await RowsAsync());
+    }
+
+    [Fact]
+    public async Task The_same_save_sent_twice_stores_one_row()
+    {
+        await RecordDefaultsAsync();
+        var writer = DefaultOf(AgentRole.Writer) with { MaxBudgetUsd = 7.5m };
+        var body = BodyOf(ChangeOf(AgentRole.Writer, writer));
+
+        using var first = await PostAsync(body);
+        using var second = await PostAsync(body);
+
+        Assert.Equal(HttpStatusCode.NoContent, first.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, second.StatusCode);
+        Assert.Equal([("writer", writer.Model, writer.MaxBudgetUsd)], await RowsAsync());
+    }
+
+    [Fact]
+    public async Task The_model_of_the_file_is_taken_though_no_list_offers_it()
+    {
+        var file = DefaultOf(AgentRole.Writer) with { Model = "claude-custom-1" };
+        await RecordDefaultsAsync(writer: file);
+        var writer = file with { MaxBudgetUsd = 7.5m };
+
+        using var response = await PostAsync(BodyOf(ChangeOf(AgentRole.Writer, writer)));
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal([("writer", writer.Model, writer.MaxBudgetUsd)], await RowsAsync());
+    }
+
+    [Fact]
+    public async Task A_save_replaces_a_row_that_is_not_used()
+    {
+        await RecordDefaultsAsync();
+        var file = DefaultOf(AgentRole.Writer);
+        var unused = file with { Model = "made-up" };
+        var basis = await RecordRowAsync(AgentRole.Writer, unused, Noon);
+
+        using var response = await PostAsync(BodyOf(ChangeOf(AgentRole.Writer, file, basis)));
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(
+            [("writer", unused.Model, unused.MaxBudgetUsd), ("writer", file.Model, file.MaxBudgetUsd)], await RowsAsync());
+        Assert.Null(RoleOf(await ReadAsync(), AgentRole.Writer).Refusal);
+    }
+
     [Theory]
     [InlineData("maxBudgetUsd", "0", "The writer's budget in USD must be above 0.")]
     [InlineData("maxBudgetUsd", "1000.5", "The writer's budget in USD must be at most 1000.")]
@@ -251,11 +328,13 @@ public sealed class SettingsEndpointTests : IAsyncLifetime
     private async Task<SettingsResponseDto> ReadAsync() =>
         (await _panel.Client.GetFromJsonAsync<SettingsResponseDto>("/api/settings", Ct))!;
 
-    private Task RecordDefaultsAsync()
+    private Task RecordDefaultsAsync(RoleValues? writer = null)
     {
         var store = new PostgresRoleSettingsStore(_panel.Database.DataSource);
+        var defaults = AgentRoles.All.ToDictionary(role => role, DefaultOf);
+        defaults[AgentRole.Writer] = writer ?? defaults[AgentRole.Writer];
 
-        return store.RecordDefaultsAsync(AgentRoles.All.ToDictionary(role => role, DefaultOf), Ct);
+        return store.RecordDefaultsAsync(defaults, Ct);
     }
 
     private async Task<long> RecordRowAsync(AgentRole role, RoleValues values, DateTimeOffset changedAt)
