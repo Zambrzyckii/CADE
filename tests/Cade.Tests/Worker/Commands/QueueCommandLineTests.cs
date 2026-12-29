@@ -44,7 +44,7 @@ public sealed class QueueCommandLineTests : IAsyncLifetime
             "update tasks set status = 'needs_human', status_reason = 'The agent failed.' where slug = @slug", new { slug });
     }
 
-    private async Task<(int ExitCode, string Error, bool Swept)> RunWorkerUntilSweptAsync()
+    private async Task<(int ExitCode, string Error, bool Swept)> RunWorkerUntilSweptAsync(ISandboxRuntime? sandbox = null)
     {
         _fixture.Set("Logging:LogLevel:Default", "Information");
         StopAfterSweepProvider? stopper = null;
@@ -53,6 +53,11 @@ public sealed class QueueCommandLineTests : IAsyncLifetime
             ["worker"],
             services =>
             {
+                if (sandbox is not null)
+                {
+                    services.AddSingleton(sandbox);
+                }
+
                 services.RemoveAll<ILoggerProvider>();
                 services.AddSingleton<ILoggerProvider>(
                     provider => stopper = new StopAfterSweepProvider(
@@ -60,6 +65,13 @@ public sealed class QueueCommandLineTests : IAsyncLifetime
             });
 
         return (result.ExitCode, result.Error, stopper!.SweepLogged);
+    }
+
+    private static async Task<IReadOnlyList<(string Role, int MaxTurns)>> ReadDefaultTurnsAsync(PostgresTestDatabase database)
+    {
+        await using var connection = await database.DataSource.OpenConnectionAsync(Ct);
+        var rows = await connection.QueryAsync<(string Role, int MaxTurns)>("select role, max_turns from role_defaults");
+        return [.. rows];
     }
 
     [Fact]
@@ -285,16 +297,20 @@ public sealed class QueueCommandLineTests : IAsyncLifetime
         await using var fresh = await PostgresTestDatabase.CreateAsync(migrate: false);
         _fixture.UseDatabase(fresh);
         _fixture.Set("Cade:Review:MaxTurns", 9);
+        IReadOnlyList<(string Role, int MaxTurns)> atSweep = [];
+        var sandbox = new ScriptedSandboxRuntime("success")
+        {
+            BeforeRemoveAll = async () => atSweep = await ReadDefaultTurnsAsync(fresh),
+        };
 
-        var result = await RunWorkerUntilSweptAsync();
+        var result = await RunWorkerUntilSweptAsync(sandbox);
 
         Assert.Equal(0, result.ExitCode);
         Assert.Equal("", result.Error);
         Assert.True(result.Swept);
+        Assert.Equal(5, atSweep.Count);
+        Assert.Equal(9, Assert.Single(atSweep, line => line.Role == "reviewer").MaxTurns);
         await using var connection = await fresh.DataSource.OpenConnectionAsync(Ct);
-        Assert.Equal(5, await connection.ExecuteScalarAsync<int>("select count(*) from role_defaults"));
-        Assert.Equal(
-            9, await connection.ExecuteScalarAsync<int>("select max_turns from role_defaults where role = 'reviewer'"));
         Assert.Equal(0, await connection.ExecuteScalarAsync<int>("select count(*) from role_settings"));
     }
 

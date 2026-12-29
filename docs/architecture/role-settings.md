@@ -194,7 +194,7 @@ carries the Postgres trait.
 
 | Test | What it proves |
 |---|---|
-| `Worker_records_the_values_of_its_file_before_its_loops_start` | the command `worker` on an empty database writes five rows of `role_defaults`, the reviewer's with the turns it was given, and no row of `role_settings` |
+| `Worker_records_the_values_of_its_file_before_its_loops_start` | the command `worker` on an empty database has written five rows of `role_defaults`, the reviewer's with the turns it was given, when its startup sweep removes the sandboxes, and writes no row of `role_settings` |
 
 The facts about what the panel answers are under [Tests of Panel](panel.md#tests).
 
