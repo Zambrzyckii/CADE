@@ -95,7 +95,6 @@ public sealed class SettingsEndpointTests : IAsyncLifetime
         Assert.Equal(reviewer, RoleOf(answer, AgentRole.Reviewer));
     }
 
-    // Every role has numbers of its own, so an answer that mixes two roles up is not equal.
     private static RoleValues DefaultOf(AgentRole role) => new(
         Model: $"claude-file-{AgentRoleNames.Name(role)}",
         Effort: "high",
@@ -143,7 +142,6 @@ public sealed class SettingsEndpointTests : IAsyncLifetime
         return store.RecordDefaultsAsync(AgentRoles.All.ToDictionary(role => role, DefaultOf), Ct);
     }
 
-    // Written with SQL, so a test can also store a row that the rule refuses, and can name its time.
     private async Task<long> RecordRowAsync(AgentRole role, RoleValues values, DateTimeOffset changedAt)
     {
         await using var connection = await _panel.Database.DataSource.OpenConnectionAsync(Ct);
