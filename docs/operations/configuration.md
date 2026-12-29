@@ -168,8 +168,8 @@ binder followed by the section that cannot be read,
 and no stack trace. The rule messages of other options are not printed in that case. Every module registers its options
 with `AddValidatedOptions` in `src/Cade.Application/Composition/OptionsExtensions.cs`, which binds the section when the
 options are first read and turns the binder's `InvalidOperationException` into an `InvalidInputException`, so the
-command host prints it like any other input error. `Unconvertible_value_prints_one_line_and_exits_3` pins the start of
-the line and `Unconvertible_value_names_its_section` the whole line.
+command host prints it like any other input error. Tests in `tests/Cade.Tests/Worker/Hosting/` pin the start of the
+line and the whole line.
 
 The rule of the five role sections lives in `RoleValueChecks` in `src/Cade.Application/Agents/RoleSettings/`. A budget is
 at most 1000 US dollars and a time limit at most 86400 seconds, which is 24 hours.
@@ -323,7 +323,7 @@ empty counts as missing. The scripts and the worker accept and reject the same f
 `scripts/scan-transcript.sh` does not check the file mode, so it reads a file that the worker rejects for a group or
 other permission bit. A lone carriage return inside a line ends the line for the worker and not for the scripts.
 Whitespace outside ASCII is trimmed by the worker, and by the scripts only when the locale counts it as space.
-`SecretsParsingAgreementTests` leaves the last two inputs out and does not test the mode.
+The test that compares the two parsers leaves the last two inputs out and does not test the mode.
 
 `Read` throws `InvalidInputException` when a check fails. The message names the file, a registered key or two
 line numbers, and never a value.
@@ -367,16 +367,10 @@ A missing file makes every `docker compose up` fail with `env file ... not found
 
 ## Tests
 
-| Class | What it covers |
-|---|---|
-| `StorageLayoutTests` | the defaults from `HOME`, the XDG variables, explicit options and the error for a missing `HOME`, all with a fake environment dictionary |
-| `HarnessOptionsTests` | the relative harness path made absolute against a given current directory, and the rule of `Cade:Harness:Path`, which refuses an empty path and accepts a relative one |
-| `StorageOptionsTests` | the rule of `Cade:Storage`, a set path that is not absolute fails, and an empty or absolute one passes |
-| `AgentProfileOptionsTests`, `SandboxOptionsTests`, `PostgresOptionsTests`, `GitHubOptionsTests`, `DockerSandboxOptionsTests` | each validator class alone, with the exact messages of its broken rules. The messages of a profile start with its section, which is also its options name |
-| `AgentRolesTests` | the role of each run kind and the section of each role |
-| `RoleValueChecksTests` | the values of `appsettings.json`, each value that `RoleValueChecks.BrokenBy` refuses, the two ceilings, and the offered models and the six decimals that `BrokenByRow` adds |
-| `SecretsFileStoreTests` | the file format, the failing checks, the registered keys and the mode `700`, all with files written under a temporary directory. The tests of the format rules name the step of `read_secret` that mirrors the rule in their failure message |
-| `OptionsValidationTests` | a table of bad values, which covers every rule of `Cade:Agent`, `Cade:Review`, `Cade:Sandbox`, `Cade:Docker`, `Cade:Harness` and `Cade:GitHub` except the ceilings of the role sections, two `Cade:Queue` values below 1, an empty `Cade:Postgres:ConnectionString`, a `Cade:Telemetry:OtlpEndpoint` without a scheme, a `Cade:Kafka:BootstrapServers` without a port and a `Cade:Spans:RetentionDays` below 0, each of which must exit with code 3 and name the key, the case of several bad values, and a value that cannot be converted, whose line names its section |
-| `RepositoryCopyOptionsTests` | the rule of `Cade:RepositoryCopy:PollSeconds`, 0 or from 30 to 3600 |
-| `IntakeOptionsTests` | the three rules of `Cade:Intake`, a poll interval below 30, a repository that is not `<owner>/<name>` and a repository listed twice, each with exit code 3 |
-| `CommandLineTests` | the retired-key checks, a value that cannot be converted, a malformed or unreadable `appsettings.json`, the console scopes, printed by the real console logger under the shipped `appsettings.json`, and the two configuration sources |
+The tests of the options and of their rules are in `tests/Cade.Tests/Adapters/`, `tests/Cade.Tests/Application/` and
+`tests/Cade.Tests/Worker/Hosting/`, and those of the paths and of the secrets file are in
+`tests/Cade.Tests/Adapters/Local/`. They need neither a database nor Docker, except one test that starts a worker with a
+valid configuration and carries the `Postgres` trait. The tests of the paths pass a fake environment dictionary, and
+those of the secrets file write files under a temporary directory. A test of a format rule of that file names in its
+failure message the step of `read_secret` that mirrors the rule. The test that compares the parser of the worker with
+`scripts/lib/secrets.sh` is in `tests/Cade.Tests/Shared/`.
