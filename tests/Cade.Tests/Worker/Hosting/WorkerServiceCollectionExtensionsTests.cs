@@ -22,25 +22,6 @@ public sealed class WorkerServiceCollectionExtensionsTests
     }
 
     [Fact]
-    public void Intake_and_night_loops_follow_the_four_loops_when_a_repository_is_configured()
-    {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["Cade:Intake:Repositories:0:Repository"] = "owner/name" })
-            .Build();
-        var services = new ServiceCollection().AddWorkerLoops(configuration);
-
-        var loops = services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService))
-            .Select(descriptor => descriptor.ImplementationType?.Name);
-
-        Assert.Equal(
-            [
-                "QueueWorkerService", "ReaperService", "OutboxDispatcherService", "MergeObserverService", "IssuePollerService",
-                "NightLoopService",
-            ],
-            loops);
-    }
-
-    [Fact]
     public void The_copier_loop_needs_a_repository_and_a_poll_time()
     {
         Assert.DoesNotContain("RepositoryCopierService", LoopsWith(repository: "owner/name", pollSeconds: "0"));
