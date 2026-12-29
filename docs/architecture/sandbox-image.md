@@ -12,20 +12,22 @@ tmux 3.7 or later. Ubuntu 26.04 ships git 2.53 and tmux 3.6a, so git comes from 
 
 ## How it works
 
-`harness/image/Dockerfile` has two stages and both start from `mcr.microsoft.com/dotnet/sdk:10.0-resolute`. It is built
+`harness/image/Dockerfile` has three stages. `tmux` and `tools` start from `mcr.microsoft.com/dotnet/sdk:10.0-resolute`,
+and the final stage starts from `tools`. It is built
 with `harness/` as the build context. `harness/.dockerignore` excludes everything except `managed/`, so the context holds
-only the files the Dockerfile copies. The `tmux` stage builds tmux and the final stage copies the binary. The steps run in this order.
+only the files the Dockerfile copies. The `tmux` stage builds tmux and the stage `tools` copies the binary. The steps run in this order.
 
 ```mermaid
 flowchart TD
     T1["stage tmux: FROM dotnet/sdk:10.0-resolute"] --> T2["apt install build packages"]
     T2 --> T3["tmux tarball from GitHub, SHA-256 checked, configure, make install"]
-    A["final stage: FROM dotnet/sdk:10.0-resolute"] --> A2["guard: version build arguments must be set"]
+    A["stage tools: FROM dotnet/sdk:10.0-resolute"] --> A2["guard: Node build arguments must be set"]
     A2 --> B["apt install curl, ca-certificates, xz-utils, git, less, libevent-core, libtinfo6"]
     B --> C["Node from nodejs.org tarball, SHA-256 checked"]
     T3 -->|COPY --from=tmux| C2["tmux binary in /usr/local/bin"]
     C --> C2
-    C2 --> D["remove user ubuntu if present, create user agent"]
+    C2 --> C3["final stage: FROM tools, guard: Claude Code version must be set"]
+    C3 --> D["remove user ubuntu if present, create user agent"]
     D --> E["COPY managed settings and hook with their modes"]
     E --> F["USER agent, install Claude Code 2.1.356"]
     F --> G["ENV, WORKDIR /workspace, LABEL"]
@@ -33,9 +35,9 @@ flowchart TD
 
 | Layer | What it does |
 |---|---|
-| Base | `mcr.microsoft.com/dotnet/sdk:10.0-resolute` for both stages, which is Ubuntu 26.04 with the .NET 10 SDK. |
+| Base | `mcr.microsoft.com/dotnet/sdk:10.0-resolute` for the stages `tmux` and `tools`, which is Ubuntu 26.04 with the .NET 10 SDK. |
 | tmux stage | Installs `build-essential`, `bison`, `pkg-config`, `libevent-dev`, `libncurses-dev`, `curl` and `ca-certificates`, downloads the tmux 3.8a tarball, checks it against `TMUX_SHA256` with `sha256sum -c`, then runs `./configure --prefix=/usr/local`, `make` and `make install`. `bison` is there only because tmux's `configure` requires a yacc, although the tarball already holds the generated parser. None of these build packages reach the final image. The stage has its own guard for `TMUX_VERSION` and `TMUX_SHA256`. |
-| Guard | A `RUN` that fails with `build this image with scripts/build-sandbox-image.sh` when `CLAUDE_CODE_VERSION`, `NODE_VERSION` or `NODE_SHA256` is empty. |
+| Guard | A `RUN` that fails with `build this image with scripts/build-sandbox-image.sh` when a version build argument is empty. The stage `tools` checks `NODE_VERSION` and `NODE_SHA256`, the final stage checks `CLAUDE_CODE_VERSION`. |
 | Packages | `curl`, `ca-certificates`, `xz-utils`, `git` and `less` from apt, without recommended packages, plus `libevent-core-2.1-7t64` and `libtinfo6`, the packages of the two libraries that `ldd` shows for the tmux binary besides libc. `ldd` also lists `libm` and `libresolv`, and the package of libc provides both. The apt lists are deleted in the same layer. `git` is 2.53 from the Ubuntu 26.04 archive. `less` is there because terminal tests of target projects, such as the alternate-screen cases of Claushh, start it and fail with `less: not found` without it. |
 | Node | Node `26.12.1` from the nodejs.org tarball, unpacked into `/usr/local` as root with `tar --no-same-owner`, so everything under `/usr/local` belongs to root and `agent` cannot replace Node. The build fails if the SHA-256 of the download differs from `NODE_SHA256`. The hook in `harness/managed/hooks/block-push.sh` runs `harness/managed/hooks/read-command.js` on this Node. |
 | tmux | `COPY --from=tmux /usr/local/bin/tmux /usr/local/bin/tmux`, so the binary belongs to root and `agent` cannot replace it. |
@@ -51,7 +53,23 @@ should have the same ids as the owner, who owns the bind-mounted workspace. The 
 `ubuntu` and creates `agent` from the build arguments `AGENT_UID` and `AGENT_GID`. Their defaults in the
 Dockerfile are 1000 and 1000, and `scripts/build-sandbox-image.sh` always passes `id -u` and `id -g` of the
 user who builds. The image is therefore specific to the machine that built it, and another PC builds its own
-copy.
+copy. The stage `tools` holds no user of CADE, so it is the same on every machine.
+
+### The published tools
+
+Compiling tmux is the slowest step of the build, and the tools change rarely. The pipeline therefore publishes the stage
+`tools` as the public image `ghcr.io/zambrzyckii/cade-sandbox-tools` and pulls it in later runs. It holds the .NET SDK,
+Node, tmux, git and `less`. Claude Code, the managed settings, the push hook and the user `agent` belong to the final
+stage, so they are never published.
+
+| Script | What it does |
+|---|---|
+| `scripts/lib/sandbox-tools.sh` | `sandbox_tools_image` names the image. The tag is the start of a SHA-256 over the Dockerfile, the four pins of Node and tmux and the digest of the base image, so a change of any of them names another image. |
+| `scripts/find-sandbox-tools.sh` | Prints the name when the registry has the image. Otherwise it prints nothing on stdout and says why on stderr. |
+| `scripts/build-sandbox-image.sh` | With `SANDBOX_TOOLS_IMAGE` set, it passes `--build-context tools=docker-image://<name>`, which replaces the stage `tools` with that image. Without it, it builds every stage. |
+| `scripts/publish-sandbox-tools.sh` | Builds the stage `tools` and pushes it. It needs a Docker client that is signed in to `ghcr.io`. |
+
+Only the pipeline sets `SANDBOX_TOOLS_IMAGE`. A build by hand makes every stage itself and needs nothing from `ghcr.io`.
 
 ### Pins and environment
 
@@ -117,7 +135,7 @@ the recordings, the samples in the parser and record tests, and the pages that d
 
 | Symptom | Cause |
 |---|---|
-| A guard layer stops the build and prints `build this image with scripts/build-sandbox-image.sh` | The Dockerfile was built directly, so a version build argument is empty. The guard of the `tmux` stage checks `TMUX_VERSION` and `TMUX_SHA256`, the guard of the final stage the other three. |
+| A guard layer stops the build and prints `build this image with scripts/build-sandbox-image.sh` | The Dockerfile was built directly, so a version build argument is empty. The guard of the `tmux` stage checks `TMUX_VERSION` and `TMUX_SHA256`, the guard of the stage `tools` checks `NODE_VERSION` and `NODE_SHA256`, and the guard of the final stage checks `CLAUDE_CODE_VERSION`. |
 | The build stops in the Node layer with a checksum error | The downloaded tarball does not match `NODE_SHA256`. The build does not continue. |
 | The build stops in the tmux stage with a checksum error | The downloaded tarball does not match `TMUX_SHA256`. |
 | The build stops in `configure` of tmux with `yacc not found` | `bison` is missing from the apt line of the `tmux` stage. |
