@@ -44,6 +44,24 @@ public sealed class QueueCommandLineTests : IAsyncLifetime
             "update tasks set status = 'needs_human', status_reason = 'The agent failed.' where slug = @slug", new { slug });
     }
 
+    private async Task<(int ExitCode, string Error, bool Swept)> RunWorkerUntilSweptAsync()
+    {
+        _fixture.Set("Logging:LogLevel:Default", "Information");
+        StopAfterSweepProvider? stopper = null;
+
+        var result = await _fixture.RunAsync(
+            ["worker"],
+            services =>
+            {
+                services.RemoveAll<ILoggerProvider>();
+                services.AddSingleton<ILoggerProvider>(
+                    provider => stopper = new StopAfterSweepProvider(
+                        () => provider.GetRequiredService<IHostApplicationLifetime>()));
+            });
+
+        return (result.ExitCode, result.Error, stopper!.SweepLogged);
+    }
+
     [Fact]
     public async Task Enqueue_prints_queued_and_exits_0()
     {
@@ -244,22 +262,12 @@ public sealed class QueueCommandLineTests : IAsyncLifetime
     {
         await using var fresh = await PostgresTestDatabase.CreateAsync(migrate: false);
         _fixture.UseDatabase(fresh);
-        _fixture.Set("Logging:LogLevel:Default", "Information");
-        StopAfterSweepProvider? stopper = null;
 
-        var result = await _fixture.RunAsync(
-            ["worker"],
-            services =>
-            {
-                services.RemoveAll<ILoggerProvider>();
-                services.AddSingleton<ILoggerProvider>(
-                    provider => stopper = new StopAfterSweepProvider(
-                        () => provider.GetRequiredService<IHostApplicationLifetime>()));
-            });
+        var result = await RunWorkerUntilSweptAsync();
 
         Assert.Equal(0, result.ExitCode);
         Assert.Equal("", result.Error);
-        Assert.True(stopper!.SweepLogged);
+        Assert.True(result.Swept);
         await using var connection = await fresh.DataSource.OpenConnectionAsync(Ct);
         Assert.Equal(
             [
@@ -269,6 +277,25 @@ public sealed class QueueCommandLineTests : IAsyncLifetime
                 "0012_repository_copy.sql", "0013_item_actions.sql", "0014_role_settings.sql",
             ],
             (await connection.QueryAsync<string>("select name from schema_migrations")).ToList());
+    }
+
+    [Fact]
+    public async Task Worker_records_the_values_of_its_file_before_its_loops_start()
+    {
+        await using var fresh = await PostgresTestDatabase.CreateAsync(migrate: false);
+        _fixture.UseDatabase(fresh);
+        _fixture.Set("Cade:Review:MaxTurns", 9);
+
+        var result = await RunWorkerUntilSweptAsync();
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal("", result.Error);
+        Assert.True(result.Swept);
+        await using var connection = await fresh.DataSource.OpenConnectionAsync(Ct);
+        Assert.Equal(5, await connection.ExecuteScalarAsync<int>("select count(*) from role_defaults"));
+        Assert.Equal(
+            9, await connection.ExecuteScalarAsync<int>("select max_turns from role_defaults where role = 'reviewer'"));
+        Assert.Equal(0, await connection.ExecuteScalarAsync<int>("select count(*) from role_settings"));
     }
 
     [Fact]

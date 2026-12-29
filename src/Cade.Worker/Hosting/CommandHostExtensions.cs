@@ -1,3 +1,4 @@
+using Cade.Application.Agents.RoleSettings;
 using Cade.Application.Ports;
 using Cade.Domain.Errors;
 using Cade.Worker.CommandLine;
@@ -72,7 +73,7 @@ internal static class CommandHostExtensions
         try
         {
             host.Services.GetService<IStartupValidator>()?.Validate();
-            if (arguments is WorkerArguments && !await MigrateAsync(host))
+            if (arguments is WorkerArguments && !await PrepareDatabaseAsync(host))
             {
                 return (int)ExitCode.Success;
             }
@@ -118,12 +119,13 @@ internal static class CommandHostExtensions
         return null;
     }
 
-    private static async Task<bool> MigrateAsync(IHost host)
+    private static async Task<bool> PrepareDatabaseAsync(IHost host)
     {
         using var signals = new ShutdownSignals();
         try
         {
             await host.Services.GetRequiredService<ISchemaMigrator>().MigrateAsync(signals.Token);
+            await host.Services.GetRequiredService<RoleProfiles>().RecordDefaultsAsync(signals.Token);
             signals.Token.ThrowIfCancellationRequested();
             return true;
         }
