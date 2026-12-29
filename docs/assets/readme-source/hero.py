@@ -119,7 +119,7 @@ def hero(name="hero", wide=W, high=600, radius=226, cy=304, word=60, line=36, ro
         ("start", 150, 34, ["5 roles / 1 worker", "4 GiB / 2 CPUs", "2 slots", "every 2 s"]),
         ("end", 814, 34, ["RA 17h 45m 40.04s", "Dec -29° 00' 28.1\"", "Sgr A*"]),
         ("start", 24, 556, ["Speed 0.288 c", "86,340 km/s", "Lease 60 s"]),
-        ("end", 814, 556, ["Egress: allowlist only", "Night 01:00 to 05:00 UTC", "Fig. II"]),
+        ("end", 814, 556, ["Egress: allowlist only", "Night 01:00 to 05:00", "Fig. II"]),
     ]
     if corners:
         body += '<g opacity=".52">' + "".join(
