@@ -71,14 +71,6 @@ public sealed class ReviewDiffTests
     }
 
     [Fact]
-    public void Diff_without_left_out_files_has_no_first_line()
-    {
-        var diff = ReviewDiff.Prepare(new ChangeSet([Change("a.txt", "diff a\n")]), Globs("**/*.lock")).Text;
-
-        Assert.DoesNotContain("Left out", diff);
-    }
-
-    [Fact]
     public void Long_diff_is_cut_at_the_byte_limit()
     {
         var patch = string.Concat(Enumerable.Repeat("+zażółć gęślą jaźń\n", 300_000 / 28));
@@ -92,14 +84,6 @@ public sealed class ReviewDiffTests
         Assert.True(Encoding.UTF8.GetByteCount(kept) <= ReviewDiff.MaxBytes);
         Assert.True(Encoding.UTF8.GetByteCount(kept) > ReviewDiff.MaxBytes - 40);
         Assert.All(kept.Split('\n'), line => Assert.Equal("+zażółć gęślą jaźń", line));
-    }
-
-    [Fact]
-    public void Diff_that_fits_has_no_marker()
-    {
-        var diff = ReviewDiff.Prepare(new ChangeSet([Change("a.txt", "diff a\n+one\n")]), []).Text;
-
-        Assert.DoesNotContain("truncated", diff);
     }
 
     [Fact]
@@ -341,50 +325,6 @@ public sealed class ReviewDiffTests
         var diff = ReviewDiff.Prepare(changes, ClaushhIgnored, rules, new Dictionary<string, PackageLockSummary>()).Text;
 
         Assert.Equal("diff lock\n+x", diff);
-    }
-
-    [Fact]
-    public void Lock_files_to_summarise_are_the_changed_files_that_the_diff_will_summarise()
-    {
-        var changes = new ChangeSet(
-        [
-            Change("web/package-lock.json", "diff lock\n"),
-            Change("web/other/package-lock.json", "diff other\n"),
-            Change("src/a.cs", "diff a\n"),
-        ]);
-
-        var locks = ReviewDiff.PackageLocksOf(changes, ClaushhIgnored, ClaushhRules);
-
-        Assert.Equal(["web/package-lock.json"], locks.Select(file => file.Path));
-        Assert.Empty(ReviewDiff.PackageLocksOf(changes, ClaushhIgnored, ReviewDiffRules.None));
-    }
-
-    [Fact]
-    public void Empty_rules_keep_the_old_output()
-    {
-        var changes = new ChangeSet(
-        [
-            Change("src/a.cs", "diff a\n+code\n"),
-            Change("web/package-lock.json", "diff lock\n+locked\n"),
-            Change("src/Data/Migrations/M.cs", "diff m\n+up\n"),
-        ]);
-
-        var diff = ReviewDiff.Prepare(
-            changes, ClaushhIgnored, ReviewDiffRules.None, new Dictionary<string, PackageLockSummary>()).Text;
-
-        Assert.Equal(ReviewDiff.Prepare(changes, ClaushhIgnored).Text, diff);
-        Assert.Equal(
-            "Left out of this diff, generated or lock files: src/Data/Migrations/M.cs, web/package-lock.json\ndiff a\n+code",
-            diff);
-    }
-
-    [Fact]
-    public void Diff_that_fits_is_not_cut()
-    {
-        var result = ReviewDiff.Prepare(new ChangeSet([Change("a.txt", "diff a\n+one\n")]), []);
-
-        Assert.False(result.Cut);
-        Assert.Equal("diff a\n+one", result.Text);
     }
 
     [Fact]

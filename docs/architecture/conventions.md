@@ -45,7 +45,7 @@ type exists.
 - A folder holds at most 12 `.cs` files directly. A folder above that is split by the parts of its feature.
 - A file under `src` has at most 300 lines. A class that grows past that hands one responsibility to a type of its own.
 - The tests under `tests/Cade.Tests/Architecture/Readability` keep these rules, the build checks every doc comment,
-  and `DocPathTests` keeps the paths that the docs name.
+  and a test in `tests/Cade.Tests/Architecture` keeps the paths that the docs name.
 
 ## Naming
 
@@ -174,8 +174,9 @@ moved on returns one closed record (`TransitionResult`, `OutboxWriteResult`), ne
   next line with `or`, `and` or `when`. An arm that does not fit calls a method named for its case.
 - An object with more than one nested `new` is built in named steps, or its parts are set apart by blank lines.
 - A run of statements is set apart by blank lines into the steps it takes.
-- `StatementRuleTests` keeps the first three points for the projects of `ProjectRules.All`, and no test keeps the
-  last two. The filter of a `catch` may start the line below its `catch`, because it is no part of a pattern.
+- A test in `tests/Cade.Tests/Architecture/Readability` keeps the first three points for the projects of
+  `ProjectRules.All`, and no test keeps the last two. The filter of a `catch` may start the line below its `catch`,
+  because it is no part of a pattern.
 
 ## Construction
 

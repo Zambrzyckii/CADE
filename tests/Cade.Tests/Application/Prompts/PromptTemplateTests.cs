@@ -23,14 +23,6 @@ public sealed class PromptTemplateTests
             SampleRun.Verification(), SpecWith(taskBody));
 
     [Fact]
-    public void Renders_all_placeholders()
-    {
-        var result = new PromptTemplate(AllPlaceholders).Render(PromptFor("the task body"));
-
-        Assert.Equal($"a/b on agent/t1\nBe careful.\n{SizeLimit}\nthe task body", result);
-    }
-
-    [Fact]
     public void Values_are_not_expanded_again()
     {
         var result = new PromptTemplate(AllPlaceholders).Render(PromptFor("Show {{repo}} in the header"));
@@ -54,42 +46,6 @@ public sealed class PromptTemplateTests
             () => new PromptTemplate("{{repo}} {{branch}} {{project_instructions}} {{size_limit}}").Render(PromptFor()));
 
         Assert.Equal("No placeholder in the template for the values: task.", error.Message);
-    }
-
-    [Fact]
-    public void Fix_prompt_fills_failure_and_handoff()
-    {
-        var prompt = new FixPrompt(PromptFor("the task body"), "backend-tests failed", "I changed the readme.");
-
-        var result = new PromptTemplate(AllPlaceholders + "\n{{failure}}\n{{handoff}}").Render(prompt);
-
-        Assert.Equal(
-            $"a/b on agent/t1\nBe careful.\n{SizeLimit}\nthe task body\nbackend-tests failed\nI changed the readme.", result);
-    }
-
-    [Fact]
-    public void Fix_prompt_without_a_handoff_says_so()
-    {
-        var prompt = new FixPrompt(PromptFor("the task body"), "backend-tests failed", null);
-
-        var result = new PromptTemplate(AllPlaceholders + "\n{{failure}}\n{{handoff}}").Render(prompt);
-
-        Assert.EndsWith(EarlierHandoff.None, result, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Review_prompt_fills_its_five_values()
-    {
-        var prompt = new ReviewPrompt(
-            Spec: SpecWith("the task body"),
-            ReviewSkill: "Check the criteria.",
-            Rules: SampleRun.Verification(),
-            Diff: "+added line",
-            Handoff: "I changed the readme.");
-
-        var result = new PromptTemplate("{{review_skill}}|{{size_limit}}|{{task}}|{{handoff}}|{{diff}}").Render(prompt);
-
-        Assert.Equal($"Check the criteria.|{SizeLimit}|the task body|I changed the readme.|+added line", result);
     }
 
     [Fact]

@@ -199,10 +199,7 @@ would end up in a path, a refspec or a clone URL.
 | `AgentBranch` | `agent/` followed by a task id. `AgentBranch.For` builds it from a `TaskId` |
 | `RunId` | `<task id>-<UTC yyyyMMddHHmmss>`, see [Run records](run-records.md) |
 
-`tests/Cade.Tests/Domain` holds one test class for each identifier value object and for `TaskSpec`, and `SecretTests`,
-`SecretSetTests` and `SecretPatternsTests` for the secret types. `RepositoryIdTests` includes `Rejects_names_that_leave_the_mirror_root`,
-which refuses `.`, `..`, `test/.`, `test/..`, `a/b/c`, a name with a trailing newline, an empty owner or name, a space
-in the owner and `_` in the owner.
+The tests of the identifier value objects, of `TaskSpec` and of the secret types are in `tests/Cade.Tests/Domain/`.
 
 **Secrets.** `SecretsFileStore` in `src/Cade.Adapters.Local/Secrets` implements the port `ISecretStore`. It reads the
 keys that `AddClaudeCodeAgent` and `AddGitHubDelivery` register with `AddRequiredSecret` from a file that only the owner can access and returns them
@@ -336,44 +333,10 @@ log scopes, so a line shows the task, the attempt and during a run the run id.
 
 ## Tests
 
-The scenarios in `tests/Cade.Tests/Application/Runs/RunScenarioTests.cs` are the executable specification of a run. Each
-name is a sentence about a run, and each body sets the world up, runs one task and checks the result. They run
-the real `RunService`, the real Local adapters and a `ScriptedSandboxRuntime`, so they need no Docker. The driver is
-`RunScenario`, see [Testing](testing.md). `RunScenarioDockerTests` runs six of the same cases against the image
-`cade/fake-claude:test` and carries `[Trait("Category", "Docker")]`. A run pushes nothing and opens no pull request, and
-`FakeRepositoryHost` stands in for GitHub. The command line has its own tests, see [Testing](testing.md).
-`RunPreparationTests` uses `SpyRuntime`, which throws when a container is started.
-
-| Test | What it proves |
-|---|---|
-| `Invalid_secrets_fail_before_any_container_starts` | a secrets file without `CADE_GITHUB_TOKEN` throws, no container starts and `<DataRoot>/runs` stays empty |
-| `Missing_project_harness_fails_before_any_container_starts` | a repository whose project has no `CLAUDE.md` throws with the same result |
-| `Fix_request_renders_the_fix_template`, `Review_request_renders_the_review_template_with_the_review_skill` | `RunPreparation` renders the template of the request with its input |
-| `Continuation_without_a_request_renders_as_today` | a continuation whose request is null renders the same prompt as one with an empty request, the owner's ask for a new attempt |
-| `Broken_template_fails_before_the_run_exists`, `Prompt_over_the_argument_limit_fails_before_the_run_exists` | an unknown placeholder throws `InvalidInputException` and a prompt over 120 000 bytes gives `RunPreparationResult.OversizedPrompt`, no container starts and `<DataRoot>/runs` stays empty |
-| `Implement_kind_definition`, `Fix_kind_definition_serves_fix_and_continue`, `Review_kind_definition` | the registered definition that serves each request records `Implement`, `Fix` or `Review`, has the writer or the reviewer role, builds from the values of its section an `AgentProfile` that asks for a verdict only in a review run, gives the `PromptKind` of the request and holds its steps. A `FixRequest` and a `ContinueRequest` resolve to one `FixKind`, which holds the step list of `ImplementKind` itself |
-| `A_run_whose_agent_edits_the_readme_commits_it_and_keeps_its_git_directory` | the outcome is `Committed`, no draft goes out, the remote has no agent branch, the git directory of the run holds `agent/<id>` with one commit over the base commit by the given author, the saved record reads back equal to `record.json` at the returned path, the transcript has 5 lines and the workspace is gone |
-| `A_run_starts_its_sandbox_on_its_own_network_and_removes_it` | the started spec has the run network of the run and the role `Agent`, and the events are `create-network`, `start`, `remove` and `remove-network` in that order |
-| `A_run_mounts_its_handoff_folder_and_keeps_what_the_agent_wrote` | the started spec mounts `<DataRoot>/runs/<runId>/handoff`, and `IHandoffStore.Read` returns the handoff that the scripted agent wrote there |
-| `A_run_without_sidecars_starts_none` | the sample project has no `sidecars.json`, so no `start-sidecar` event is recorded |
-| `A_run_with_a_sidecar_starts_it_before_the_sandbox_and_passes_its_variable` | with a `sidecars.json` the sidecar starts after the network and before the sandbox, the sandbox gets `CADE_PROJECT` and the connection variable without `{password}`, and the sidecar is removed before the network |
-| `A_run_whose_agent_changes_nothing_ends_with_NoChanges_and_deletes_its_workspace` | `NoChanges`, no draft, no agent branch on the remote, workspace deleted |
-| `A_run_whose_agent_fails_ends_with_AgentFailed_and_archives_its_workspace` | `AgentFailed` with exit code 1, no draft, the workspace archived in `kept/` and its git directory gone |
-| `A_run_whose_agent_never_finishes_ends_with_TimedOut` | `TimedOut` with no exit code, the container removed, the workspace archived |
-| `A_run_whose_agent_commits_a_token_pushes_nothing` | `SecretDetected` with `secret found in commit: CLAUDE_CODE_OAUTH_TOKEN`, no draft, nothing pushed |
-| `A_run_whose_workspace_cannot_be_created_records_the_error_without_the_token` | the error of the record holds `***` where the message held the GitHub token |
-| `A_run_that_fails_after_it_started_still_writes_its_record` | `record.json` exists, the outcome is `OrchestratorError` and `baseCommit` is empty |
-| `A_run_whose_workspace_cannot_be_archived_records_why` | the archive failure follows the earlier error in the joined `error` field and the folder stays |
-| `A_run_whose_git_directory_cannot_be_deleted_keeps_its_outcome_and_records_why` | for a run with `NoChanges`, the outcome stays and the record says why the git directory is still there |
-| `A_run_whose_workspace_cannot_be_deleted_keeps_its_outcome_and_records_why` | the outcome `Committed` stays, the record says why the workspace could not be deleted and the leftover is archived |
-| `A_cancelled_run_removes_its_sandbox_and_archives_its_workspace` | a cancel after the first line of agent output removes the container and archives the workspace. The outcome is `Cancelled` |
-| `A_run_cancelled_between_steps_starts_no_further_step` | a cancel right after the workspace is created gives `Cancelled` with no error text, no container is started and the workspace is archived |
-| `A_cancel_exception_without_a_cancel_request_is_an_orchestrator_error` | a `TaskCanceledException` thrown by the sandbox runtime while the run token is not cancelled gives `OrchestratorError` with the exception message in the record, not `Cancelled` |
-| `Fake_success_ends_with_a_commit_and_a_record` | the Docker run of the first scenario, with the same checks |
-| `Agent_without_changes_commits_nothing` | the Docker run of the no change scenario |
-| `Failed_agent_keeps_workspace_and_records_AgentFailed` | the Docker run of the failing agent |
-| `Commit_with_a_secret_is_not_pushed` | the Docker run of the leaking agent, `SecretDetected` naming `CLAUDE_CODE_OAUTH_TOKEN` and not its value |
-
-`RunTests` in `tests/Cade.Tests/Domain/Runs` covers the `Run` entity, and `RunPipelineTests` and `ProvenanceFactoryTests`
-in `tests/Cade.Tests/Application/Runs` cover the step lists and the provenance values. The task pipeline has its own tests, see
-[Task pipeline](task-pipeline.md#tests).
+The scenarios in `tests/Cade.Tests/Application/Runs/` are the executable specification of a run, and each name is a
+sentence about a run. They run the real `RunService`, the real Local adapters and a `ScriptedSandboxRuntime`, with
+`FakeRepositoryHost` in place of GitHub, so they need no Docker. The driver is `RunScenario`, see
+[Testing](testing.md). Some cases also run against the image `cade/fake-claude:test` and carry
+`[Trait("Category", "Docker")]`. The tests of the preparation use `SpyRuntime`, which throws when a container is
+started, and the `Run` entity is tested in `tests/Cade.Tests/Domain/Runs/`. The command line has its own tests, see
+[Testing](testing.md), and so has the task pipeline, see [Task pipeline](task-pipeline.md#tests).

@@ -523,7 +523,9 @@ question of the fresh attempt continues that attempt. A retry before the close, 
 A continuation runs `RunService` with a `ContinueRequest` of round 1, which `FixKind` serves and records as `RunKind.Fix`,
 and which holds a `ContinueInput` with the last pushed
 commit and the brief. For the source `Owner` the brief is `FixBriefs.ForOwnerRequest` of the owner's text, which says that the owner
-reviewed the pull request, tells the agent to do what the request asks and quotes the text with `> `. For
+reviewed the pull request, tells the agent to do what the request asks and quotes the text with `> `. For a blank
+text the brief says instead that the owner asked for a new attempt on the open pull request, and tells the agent to
+finish the task from the branch as it is. For
 `ExternalReview` it is the request that the round of this pull request recorded. `continue.md` says neither who reviewed the pull request nor
 how to treat the request, because the brief says both. The run id ends in `-fix-1`. The report is kept as the implement
 report of the attempt, so the question path, `ImplementTransitions` and the delivery read it as they read any implement run.
@@ -799,114 +801,9 @@ For an `EnvironmentException` it does not matter whether the agent has started. 
 
 ## Tests
 
-`PipelineFixture` in `tests/Cade.Tests/Support/Pipeline` builds the pipeline on a `RunScenario` and a fresh test database, see
-[Testing](testing.md). Each test enqueues its own task and claims it as `w1`.
-
-| Test | What it proves |
-|---|---|
-| `Report_maps_to_the_next_state` | the nine rows of the outcome table other than `BranchMoved`, each with its next state, reason and delay |
-| `Failed_agent_without_a_result_names_its_exit_code` | `agent failed (exit <code>)` when the agent sent no result line |
-| `Unsaved_record_needs_a_human_with_the_last_error` | a committed run whose record was not saved goes to `needs_human` with the reason of `NotSaved`, the last error of the record |
-| `Fake_success_reaches_delivering_with_push_and_pull_request_actions` | the task is `delivering` with no lease, `seq` 1 pushes the commit that is at the agent branch of the git directory, `seq` 2 opens a pull request whose body holds the task, the run id, the runtime, the ladder rows and the policy gate note, `seq` 3 to 5 are the gate actions, the implement and review rows exist, the workspace folder is gone and the git directory stays |
-| `Issue_task_delivers_a_body_that_closes_its_issue` | the body of an issue task starts with `Closes #12`, names the issue, holds no text of the issue and lists the changed file between the fence lines |
-| `Passing_ladder_and_approving_review_reach_delivering` | the implement row holds `verification` passed, the review row holds the verdict with its `recordedAt`, and the body holds the rows of the ladder, the review and `Fix rounds` 0 |
-| `Failed_check_goes_through_a_fix_round_and_delivers` | a failing check starts one fix run whose prompt holds the check output, the push carries the fix commit whose parent is the implement commit, the implement git directory is gone and the body names the fix run |
-| `Third_failure_ends_in_needs_human_with_a_failure_report` | a check that always fails gives two fix rounds, three verifier runs (three distinct `-verify-<n>` run ids), the reason `verification failed after 2 fix rounds: Checks: failed: ok (exit 1)`, no outbox row and no git directory |
-| `Reviewer_request_for_changes_starts_a_fix_round` | a first verdict `request_changes` starts a fix run whose prompt holds the reason, and the second verdict delivers |
-| `Over_the_size_limit_twice_ends_with_a_split_suggestion` | a project with one production file allowed gets one fix round and then `needs_human` with the split suggestion, and the file task writes no action |
-| `Binary_pending_file_fails_the_gate_and_gets_fix_rounds` | an agent that makes the pending file binary fails the specification gate, gets two fix rounds and ends in `needs_human` with the gate failure as reason, not an orchestrator error |
-| `Integrity_rules_are_recorded_but_do_not_block` | a deleted test file still delivers, the body and the stored report name both fired rules |
-| `Routine_delivery_labels_the_pull_request_and_records_the_proposal` | five actions in `seq` order with the gate labels, the removal of the other label and the comment, their keys, one `decisions` row whose `proposed_at` is the `recordedAt` of the review run, and the `Policy gate` note |
-| `Fired_rule_labels_the_pull_request_as_needing_a_decision` | a deleted test file gives the category `deleted-files-or-public-api`, `agent:needs-decision`, the removal of `agent:routine`, three rules in the fenced list and no path outside the fence |
-| `Workflow_change_is_held_and_never_pushed` | an issue task whose agent adds a workflow file is `awaiting_decision`, with `add_labels` and then `post_comment` on the issue, no `push_branch` or `open_pull_request` row, no decision and no git directory |
-| `Held_workflow_patch_is_redacted_before_it_is_posted` | a `ghp_` token in the held patch is `***` in the comment and in the stored payload |
-| `Workflow_change_of_a_file_task_needs_a_human` | the reason is `the change touches workflow files, CADE never pushes them` and no action is written |
-| `Renamed_workflow_is_held_in_the_pipeline` | a test file renamed into `.github/workflows/` is held and its old path stays inside the fence |
-| `Fix_round_adding_a_workflow_is_held` | a fix round that adds the workflow file after a failed check is held, and nothing is pushed |
-| `Reviewing_step_keeps_the_review_run` | after a request for changes and a second review, the proposal names the second review run |
-| `Cut_review_diff_skips_the_reviewer_and_needs_a_human` | a large migration plus a lock change exceeds the byte limit and gives `needs_human` with the reason above, no review run, no `decisions` row and no action |
-| `Reviewer_gets_the_package_lock_summary_read_at_base_and_head` | a lock file that exists at the base and changes at the head reaches the review prompt as the `Package lock` block with an added, a removed and a changed package, and not as a patch or on the `Left out` line |
-| `Package_lock_without_a_base_file_is_all_added` | a lock file that the agent adds reads as null at the base and every package is added |
-| `Broken_package_lock_gives_a_note_and_the_review_still_runs` | a lock file that is not JSON gives the `could not be read` line and the task still reaches `delivering` |
-| `Hold_comment_that_would_be_refused_shows_no_patch` | a workflow patch that holds the CADE marker still gives `awaiting_decision`, and the comment says the patch could not be shown |
-| `Hold_comment_shows_no_patch_when_the_secrets_cannot_be_loaded` | a secret store that cannot be read at the gate still gives `awaiting_decision` and the withheld comment |
-| `Unreadable_secrets_withhold_the_hold_comment` | a secrets file that is emptied when the gate starts gives `awaiting_decision` and the withheld comment through `SecretsFileStore.TryRead` |
-| `Invalid_policy_at_the_gate_needs_a_human` | an invalid `policy.json` gives `orchestrator error before the policy gate` and no action |
-| `Fix_run_that_cannot_save_its_record_leaves_no_git_directory` | a fix run that commits but whose record save fails gives `could not save the run record: disk full` and no git directory is left |
-| `Reason_from_a_follow_up_step_is_redacted_before_it_is_stored` | a stage result whose reason holds the GitHub token is stored with `***` |
-| `Reviewer_reason_with_a_token_at_the_cut_is_redacted_before_it_is_cut_and_stored` | a reviewer reason with the GitHub token across character 200 leaves no prefix of 8 characters in the task reason, the stored verdicts or the fix prompts |
-| `Step_reason_is_withheld_when_the_secrets_cannot_be_loaded` | a secret store that cannot be read gives the reason `reason redacted because the secrets could not be loaded` |
-| `Stop_keeps_its_reason_when_the_secrets_cannot_be_loaded` | a stop with a secret store that cannot be read still stores `attempt cancelled` |
-| `Unreadable_secrets_redact_the_reason` | an empty secrets file fails the preparation of the implement run and requeues the task with `orchestrator error before the agent: reason redacted because the secrets could not be loaded`, and no sandbox starts |
-| `Check_output_with_secrets_is_redacted_before_it_is_stored_and_used` | a check output with the GitHub token and a `ghp_` token is stored in `runs.result` and reaches every fix prompt with `***` |
-| `Verification_report_is_replaced_when_the_secrets_cannot_be_loaded_for_it` | a secret store that cannot be read after the first verifier container starts leaves the stored summary and details as `reason redacted because the secrets could not be loaded` |
-| `Stop_thrown_by_a_step_spends_no_attempt` | a stage that cancels the token and throws `OperationCanceledException` queues the task with `max_attempt` 4 through the handler of the pipeline |
-| `Missing_verdict_ends_in_needs_human_without_a_fix_round` | a review run with no verdict gives `review 1 failed` and no fix run row |
-| `Verifier_infrastructure_error_ends_in_needs_human` | a runtime that throws when a check starts gives `orchestrator error` and no outbox row |
-| `Question_from_an_issue_task_waits_for_the_answer` | an issue task whose agent left a question is `awaiting_answer` with the reason `agent asked a question`, two outbox rows (the fenced question comment, then the label) with their keys, the question and `askedAt` in `runs.result`, no `push_branch` row and no git directory |
-| `Question_with_changes_still_waits_and_drops_the_commit` | a run that committed and asked is `awaiting_answer`, writes no push, starts no verifier or review run, leaves no git directory and no branch on the remote |
-| `Question_from_a_file_task_needs_a_human` | the reason is `agent asked a question: ` and the first line, no action is written and the question is in `runs.result` |
-| `Question_from_a_file_task_with_a_secret_needs_a_human` | a file task whose question holds the Claude token gives `needs_human` with the reason `agent asked a question: Is *** the right token?`, that redacted question in `runs.result`, no action written, and the token in no column of the task or the run |
-| `Long_first_line_of_a_question_is_cut_in_the_reason_of_a_file_task` | the first line of the reason is cut at 200 characters |
-| `Question_with_a_secret_is_posted_redacted` | a question holding the Claude token gives `awaiting_answer` with the reason `agent asked a question`, `Is *** the right token?` in `runs.result`, the comment of that question and then the label, and the token in no column of the task or the run |
-| `Question_with_the_marker_is_posted_withheld` | a question holding `<!-- cade` gives `awaiting_answer` with the reason `agent asked a question`, a comment that says the question could not be shown because it contains a CADE marker and that `CommentChecks.Check` accepts, then the label, and a stored question |
-| `Question_with_a_foreign_token_is_stored_and_posted_redacted` | a `ghp_` token that is not one of CADE's values is `***` in the stored question and in the comment body, and the token is in no run row or action payload |
-| `Failed_run_with_a_question_keeps_its_failure` | a failed agent that left a question gives the reason `agent failed ...`, no action and no stored question |
-| `Fix_command_continues_the_open_pull_request` | the run ids end in `-fix-1`, the workspace starts at the pushed commit, the push row is fast-forward only, the prompt holds the quoted request and the question paragraph, the outbox dispatcher then pushes the commit on top of the pushed one, updates pull request 7 without creating another, and the task is `delivered` with the new `pushed_sha`. No second `decisions` row exists and the proposal sentence is missing from the gate comment |
-| `Continuation_ladder_compares_against_the_merge_base` | the owner's commit is in the change list of the body and the review prompt, a later commit on the base branch is in neither, and the push starts at the owner's commit |
-| `Continuation_size_limit_ignores_the_owners_commits` | two owner commits beyond a limit of one file still pass, because only the agent's file counts |
-| `Continuation_size_limit_still_counts_the_agents_own_change` | an agent that adds two files under a limit of one gets the split suggestion |
-| `Ladder_fix_round_of_a_continuation_is_fix_2` | the fix runs are `-fix-1` and `-fix-2`, and the body names the second |
-| `Continuation_allows_two_ladder_fix_rounds` | a check that always fails gives the runs `-fix-1`, `-fix-2` and `-fix-3` and then `needs_human` |
-| `Pull_request_merged_during_the_fix_needs_a_human` and `Pull_request_closed_during_the_fix_needs_a_human` | a state that changed after the claim gives `needs_human` with the reason of the gate, no action and no new decision |
-| `Merged_pull_request_before_the_start_needs_a_human_without_an_agent` | no sandbox starts and no run row exists |
-| `Closed_pull_request_before_the_start_needs_a_human` | a close after a `/fix`, a retry from before the close and an answer without a retry give `needs_human` with no run |
-| `Operator_retry_after_a_closed_pull_request_starts_from_the_base_branch` and `Answer_after_a_fresh_start_continues_the_fresh_attempt` | `cade retry` after a close starts afresh, and an answer after a retry keeps the fresh start |
-| `Owner_workflow_commit_does_not_hold_a_continuation` and `Continuation_that_adds_a_workflow_is_held` | an owner's workflow commit on the branch gives the category `workflows-or-ci` and a delivery, and a workflow change by the agent is held |
-| `Retry_after_a_closed_pull_request_starts_from_the_base_branch` | the run is an implement run from the base branch, the push is not fast-forward only, a new pull request is created and a second `decisions` row follows the closed one |
-| `Missing_branch_of_an_open_pull_request_needs_a_human_without_a_retry` and `Rewritten_branch_of_an_open_pull_request_needs_a_human_naming_the_commit` | the two refusals of the workspace end in `needs_human` with their text, no sandbox starts and no git directory is left |
-| `Moved_branch_records_branch_moved` | a branch rewritten off the base ends the task in `needs_human` with the refusal naming the last pushed commit, and the run row is `branch_moved` |
-| `Other_workspace_failure_of_a_continuation_still_retries` | a failure that is no refusal still requeues the task |
-| `Continuation_that_lost_the_last_pushed_commit_needs_a_human_naming_both_commits` | a git adapter that denies the ancestry ends the attempt in `needs_human` with both commits and no action |
-| `Question_in_a_continuation_takes_the_same_path_as_in_a_first_run` and `Continuation_without_changes_needs_a_human` | a question of a continuation is stored and ends a file task in `needs_human`, and a continuation without changes gives `agent made no changes` |
-| `Actions_on_a_requeue_are_refused` and `Actions_on_a_delivery_result_are_refused` | a verifying stage that builds a `Transition` to `queued` or `delivering` with actions while it runs ends the task in `needs_human` with `orchestrator error: ...` and no outbox row |
-| `Agent_without_changes_ends_in_needs_human` | `agent made no changes`, no action, and no folder, git directory or archive |
-| `Failed_agent_ends_in_needs_human_with_an_archived_workspace` | the reason starts with `agent failed`, the workspace is archived, the git directory is gone and the run row is `agent_failed` |
-| `Hanging_agent_times_out_into_needs_human` | `agent timed out` and an archived workspace |
-| `Commit_with_a_secret_ends_in_needs_human_without_actions` | the reason names `CLAUDE_CODE_OAUTH_TOKEN`, the token is in no column of the task or the run, and no action is written |
-| `Lost_lease_ends_the_attempt_without_writing_the_task` | after another worker took the lease, `RunAsync` returns `null`, the row keeps the other holder and its state, and no action exists |
-| `Cancelled_attempt_returns_the_task_to_queued` | a cancel during the agent requeues the task at once on attempt 1 with `max_attempt` 4 and archives the workspace |
-| `Stop_on_the_last_attempt_requeues_instead_of_parking` | with `max_attempt` 1 a stop queues the task with `max_attempt` 2 and the reason `attempt cancelled` |
-| `Stop_reported_by_a_later_step_spends_no_attempt` | a verifying stage that cancels the token and returns `StageResult.Cancelled` queues the task with `max_attempt` 4 |
-| `Cancelled_result_without_a_stop_still_counts` | the same result without a cancelled token queues the task through `RequeueAsync` with `max_attempt` 3 |
-| `Transition_takes_its_path` | a `Transition` to `needs_human` with one action stores the state, the reason and the action |
-| `Requeue_takes_its_path` | a `Requeue` with a delay of 60 seconds that spends the attempt queues the task with its reason, `available_at` more than 55 seconds ahead and `max_attempt` 3 |
-| `Deliver_takes_its_path` | the `Deliver` of the gated stage leaves the task in `delivering` without a lease, with the push and the pull request as the first actions and the git directory kept |
-| `Cancelled_takes_its_path` | with `max_attempt` 1 a first stage that cancels the token and returns `StageResult.Cancelled` queues the task at once with `max_attempt` 2 and the reason `attempt cancelled` |
-| `Stop_does_not_spend_the_attempt` | with `max_attempt` 1 a first stage that throws `OperationCanceledException` under a stop queues the task on attempt 1 with `max_attempt` 2 and the reason `attempt cancelled` |
-| `Error_before_the_agent_requeues_with_a_delay` | a failed workspace creation requeues the task with `available_at` more than 55 seconds ahead and a run row `orchestrator_error` |
-| `Error_before_the_agent_at_the_limit_goes_to_needs_human` | with `max_attempt` 1 the reason ends with `, no attempts left` |
-| `Missing_project_harness_requeues_before_any_sandbox` | an unknown project requeues the task, no sandbox starts and no run directory exists |
-| `Preparation_error_is_redacted_before_it_is_stored` | a preparation error whose message holds the GitHub token requeues the task with `***` in the reason |
-| `Implement_with_an_oversized_prompt_requeues_with_a_delay` | an implement prompt over 120 000 bytes requeues the task with `orchestrator error before the agent: The rendered implement prompt has <n> bytes, over the limit of 120000.`, `available_at` more than 55 seconds ahead, no sandbox and no run directory |
-| `Review_with_an_oversized_prompt_needs_a_human` | a review prompt over 120 000 bytes gives `needs_human` with `orchestrator error before review 1: The rendered review prompt has <n> bytes, over the limit of 120000.`, no review run row and no action |
-| `Fix_with_an_oversized_prompt_needs_a_human` | a failing check and a fix prompt over 120 000 bytes give `needs_human` with `orchestrator error before fix round 1: The rendered fix prompt has <n> bytes, over the limit of 120000.`, no fix run row and no action |
-| `Stop_after_the_run_settled_still_writes_the_outcome` | a stop that arrives after the run finished with a failed agent still ends the task in `needs_human` with the agent failure, not in `queued` |
-| `Record_save_failure_after_the_agent_ends_in_needs_human` | a failing record store gives `could not save the run record: disk full`, the pipeline releases the git directory and no action exists |
-| `Step_error_after_the_agent_goes_to_needs_human_without_the_token_and_releases_the_git_directory` | the GitHub token in the message of a failing stage is `***` in the reason, and the git directory is released |
-| `Step_error_before_the_agent_requeues` | a failing first stage requeues the task with the message |
-| `Transient_failure_after_the_agent_requeues` | a `TransientException` from the verifying stage requeues the task with `transient failure: <message>`, `available_at` more than 55 seconds ahead and `max_attempt` 3 |
-| `Unavailable_before_the_agent_needs_a_human` | an `UnavailableException` from the first stage gives `needs_human` with the message while attempts are left |
-| `Environment_failure_takes_its_category_path` | a failing first stage requeues a `TransientException` and gives `needs_human` with the message for a `StateChangedException`, an `UnavailableException` and a `StoredDataException` |
-| `Fake_agent_in_docker_reaches_delivering` | the same success path against the containers, with five actions, a verifier run and a review run, the implement row holding `verification` passed, and no container or network of the run left. It needs the fake Claude image and the proxy container |
-| `Steps_of_the_run_kind_run_in_order` and `Missing_step_list_throws` | `RunPipeline` runs the steps of the definition that serves the request and throws `No run kind definition is registered for FixRequest.` when there is none |
-| `Fix_and_review_lists_are_registered` | `AddCadeApplication` registers six definitions, the fix definition with the same six steps as the implement definition and the review definition with `AnswerStep` only |
-| `Only_implement_and_fix_lists_keep_a_document` | the registered definitions of `RunKind.Implement` and `RunKind.Fix` hold one `KeepDocumentStep`, right behind `RunAgentStep` and before `CommitChangesStep`, and no other definition holds one |
-| `Read_only_kind_list_has_no_commit_scan_or_push_step` | the registered definitions of `RunKind.Plan`, `RunKind.Sweep` and `RunKind.Triage` hold no `CommitChangesStep`, `ScanCommitStep` or `FinishCommittedStep`, and their shapes ask for no sidecars |
-| `Body_names_the_runtime` and `Body_lists_step_notes_after_the_record` | the runtime row and the note rows of the pull request body |
-| `Note_with_a_pipe_cannot_break_the_table` | a `\|` and a line break in a trusted note give one row of the table |
-| `Plain_step_note_renders_quoted` | a note built with the constructor shows its result as a code span, see [Run records](run-records.md#tests) for the other cases of `PullRequestBodyTests` |
-| `FixPolicyTests` | the seven rows of the verification policy, the approval, the request for changes with and without rounds left, the one line reason, the oversize stop as `StopOversize`, and a result that starts a fix or stops |
-| `FixBriefsTests` | the failed rungs in order, the reasons of the reviewer, the quoted owner request with an empty one, the cut at the limit and the two largest prompts below the argument limit |
-| `LadderNotesTests` | the notes in order, the count of findings and the names of the fix runs |
-| `AttemptTests` | each of the ten `Required*` accessors of `Attempt` throws `InvalidOperationException` naming its missing fact, `RequiredCommit` for a latest run without a commit |
+The tests of the pipeline and of its rules are in `tests/Cade.Tests/Application/Tasks/`, and those of the run step
+lists in `tests/Cade.Tests/Application/Runs/`. The tests of the pipeline run on `PipelineFixture` in
+`tests/Cade.Tests/Support/Pipeline/`, which builds it on a `RunScenario` and a fresh test database. They need
+`cade-postgres` and carry the Postgres trait, and most of them play the agent over `ScriptedSandboxRuntime`. One test
+runs the path in containers. It carries the Docker trait too and needs the fake Claude image and the proxy container.
+The tests of the rules need neither a database nor Docker, see [Testing](testing.md).

@@ -520,9 +520,9 @@ treats as a lock file with no packages. It passes both texts to `IPackageLockRea
 | Refused text | The text is not JSON, is not an object, has no `lockfileVersion` of 2 or 3 or no `packages` object, has an entry or a `version`, `resolved` or `integrity` of the wrong type, or has a name or a version that is empty or holds a space, a control character or an invalid character |
 
 A refused text is no usable output, so the reader returns `PackageLockSummary.Unreadable` with a one-line reason and throws
-nothing. A binary lock file reads as `Binary`, which `ReviewingStage` turns into `Unreadable` with
-`File '<path>' at commit '<sha>' is binary.` on one line, the base side first. Either case becomes the `could not be read`
-line and the review goes on. The
+nothing. When both lock files are refused, the reason is that of the base file. A binary lock file reads as `Binary`,
+which `ReviewingStage` turns into `Unreadable` with `File '<path>' at commit '<sha>' is binary.` on one line, the base
+side first. Either case becomes the `could not be read` line and the review goes on. The
 lock file text is agent written and reaches the reviewer model only, so the refusals keep a forged name or version
 from adding lines to the summary. A missing commit or a head run
 without a workspace is not a fault of the text and ends the attempt in `needs_human` like any other orchestrator error.
@@ -561,25 +561,9 @@ because the agent has started by then, see [Task pipeline](task-pipeline.md#stag
 
 ## Tests
 
-| Class | Covers |
-|---|---|
-| `PathGlobTests` | The matching rules and the rejected patterns |
-| `ReviewDiffTests` | The patches in path order, the left out files that are named and not shown, a renamed file that is left out only when both its paths match, a migration that is shown in full while its generated companions stay out, the package lock blocks before the patches, with source changes first and outside the 200 line cap, its header-only block, its `could not be read` line, a `Compared` and an `Unreadable` summary side by side and the `Cut` flag at, below and above the byte limit, the lock files that `PackageLocksOf` selects, empty rules that keep the old output, and the cut at the byte limit with multi-byte lines |
-| `NpmPackageLockReaderTests` | Added, removed, version changed and source changed packages, nested and scoped names, a decoy key that cannot hide a swapped source, the skipped root and workspace folder keys, a workspace dependency, a missing side, lockfile version 2, and every refused text as `PackageLockSummary.Unreadable` with its one-line reason and no exception, the problem of the before side first |
-| `ProjectFilesTests` | Reading both files, and every rule above through `GitHarness`, including an unknown key and a `null` entry in lists of both files, and the optional `review` object with its lists, its invalid patterns and its `null` entries |
-| `SharedValuesTests` | The Claushh files are valid, with its three `review` lists, its sidecar uses the shared Postgres image and a sidecar variable cannot take the name of an environment variable that `ClaudeCodeCli` sets, the token excluded |
-| `CadeCheckTests` | `cade-check` in a real container, see [Harness](harness.md#cade-check) |
-| `VerifierRunnerTests` | The container of each check, its name, network, role, command and workspace, the environment of a verifier container, a sidecar variable that takes the name `CADE_PROJECT`, the status, exit code and output of each result, the cut of a long output to whole lines within 64 KiB, the cleanup after a failed start and the run directory. They use `ScriptedSandboxRuntime` and need no Docker |
-| `VerifierRunnerDockerTests` | A check that sees the committed file and not the uncommitted one, no container or network left behind, and a check that reaches the sidecar. They carry the Docker trait |
-| `ChecksRungTests`, `IntegrityRungTests`, `SizeLimitRungTests` and `ArchitectureRungTests` | The results of each rung, every integrity rule, the limits with ignored, binary and renamed files, a migration that the reviewer sees in full and that still does not count, the skipped architecture rung, and the size and integrity of a continuation that count only the agent's own changes. They build `LadderEvidence` through `LadderSamples` and need no Docker |
-| `PendingScenariosTests` | The lines that are read, the ignored lines, a missing file, each malformed line with its line number, the 200 character limit and a repeated scenario, all through `Parse`, which throws the problem of `TryParse` as `InvalidInputException` |
-| `SpecificationGateRungTests` | The skipped gate, a broken base file that throws, an invalid pending file and a repeated scenario at the head, which `TryParse` refuses so the gate fails without an exception, a pending file or a folder of it replaced by a link, then every rule of each task kind, among them a feature that changes a scenario, keeps a line of its spec or removes a line of another task, a spec that adds a line for another task, and a fix that edits an existing scenario line. They need no Docker |
-| `FixPolicyTests`, `FixBriefsTests` and `LadderNotesTests` | The rows of the fix policy, the brief of a report and of a verdict with its cut at 24 KiB, the two largest prompts below the argument limit, and the notes of the pull request body |
-| `TaskPipelineTests` | The stages end to end on `ScriptedSandboxRuntime`, from a passing ladder to a third failure, a size failure, recorded integrity rules, a missing verdict and a verifier infrastructure error, see [Task pipeline](task-pipeline.md#tests) |
-| `VerificationLadderTests` | The registration order, that every rung runs after a failure, the failures of a report, and the rungs that `AddCadeApplication` registers |
-| `VerificationReportTests` | `Redacted` rewrites the summary, the details and each fired entry, keeps a `null` detail and keeps names and statuses |
-| `ItemListTests` | The cut at 5 items with the count of the rest, and the replaced characters |
-| `TextTests` | The cut marker of `Text.Shorten` naming its budget, a surrogate pair kept whole by `Shorten` and `FirstLine`, and every control character that `OneLine` turns into a space |
-| `RunIdTests` and `SandboxNameTests` | `Verifier_run_id_carries_its_sequence` and `Check_name_extends_the_run_name` |
-| `RunPreparationTests` | An invalid `verifiers.json` fails before the run exists, so does a broken template, and a fix failure that holds a secret value or a token reaches the prompt as `***` |
-| `QueueCommandLineTests` | `cade enqueue` with an invalid `verifiers.json` exits with 3 |
+The tests of the path patterns, the rungs, the pending scenarios file, the reviewer's diff and the verifier run are in
+`tests/Cade.Tests/Application/Verification/`. The project files and the npm lock file reader are tested in
+`tests/Cade.Tests/Adapters/Local/`, and the Claushh files in `tests/Cade.Tests/Shared/`. The verifier run and the rungs
+run on `ScriptedSandboxRuntime` and `LadderSamples` without Docker. The tests with the trait `Docker` run `cade-check`
+and a verifier run in real containers. The fix policy, the fix briefs and the stages are tested in
+`tests/Cade.Tests/Application/Tasks/`, and the stage tests need a database, see [Task pipeline](task-pipeline.md#tests).

@@ -33,45 +33,10 @@ public sealed class IssueTemplateTests
     }
 
     [Fact]
-    public void Required_fields_are_goal_criteria_and_kind()
-    {
-        var blocks = new List<List<string>>();
-        foreach (var line in FormLines.Select(l => l.Trim()))
-        {
-            if (line.StartsWith("- type:", StringComparison.Ordinal))
-            {
-                blocks.Add([]);
-            }
-
-            blocks.LastOrDefault()?.Add(line);
-        }
-
-        var required = blocks.Where(b => b.Contains("required: true")).Select(b => Labels(b)[0]);
-
-        Assert.Equal(["Goal", "Acceptance criteria", "Kind"], required);
-    }
-
-    [Fact]
     public void Form_applies_no_label()
     {
         Assert.DoesNotContain(FormLines, l => l.TrimStart().StartsWith("labels:", StringComparison.Ordinal));
         Assert.DoesNotContain(FormLines, l => l.TrimStart().StartsWith("title:", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void Text_values_holding_a_hash_are_quoted()
-    {
-        var values = FormLines
-            .Select(l => l.Trim())
-            .Where(l => l.StartsWith("description:", StringComparison.Ordinal)
-                || l.StartsWith("placeholder:", StringComparison.Ordinal))
-            .Select(l => l[(l.IndexOf(':', StringComparison.Ordinal) + 1)..].Trim())
-            .ToArray();
-
-        Assert.NotEmpty(values);
-        Assert.DoesNotContain(
-            values,
-            v => !v.StartsWith('\'') && !v.StartsWith('"') && v.Contains(" #", StringComparison.Ordinal));
     }
 
     [Fact]

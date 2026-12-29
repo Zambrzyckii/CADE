@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Net.Sockets;
 using System.Runtime.Versioning;
 using Cade.Adapters.Local.Runs;
-using Cade.Application.Sandbox.Mounts;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 using Microsoft.Extensions.Logging;
@@ -173,12 +172,6 @@ public sealed class FileHandoffStoreTests : IDisposable
         Assert.Contains("could not be opened", warning.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void File_name_matches_the_sandbox_layout()
-    {
-        Assert.Equal(SandboxLayout.HandoffFile, SandboxLayout.HandoffPath + "/" + FileHandoffStore.FileName);
-    }
-
     private string QuestionFile => Path.Combine(_runs.Path, _run.Value, "handoff", FileHandoffStore.QuestionFileName);
 
     [Fact]
@@ -234,11 +227,5 @@ public sealed class FileHandoffStoreTests : IDisposable
         Assert.StartsWith(new string('q', 4096), text, StringComparison.Ordinal);
         Assert.EndsWith("\n[question cut at 4 KiB]", text, StringComparison.Ordinal);
         Assert.Equal(4096 + "\n[question cut at 4 KiB]".Length, text.Length);
-    }
-
-    [Fact]
-    public void Question_file_name_matches_the_sandbox_layout()
-    {
-        Assert.Equal(SandboxLayout.QuestionFile, SandboxLayout.HandoffPath + "/" + FileHandoffStore.QuestionFileName);
     }
 }

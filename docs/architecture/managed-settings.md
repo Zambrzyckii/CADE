@@ -163,7 +163,7 @@ two writability checks cover Node with its directory and the two hook files with
 replacement, so it is only as safe as the files that `agent` cannot change. The other nine checks are listed in
 [Sandbox image](sandbox-image.md).
 
-`tests/Cade.Tests/Shared/PushHookReaderTests.cs` runs `read-command.js` with `node` on the host, without Docker,
+A test in `tests/Cade.Tests/Shared/` runs `read-command.js` with `node` on the host, without Docker,
 once for each of its 298 rows, with the row's hook input JSON on stdin, and asserts each exit code. A row expects
 exactly 0, 1 or 2, except a few commands past the reader's caps, which expect any code other than 0. The reader runs
 without `block-push.sh`, so input it cannot read gives 1, which the hook turns into 2. The rows hold the inputs of the

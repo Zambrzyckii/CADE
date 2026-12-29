@@ -285,16 +285,9 @@ and the labels are constants in code, so no file can turn them off. The self-sta
 
 ## Tests
 
-| Class | What it covers |
-|---|---|
-| `PolicyGateTests` | the default category, every condition of a routine category, `maxLines` with ignored and binary files, a never-alone rule that wins over a routine one and that still sees an ignored path, the order of the categories, a held workflow file in any letter case and renamed into or out of the folder, a symlink at `.github/workflows` or at `.github`, the folder path in any letter case and a rename out of `.github`, other `.github` files that fire without a hold, a deleted file, fired integrity entries, a spec task and the cut path list |
-| `GateCommentTests` | the paths only inside the fence, a fence longer than a backtick run, the routine comment, the named proposal, the byte limit, the patch only inside the fence of the hold comment and its cut, and for both comments a part that makes the comment exactly `CommentText.MaxBytes` kept whole while one byte more is cut to fit |
-| `HarnessAutonomyPolicyTests` | `Ask` for each never-alone category, `docs` and `code` |
-| `DeliveryDecisionTests` | the decision with the delivery or not at all, the proposal time, the rewrite of the open proposal with and without an open pull request, a delivery without a proposal, the rollback without a verdict and the merge decision by the reviewed commit and the `/fix` command |
-| `TaskPipelineTests` | the labels, the comment and the decision of a routine delivery and of a fired rule, a held workflow change of an issue task and of a file task, a renamed workflow, a workflow added by a fix round, the redacted patch, a hold comment that is refused or that needs unreadable secrets, the review run of the proposal and an invalid policy |
-| `MergeStateTests` and `MergeObserverTests` | the `remove_labels` action of a finished pull request, written once and for a merge and a close only, and the decision of a merge after a `/fix` command |
-| `PolicyFilesTests` | the routine category without a condition is refused |
-| `EnumNamesTests` | the round trip and the spelling of `MergeRecommendationNames`, and that the verdict schema offers exactly the names of `ReviewApprovalNames` and `MergeRecommendationNames` |
-
-The pipeline tests, the decision tests and the merge tests carry `[Trait("Category", "Postgres")]` and need
-`cade-postgres`, see [Testing](testing.md).
+The tests of the gate and of the never-alone rules are in `tests/Cade.Tests/Application/Policy/`. The policy file and
+the autonomy policy are tested in `tests/Cade.Tests/Adapters/Local/Harness/`, and the gate comment in
+`tests/Cade.Tests/Application/Intake/PostedComments/`. The decisions and the merges are tested in
+`tests/Cade.Tests/Adapters/Postgres/Delivery/` and `tests/Cade.Tests/Application/Delivery/`. The pipeline tests in
+`tests/Cade.Tests/Application/Tasks/` run on `ScriptedSandboxRuntime`. The decision, merge and pipeline tests carry
+`[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md).

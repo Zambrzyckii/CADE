@@ -48,7 +48,7 @@ the file gives the role.
 | `TimeoutSeconds` | above `TimeLimitCeilingSeconds` | `must be at most 86400` | the file and a row |
 
 `OfferedModels` holds `claude-fable-5-2`, `claude-opus-5-6`, `claude-sonnet-5-6` and `claude-haiku-5-5`. Words are
-compared letter for letter.
+compared letter for letter. A test keeps every model of `src/Cade.Worker/appsettings.json` in `OfferedModels`.
 
 ### The two tables
 
@@ -177,47 +177,10 @@ wait, and lets a plain read pass.
 
 ## Tests
 
-`PostgresRoleSettingsStoreTests` in `tests/Cade.Tests/Adapters/Postgres/RoleSettings/` runs against `cade-postgres` and
-carries the Postgres trait.
-
-| Test | What it proves |
-|---|---|
-| `The_newest_row_of_a_role_is_the_one_stored_last` | each role gives its last row, a role without a change gives none and the list of changes is newest first |
-| `A_change_with_an_old_basis_stores_nothing_at_all` | the change before the outdated one is not stored either |
-| `The_same_values_twice_store_one_row` | the second save writes nothing, although its budget is written with more decimals |
-| `A_save_waits_for_a_write_that_is_not_committed` | the save waits for the open transaction and then finds its basis outdated |
-| `A_stored_budget_reads_back_without_trailing_zeros` | a budget of a row and of the defaults prints as it was given |
-| `Every_row_of_one_save_has_one_time` | the rows of three roles share their time |
-| `Defaults_are_replaced_and_never_doubled` | a second record of five roles gives five roles with the second values |
-
-`QueueCommandLineTests` in `tests/Cade.Tests/Worker/Commands/` carries the Postgres trait too.
-
-| Test | What it proves |
-|---|---|
-| `Worker_records_the_values_of_its_file_before_its_loops_start` | the command `worker` on an empty database has written five rows of `role_defaults`, the reviewer's with the turns it was given, when its startup sweep removes the sandboxes, and writes no row of `role_settings` |
-
-The facts about what the panel answers are under [Tests of Panel](panel.md#tests).
-
-The other tests of this page need no service.
-
-| Test | What it proves |
-|---|---|
-| `AgentRolesTests.Every_run_kind_has_a_role_and_every_role_a_section` | the role of each run kind and the section of each role |
-| `EnumNamesTests.Agent_role_names_round_trip` | every stored word reads back as its role |
-| `EnumNamesTests.Agent_role_names_are_lowercase` | the five words as they are stored |
-| `RoleValueChecksTests.Values_of_today_break_nothing` | the values of the five sections of the worker pass both rules |
-| `RoleValueChecksTests.The_file_rule_names_each_broken_value` | each broken value of the file rule with its key and its clause |
-| `RoleValueChecksTests.Values_at_the_ceilings_pass` | a budget of 1000 and a time limit of 86400 seconds pass |
-| `RoleValueChecksTests.A_row_takes_an_offered_model_or_the_model_of_the_file` | a row refuses any other model, which the file rule accepts |
-| `RoleValueChecksTests.A_row_takes_at_most_six_decimals` | a row refuses a seventh decimal, which the file rule accepts |
-| `AgentProfileOptionsTests.A_value_above_its_ceiling_fails_validation` | the two messages of the file for a value above its ceiling |
-| `SharedValuesTests.Every_model_of_the_worker_file_is_offered` | every model of the worker file is in `OfferedModels` |
-| `ValuesInForceTests.Without_a_row_the_file_holds` | a role without a row takes the values of the file |
-| `ValuesInForceTests.A_row_that_passes_the_rule_holds` | a valid row gives its five values |
-| `ValuesInForceTests.A_row_that_breaks_the_rule_leaves_the_file` | a row with a budget of 5000 is refused with its broken key, and the values of the file hold |
-| `ValuesInForceTests.A_row_with_the_model_of_the_file_holds` | a row holds with a model that only the file names |
-| `ProvenanceFactoryTests.Model_falls_back_to_the_model_of_the_profile` | the record of a run takes the model of its profile when the session reported none |
-| `RunPreparationTests.Implement_kind_definition`, `Fix_kind_definition_serves_fix_and_continue`, `Review_kind_definition` | each kind has its role and builds its profile from the values of the section of that role |
-| `RunScenarioTests.A_run_takes_the_five_values_of_the_newest_row` | the command of the sandbox holds the model, the effort, the turns and the budget of the row, and the run ends by the time limit of the row |
-| `RunScenarioTests.A_row_that_breaks_the_rule_leaves_the_values_of_the_file` | a row with a model that is not offered gives the command of the sandbox the model, the turns and the budget of the file |
-| `NightRunsTests.A_night_reserves_the_budget_that_its_run_gets` | a newer row stored after the reservation changes neither the budget of the run nor the budget of the recorded cost |
+The tests of the store are in `tests/Cade.Tests/Adapters/Postgres/RoleSettings/` and the test of the values that the
+worker records at its start is in `tests/Cade.Tests/Worker/Commands/`, and both need `cade-postgres` and carry the
+`Postgres` trait. The tests of the rule, of the values in force and of the roles are in
+`tests/Cade.Tests/Application/Agents/` and need no service. The tests of the runs and of the nights that take a stored
+row are in `tests/Cade.Tests/Application/Runs/` and `tests/Cade.Tests/Application/Night/`, where
+`FakeRoleSettingsStore` stands in for the store. The routes of the settings are tested in
+`tests/Cade.Tests/Panel/Api/Settings/`, see [Tests of Panel](panel.md#tests).

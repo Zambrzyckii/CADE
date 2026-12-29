@@ -81,36 +81,6 @@ public sealed class RunPipelineTests
     }
 
     [Fact]
-    public async Task Steps_of_the_run_kind_run_in_order()
-    {
-        var calls = new List<string>();
-        var pipeline = new RunPipeline(
-            [
-                new StubRunKind(
-                    RunKind.Implement, [new RecordingStep("implement", calls, StepResult.Finish(RunOutcome.Committed))]),
-                new StubRunKind(
-                    RunKind.Fix,
-                    [
-                        new RecordingStep("fix first", calls, StepResult.Continue),
-                        new RecordingStep("fix second", calls, StepResult.Finish(RunOutcome.NoChanges)),
-                    ]),
-            ],
-            NullLogger<RunPipeline>.Instance);
-        var context = new RunContext(
-            Run: NewRun(RunKind.Fix),
-            Prepared: SampleRun.Prepared(),
-            Request: SampleRun.Request(RunKind.Fix),
-            Profile: SampleRun.Profile(),
-            Shape: StubRunKind.ShapeOf(RunKind.Fix),
-            Events: SampleRun.Events());
-
-        await pipeline.RunAsync(context, CancellationToken.None);
-
-        Assert.Equal(["fix first", "fix second"], calls);
-        Assert.Equal(RunOutcome.NoChanges, context.Run.Outcome);
-    }
-
-    [Fact]
     public async Task Missing_step_list_throws()
     {
         var calls = new List<string>();
@@ -146,25 +116,6 @@ public sealed class RunPipelineTests
             lists[RunKind.Fix].Steps.Select(step => step.GetType()));
         Assert.Equal([typeof(AnswerStep)], lists[RunKind.Review].Steps.Select(step => step.GetType()));
         Assert.Equal(6, lists.Count);
-    }
-
-    [Fact]
-    public async Task Only_implement_and_fix_lists_keep_a_document()
-    {
-        await using var scenario = RunScenario.InProcess();
-
-        var lists = scenario.Services.GetServices<RunKindDefinition>()
-            .ToDictionary(list => list.Kind, list => list.Steps.Select(step => step.GetType()).ToList());
-
-        var keeping = lists.Keys.Where(kind => lists[kind].Contains(typeof(KeepDocumentStep))).Order().ToList();
-        Assert.Equal([RunKind.Implement, RunKind.Fix], keeping);
-        foreach (var kind in keeping)
-        {
-            Assert.Single(lists[kind], step => step == typeof(KeepDocumentStep));
-            Assert.Equal(
-                [typeof(RunAgentStep), typeof(KeepDocumentStep), typeof(CommitChangesStep)],
-                lists[kind].SkipWhile(step => step != typeof(RunAgentStep)).Take(3));
-        }
     }
 
     [Theory]

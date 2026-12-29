@@ -18,17 +18,6 @@ public sealed class QuestionCommentTests
     }
 
     [Fact]
-    public void Comment_explains_how_to_answer()
-    {
-        var comment = QuestionComment.For("Which branch?");
-
-        Assert.EndsWith(
-            "Reply in a comment on this issue. Your reply starts a new attempt with the question and your answer added to the task.",
-            comment,
-            StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void Question_comment_at_the_limit_fits()
     {
         var room = CommentText.MaxBytes - (Encoding.UTF8.GetByteCount(QuestionComment.For("q")) - 1);

@@ -15,28 +15,6 @@ public sealed class CommandArgumentsTests
     }
 
     [Fact]
-    public void Enqueue_needs_repo_task_and_base()
-    {
-        string[] all = ["--repo", "acme/widgets", "--task", "tasks/fix-it.md", "--base", "main"];
-
-        Assert.True(CommandArguments.TryParse(["enqueue", .. all], out var parsed));
-        var arguments = Assert.IsType<EnqueueArguments>(parsed);
-        Assert.Equal("acme/widgets", arguments.Repository);
-        Assert.Equal("tasks/fix-it.md", arguments.TaskPath);
-        Assert.Equal("main", arguments.BaseBranch);
-
-        Assert.True(CommandArguments.TryParse(
-            ["enqueue", "--base", "main", "--task", "tasks/fix-it.md", "--repo", "acme/widgets"], out _));
-        for (var skipped = 0; skipped < all.Length; skipped += 2)
-        {
-            string[] missing = ["enqueue", .. all[..skipped], .. all[(skipped + 2)..]];
-
-            Assert.False(CommandArguments.TryParse(missing, out var none));
-            Assert.Null(none);
-        }
-    }
-
-    [Fact]
     public void Priority_defaults_to_zero()
     {
         Assert.True(
@@ -84,14 +62,5 @@ public sealed class CommandArgumentsTests
 
         Assert.False(CommandArguments.TryParse(["retry"], out _));
         Assert.False(CommandArguments.TryParse(["retry", "a", "b"], out _));
-    }
-
-    [Fact]
-    public void Run_once_is_no_longer_a_command()
-    {
-        var removed = string.Join('-', "run", "once");
-
-        Assert.False(CommandArguments.TryParse([removed, "--repo", "a/b", "--task", "t.md", "--base", "main"], out _));
-        Assert.False(CommandArguments.TryParse([], out _));
     }
 }

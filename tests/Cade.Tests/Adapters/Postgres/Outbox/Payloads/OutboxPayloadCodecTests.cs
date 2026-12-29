@@ -8,6 +8,8 @@ using Cade.Application.Outbox.Issues;
 using Cade.Application.Outbox.Labels;
 using Cade.Application.Outbox.PullRequests;
 using Cade.Domain.Errors;
+using Cade.Domain.Findings;
+using Cade.Domain.Planning;
 using Cade.Domain.Repositories;
 using Cade.Domain.Repositories.Items;
 using Cade.Domain.Repositories.PullRequests;
@@ -24,50 +26,82 @@ public sealed class OutboxPayloadCodecTests
 
     private static readonly RepositoryId Repository = RepositoryId.Parse("acme/widgets");
     private static readonly AgentBranch Branch = AgentBranch.Parse("agent/fix-login-page");
+    private static readonly RepositoryItemId Item = new(RepositoryId.Parse("Acme/Widgets"), new IssueNumber(12));
+
+    private static readonly PullRequestDraft Draft = new(
+        Repository, Branch, BranchName.Parse("main"), TaskTitle.Parse("Fix the login page"), "a\n| b |");
+
+    private static readonly PushBranchPayload Push = new(
+        Repository: Repository,
+        Workspace: WorkspaceLocation.Parse("/data/workspaces/t1"),
+        Branch: Branch,
+        BaseCommit: CommitId.Parse(BaseSha),
+        Commit: CommitId.Parse(HeadSha),
+        Mode: PushMode.Force);
+
+    private static readonly CreateIssuePayload NewIssue = new(
+        Repository: Repository,
+        Body: new IssueBody(TaskTitle.Parse("Fix the login page"), "Goal.", "- Done.", TaskKind.Fix, "Login", "Styles"),
+        Parent: new IssueNumber(3),
+        DependsOnKeys: ["key-0"],
+        Label: IssueLabelKind.Proposed,
+        ApprovedByCommentId: 7,
+        ReplacesTask: new TaskKey(8),
+        Finding: new FindingKey(9));
+
+    private static readonly string NewIssueJson = """
+        {"repository":"acme/widgets","title":"Fix the login page","goal":"Goal.","acceptanceCriteria":"- Done.",
+        "kind":"fix","area":"Login","outOfScope":"Styles","parent":3,"dependsOnKeys":["key-0"],
+        "label":"agent:proposed","approvedByCommentId":7,"replacesTask":8,"finding":9}
+        """.ReplaceLineEndings("");
+
+    private static readonly (OutboxActionType Type, object Payload, string Json)[] StoredPayloads =
+    [
+        (OutboxActionType.PushBranch, Push, PushJson(fastForwardOnly: "false")),
+        (OutboxActionType.PushBranch, Push with { Mode = PushMode.FastForward }, PushJson(fastForwardOnly: "true")),
+        (OutboxActionType.OpenPullRequest, new OpenPullRequestPayload(Draft), DraftJson(updateOnly: "false", number: "null")),
+        (OutboxActionType.OpenPullRequest, new UpdatePullRequestPayload(Draft, 7), DraftJson(updateOnly: "true", number: "7")),
+        (OutboxActionType.AddLabels, new AddLabelsPayload(Repository, IssueTarget.Issue(12), [WritableLabel.Routine]),
+            """{"repository":"acme/widgets","target":{"issueNumber":12,"pullRequestHead":null},"labels":["agent:routine"]}"""),
+        (OutboxActionType.RemoveLabels, new RemoveLabelsPayload(Repository, IssueTarget.Issue(12), [WritableLabel.Routine]),
+            """{"repository":"acme/widgets","target":{"issueNumber":12,"pullRequestHead":null},"labels":["agent:routine"]}"""),
+        (OutboxActionType.PostComment, new PostCommentPayload(Repository, IssueTarget.PullRequestFor(Branch), "Look."),
+            """{"repository":"acme/widgets","target":{"issueNumber":null,"pullRequestHead":"agent/fix-login-page"},"body":"Look."}"""),
+        (OutboxActionType.CreateIssue, NewIssue, NewIssueJson),
+        (OutboxActionType.CloseIssue, new CloseIssuePayload(Repository, new IssueNumber(12), "Done."),
+            """{"repository":"acme/widgets","number":12,"comment":"Done."}"""),
+        (OutboxActionType.PostCommand,
+            new PostCommandPayload(Repository, new IssueNumber(12), OwnerCommandKind.Fix, "/fix Rename it."),
+            """{"repository":"acme/widgets","number":12,"kind":"fix","text":"/fix Rename it."}"""),
+        (OutboxActionType.CloseIssueSilently, new CloseIssueSilentlyPayload(Item),
+            """{"repository":"Acme/Widgets","number":12}"""),
+        (OutboxActionType.MergePullRequest, new MergePullRequestPayload(Item, CommitId.Parse(HeadSha), "release/2.0"),
+            $$"""{"repository":"Acme/Widgets","number":12,"head":"{{HeadSha}}","baseBranch":"release/2.0"}"""),
+        (OutboxActionType.ClosePullRequest, new ClosePullRequestPayload(Item), """{"repository":"Acme/Widgets","number":12}"""),
+        (OutboxActionType.PostOwnerComment, new PostOwnerCommentPayload(Item, "Looks good.\nShip it."),
+            """{"repository":"Acme/Widgets","number":12,"text":"Looks good.\nShip it."}"""),
+        (OutboxActionType.ChangeLabels, new ChangeLabelsPayload(Item, [OwnerLabel.Parse("Bug")], [OwnerLabel.Parse("ui/old")]),
+            """{"repository":"Acme/Widgets","number":12,"add":["Bug"],"remove":["ui/old"]}"""),
+        (OutboxActionType.StartIssue, new StartIssuePayload(Item), """{"repository":"Acme/Widgets","number":12}"""),
+    ];
 
     [Fact]
-    public void Push_payload_round_trips()
+    public void Every_payload_is_stored_in_its_format_and_reads_back()
     {
-        var payload = new PushBranchPayload(
-            Repository: Repository,
-            Workspace: WorkspaceLocation.Parse("/data/workspaces/t1"),
-            Branch: Branch,
-            BaseCommit: CommitId.Parse(BaseSha),
-            Commit: CommitId.Parse(HeadSha),
-            Mode: PushMode.Force);
+        var types = typeof(PushBranchPayload).Assembly.GetTypes()
+            .Where(type => !type.IsNested && type.Name.EndsWith("Payload", StringComparison.Ordinal))
+            .ToHashSet();
 
-        var json = OutboxPayloadCodec.Serialize(payload);
+        Assert.Equal(types, StoredPayloads.Select(stored => stored.Payload.GetType()).ToHashSet());
+        Assert.All(StoredPayloads, stored =>
+        {
+            Assert.Equal(stored.Json, OutboxPayloadCodec.Serialize(stored.Payload));
 
-        Assert.Contains("\"workspace\"", json);
-        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.PushBranch, json));
-    }
+            var read = OutboxPayloadCodec.Deserialize(Key, stored.Type, stored.Json);
 
-    [Fact]
-    public void Open_pull_request_payload_round_trips()
-    {
-        var draft = new PullRequestDraft(
-            Repository, Branch, BranchName.Parse("main"), TaskTitle.Parse("Fix the login page"), "a\n| b |");
-        var payload = new OpenPullRequestPayload(draft);
-
-        var json = OutboxPayloadCodec.Serialize(payload);
-
-        var read = Assert.IsType<OpenPullRequestPayload>(
-            OutboxPayloadCodec.Deserialize(Key, OutboxActionType.OpenPullRequest, json));
-        Assert.Equal("a\n| b |", read.Draft.Body);
-        Assert.Equal(payload, read);
-    }
-
-    [Fact]
-    public void Update_only_pull_request_payload_round_trips()
-    {
-        var draft = new PullRequestDraft(
-            Repository, Branch, BranchName.Parse("main"), TaskTitle.Parse("Fix the login page"), "body");
-        var payload = new UpdatePullRequestPayload(draft, 7);
-
-        var json = OutboxPayloadCodec.Serialize(payload);
-
-        Assert.Contains("\"updateOnly\":true", json);
-        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.OpenPullRequest, json));
+            Assert.IsType(stored.Payload.GetType(), read);
+            Assert.Equivalent(stored.Payload, read, strict: true);
+        });
     }
 
     [Fact]
@@ -78,122 +112,6 @@ public sealed class OutboxPayloadCodecTests
 
         Assert.IsType<OpenPullRequestPayload>(
             OutboxPayloadCodec.Deserialize(Key, OutboxActionType.OpenPullRequest, json));
-    }
-
-    [Fact]
-    public void Both_pull_request_payloads_round_trip()
-    {
-        var draft = new PullRequestDraft(
-            Repository, Branch, BranchName.Parse("main"), TaskTitle.Parse("Fix the login page"), "body");
-        const string fields = "{\"repository\":\"acme/widgets\",\"head\":\"agent/fix-login-page\",\"base\":\"main\","
-            + "\"title\":\"Fix the login page\",\"body\":\"body\"";
-        var open = new OpenPullRequestPayload(draft);
-        var update = new UpdatePullRequestPayload(draft, 7);
-
-        var openJson = OutboxPayloadCodec.Serialize(open);
-        var updateJson = OutboxPayloadCodec.Serialize(update);
-
-        Assert.Equal(fields + ",\"updateOnly\":false,\"number\":null}", openJson);
-        Assert.Equal(fields + ",\"updateOnly\":true,\"number\":7}", updateJson);
-        Assert.Equal(open, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.OpenPullRequest, openJson));
-        Assert.Equal(update, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.OpenPullRequest, updateJson));
-    }
-
-    [Fact]
-    public void Comment_payload_with_a_pull_request_target_round_trips()
-    {
-        var payload = new PostCommentPayload(Repository, IssueTarget.PullRequestFor(Branch), "Needs a human.");
-
-        var json = OutboxPayloadCodec.Serialize(payload);
-
-        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.PostComment, json));
-    }
-
-    [Fact]
-    public void A_command_round_trips()
-    {
-        var payload = new PostCommandPayload(Repository, new IssueNumber(12), OwnerCommandKind.Fix, "/fix Rename the method.");
-
-        var json = OutboxPayloadCodec.Serialize(payload);
-
-        Assert.Contains("\"kind\":\"fix\"", json);
-        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.PostCommand, json));
-    }
-
-    [Fact]
-    public void Silent_close_payload_round_trips()
-    {
-        var item = new RepositoryItemId(RepositoryId.Parse("Acme/Widgets"), new IssueNumber(12));
-        var payload = new CloseIssueSilentlyPayload(item);
-
-        var json = OutboxPayloadCodec.Serialize(payload);
-
-        Assert.Contains("\"repository\":\"Acme/Widgets\"", json);
-        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.CloseIssueSilently, json));
-    }
-
-    [Fact]
-    public void Merge_payload_round_trips()
-    {
-        var item = new RepositoryItemId(RepositoryId.Parse("Acme/Widgets"), new IssueNumber(12));
-        var payload = new MergePullRequestPayload(item, CommitId.Parse(HeadSha), "release/2.0");
-
-        var json = OutboxPayloadCodec.Serialize(payload);
-
-        Assert.Contains($"\"head\":\"{HeadSha}\"", json);
-        Assert.Contains("\"baseBranch\":\"release/2.0\"", json);
-        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.MergePullRequest, json));
-    }
-
-    [Fact]
-    public void Close_pull_request_payload_round_trips()
-    {
-        var item = new RepositoryItemId(RepositoryId.Parse("Acme/Widgets"), new IssueNumber(12));
-        var payload = new ClosePullRequestPayload(item);
-
-        var json = OutboxPayloadCodec.Serialize(payload);
-
-        Assert.Contains("\"repository\":\"Acme/Widgets\"", json);
-        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.ClosePullRequest, json));
-    }
-
-    [Fact]
-    public void Owner_comment_payload_round_trips()
-    {
-        var item = new RepositoryItemId(RepositoryId.Parse("Acme/Widgets"), new IssueNumber(12));
-        var payload = new PostOwnerCommentPayload(item, "Looks good.\nShip it.");
-
-        var json = OutboxPayloadCodec.Serialize(payload);
-
-        Assert.Contains("\"repository\":\"Acme/Widgets\"", json);
-        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.PostOwnerComment, json));
-    }
-
-    [Fact]
-    public void Change_labels_payload_round_trips()
-    {
-        var item = new RepositoryItemId(RepositoryId.Parse("Acme/Widgets"), new IssueNumber(12));
-        var payload = new ChangeLabelsPayload(
-            Item: item, Add: [OwnerLabel.Parse("Bug")], Remove: [OwnerLabel.Parse("trial/needs look")]);
-
-        var json = OutboxPayloadCodec.Serialize(payload);
-
-        var read = Assert.IsType<ChangeLabelsPayload>(OutboxPayloadCodec.Deserialize(Key, OutboxActionType.ChangeLabels, json));
-        Assert.Equal(payload.Item, read.Item);
-        Assert.Equal(payload.Add, read.Add);
-        Assert.Equal(payload.Remove, read.Remove);
-    }
-
-    [Fact]
-    public void Start_issue_payload_round_trips()
-    {
-        var item = new RepositoryItemId(RepositoryId.Parse("Acme/Widgets"), new IssueNumber(12));
-        var payload = new StartIssuePayload(item);
-
-        var json = OutboxPayloadCodec.Serialize(payload);
-
-        Assert.Contains("\"repository\":\"Acme/Widgets\"", json);
-        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.StartIssue, json));
     }
 
     [Fact]
@@ -209,20 +127,6 @@ public sealed class OutboxPayloadCodecTests
     }
 
     [Fact]
-    public void Remove_labels_payload_round_trips()
-    {
-        var payload = new RemoveLabelsPayload(
-            Repository, IssueTarget.Issue(12), [WritableLabel.NeedsSpec, WritableLabel.AwaitingOwner]);
-
-        var json = OutboxPayloadCodec.Serialize(payload);
-
-        var read = Assert.IsType<RemoveLabelsPayload>(OutboxPayloadCodec.Deserialize(Key, OutboxActionType.RemoveLabels, json));
-        Assert.Equal(payload.Labels, read.Labels);
-        Assert.Equal(payload.Target, read.Target);
-        Assert.Equal(payload.Repository, read.Repository);
-    }
-
-    [Fact]
     public void Push_payload_without_fast_forward_reads_as_force()
     {
         var json = "{\"repository\":\"acme/widgets\",\"workspace\":\"/w\",\"branch\":\"agent/fix-login-page\","
@@ -231,36 +135,6 @@ public sealed class OutboxPayloadCodecTests
         var read = Assert.IsType<PushBranchPayload>(OutboxPayloadCodec.Deserialize(Key, OutboxActionType.PushBranch, json));
 
         Assert.Equal(PushMode.Force, read.Mode);
-    }
-
-    [Fact]
-    public void Fast_forward_push_payload_round_trips()
-    {
-        var payload = new PushBranchPayload(
-            Repository: Repository,
-            Workspace: WorkspaceLocation.Parse("/data/workspaces/t1"),
-            Branch: Branch,
-            BaseCommit: CommitId.Parse(BaseSha),
-            Commit: CommitId.Parse(HeadSha),
-            Mode: PushMode.FastForward);
-
-        var json = OutboxPayloadCodec.Serialize(payload);
-
-        Assert.Contains("\"fastForwardOnly\":true", json);
-        Assert.Equal(payload, OutboxPayloadCodec.Deserialize(Key, OutboxActionType.PushBranch, json));
-    }
-
-    [Theory]
-    [InlineData("true", PushMode.FastForward)]
-    [InlineData("false", PushMode.Force)]
-    public void Stored_fast_forward_flag_reads_as_the_mode(string fastForwardOnly, PushMode mode)
-    {
-        var json = "{\"repository\":\"acme/widgets\",\"workspace\":\"/w\",\"branch\":\"agent/fix-login-page\","
-            + "\"baseCommit\":\"" + BaseSha + "\",\"commit\":\"" + HeadSha + "\",\"fastForwardOnly\":" + fastForwardOnly + "}";
-
-        var read = Assert.IsType<PushBranchPayload>(OutboxPayloadCodec.Deserialize(Key, OutboxActionType.PushBranch, json));
-
-        Assert.Equal(mode, read.Mode);
     }
 
     [Fact]
@@ -349,4 +223,14 @@ public sealed class OutboxPayloadCodecTests
 
         Assert.Contains("System.Object", ex.Message);
     }
+
+    private static string PushJson(string fastForwardOnly) => $$"""
+        {"repository":"acme/widgets","workspace":"/data/workspaces/t1","branch":"agent/fix-login-page",
+        "baseCommit":"{{BaseSha}}","commit":"{{HeadSha}}","fastForwardOnly":{{fastForwardOnly}}}
+        """.ReplaceLineEndings("");
+
+    private static string DraftJson(string updateOnly, string number) => $$"""
+        {"repository":"acme/widgets","head":"agent/fix-login-page","base":"main","title":"Fix the login page",
+        "body":"a\n| b |","updateOnly":{{updateOnly}},"number":{{number}}}
+        """.ReplaceLineEndings("");
 }

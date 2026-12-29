@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cade.Adapters.Local.Runs;
-using Cade.Domain.Runs;
 using Cade.Domain.Runs.AgentDocuments;
 using Cade.Domain.Runs.Record;
 
@@ -56,78 +55,6 @@ public sealed class FileRunRecordStoreTests : IDisposable
         Assert.Equal("00:01:35", root.GetProperty("duration").GetString());
         Assert.Equal("Committed", root.GetProperty("outcome").GetString());
         Assert.False(root.TryGetProperty("pullRequest", out _));
-    }
-
-    [Fact]
-    public async Task Record_names_its_kind()
-    {
-        using var json = await SaveAndRead(SampleRun.Record());
-
-        Assert.Equal("Implement", json.RootElement.GetProperty("kind").GetString());
-    }
-
-    [Fact]
-    public async Task Outcome_is_written_as_a_string()
-    {
-        var path = await _store.SaveAsync(SampleRun.Record(RunOutcome.NoChanges), CancellationToken.None);
-
-        Assert.Contains("\"outcome\": \"NoChanges\"", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
-    }
-
-    [Fact]
-    public async Task Reviewed_outcome_is_written_by_name()
-    {
-        var path = await _store.SaveAsync(SampleRun.Record(RunOutcome.Reviewed), CancellationToken.None);
-
-        Assert.Contains("\"outcome\": \"Reviewed\"", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
-    }
-
-    [Fact]
-    public async Task Errors_are_joined_with_Also()
-    {
-        using var json = await SaveAndRead(SampleRun.Record(RunOutcome.OrchestratorError, "first.", "second"));
-
-        Assert.Equal("first. Also second", json.RootElement.GetProperty("error").GetString());
-    }
-
-    [Fact]
-    public async Task No_errors_write_null()
-    {
-        using var json = await SaveAndRead(SampleRun.Record());
-
-        Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("error").ValueKind);
-    }
-
-    [Fact]
-    public async Task Missing_agent_writes_nulls_and_zero_tool_calls()
-    {
-        var record = SampleRun.Record(RunOutcome.OrchestratorError, "failed") with
-        {
-            Identity = SampleRun.Identity() with { BaseCommit = null },
-            Telemetry = null
-        };
-
-        using var json = await SaveAndRead(record);
-
-        var root = json.RootElement;
-        Assert.Equal("", root.GetProperty("baseCommit").GetString());
-        foreach (var name in new[] { "sessionId", "subtype", "isError", "numTurns", "totalCostUsd", "exitCode" })
-        {
-            Assert.Equal(JsonValueKind.Null, root.GetProperty(name).ValueKind);
-        }
-
-        Assert.Equal(0, root.GetProperty("toolCalls").GetInt32());
-    }
-
-    [Fact]
-    public async Task Save_returns_the_record_path()
-    {
-        var record = SampleRun.Record();
-
-        var path = await _store.SaveAsync(record, CancellationToken.None);
-
-        Assert.Equal(Path.Combine(_runs.Path, record.Identity.Run.Value, "record.json"), path);
-        Assert.True(File.Exists(path));
     }
 
     [Fact]

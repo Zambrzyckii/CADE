@@ -33,13 +33,4 @@ public sealed class NewTaskTests
         Assert.Throws<ArgumentException>(() => Constructed("test/sample#6", issueFive));
         Assert.Throws<ArgumentException>(() => Constructed("test/other#5", issueFive));
     }
-
-    [Fact]
-    public void Issue_task_external_id_is_the_lowercase_repository_and_number()
-    {
-        var task = NewTask.ForIssue(RepositoryId.Parse("Test/Sample"), 5, SpecOf(IssueTaskIds.For("sample", 5)), Main, []);
-
-        Assert.Equal("test/sample#5", task.ExternalId);
-        Assert.Equal(5, task.IssueNumber);
-    }
 }

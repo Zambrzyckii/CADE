@@ -66,7 +66,8 @@ directory already exists, so two runs never share a workspace. The result is a `
 3. The base commit is read from `HEAD`, then the branch of the request is created and checked out. The base commit is
    the commit the run started from.
 
-When step 2 or 3 throws, `Clone` deletes the folder it just made and rethrows the exception.
+When step 2 or 3 throws, `Clone` deletes the folder it just made and rethrows the exception. A base branch with the name
+of the agent branch fails that way, with the `NameConflictException` of LibGit2Sharp.
 
 `CreateAsync` also creates the orchestrator's git directory, after the clone and still inside the same call, so the
 mirror lock of `MirrorLockedWorkspaceStore` covers it. `OwnedGitDirectory.Create` makes the bare repository
@@ -225,8 +226,9 @@ before the clone. Five types construct a `Repository` in `Cade.Adapters.Local`.
 | `GitHarness` | the CADE repository |
 | `GitConfigCommitAuthor` | the CADE repository |
 
-`RepositoryConstructionTests` keeps the rule. It reads the compiled IL of `Cade.Adapters.Local` with framework
-reflection and fails, naming the type, when any type outside this list calls a `LibGit2Sharp.Repository` constructor.
+A test in `tests/Cade.Tests/Architecture/` keeps the rule. It reads the compiled IL of `Cade.Adapters.Local` with
+framework reflection and fails, naming the type, when any type outside this list calls a `LibGit2Sharp.Repository`
+constructor.
 Because it reads IL, it sees every source form, including `new Repository(...)`, a target-typed `new(...)`, an alias,
 a fully qualified name, a lambda and an async method. A lambda or a state machine counts for the type that wrote it.
 It cannot see a construction through reflection, and it cannot tell which path one of the five types passes, so "only
@@ -813,216 +815,11 @@ and pushes the branch again in its `PushMode`.
 
 ## Tests
 
-`tests/Cade.Tests/Adapters/Local/` and `tests/Cade.Tests/Architecture/` need no Docker and no network. Every test builds its
-repositories with `TempRepo` in `tests/Cade.Tests/Support/Workspaces/` under a temporary directory, so these tests belong
-to the "everything else" category of [Testing](testing.md).
-
-| Test | What it proves |
-|---|---|
-| `Mirror_is_created_then_fetched` | the first call creates the mirror and the second brings in a new commit |
-| `Mirror_tracks_every_branch` | a second branch of the source appears in `refs/heads/` of the mirror |
-| `Workspace_starts_on_agent_branch_at_base_commit` | the branch is `agent/t1`, `HEAD` and `BaseCommit` equal the source's `main`, the files are checked out |
-| `Workspace_has_no_alternates` | the clone has no `objects/info/alternates` |
-| `Cancelled_token_creates_no_workspace` | `CreateAsync` with a cancelled token throws `OperationCanceledException` and creates neither the workspace nor the mirror |
-| `Create_throws_when_the_run_directory_exists` | a second `CreateAsync` with the same run id throws `InvalidOperationException` |
-| `Clone_deletes_the_folder_on_a_failed_check` | a base branch equal to the agent branch makes `CreateAsync` throw `NameConflictException` and leaves no workspace folder |
-| `Workspace_shares_no_object_files_with_the_mirror` | `find -links +1` over the workspace's objects prints nothing |
-| `Workspace_has_no_origin_remote` | the workspace has no remote |
-| `Reads_identity_from_repository_config` | `GitConfigCommitAuthor.Read` returns the local `user.name` and `user.email` |
-| `Non_agent_branches_are_rejected` | `main`, `feature/x`, `agentx/1` and `agent/` are refused by `AgentBranch.Parse` with `InvalidInputException` |
-| `Agent_branch_is_accepted` | `agent/t1` passes `AgentBranch.Parse` |
-| `For_builds_the_agent_branch` | `AgentBranch.For` of the task id `t1` gives `agent/t1` |
-| `Rejects_empty_whitespace_and_control_characters` | `BranchName.Parse` refuses an empty name, a space, a newline and a tab |
-| `Accepts_a_branch_with_slashes_and_dots` | `release/1.0` is a valid `BranchName` |
-| `All_changes_become_one_commit_on_the_base` | a changed, a new and a deleted file make one commit on the base commit in the git directory with the given author, committer and message |
-| `No_changes_returns_null` | an untouched workspace gives `null` |
-| `Ignored_files_are_not_committed` | a file under an ignored `bin/` is left out and a plain file is committed |
-| `Agent_git_directory_is_never_committed` | after the agent edits its `.git/config`, adds a hook and commits twice, no tree entry has a `.git` segment and the only parent is the base commit |
-| `Agent_git_config_cannot_widen_the_commit` | `core.worktree` in the agent's config does not pull a file from outside into the tree |
-| `Agent_merge_state_adds_no_parent` | a `.git/MERGE_HEAD` naming an agent commit does not become a second parent |
-| `Nested_repository_is_left_out` | a folder with its own repository has no tree entry and no gitlink, and other changes are committed |
-| `Upper_case_dot_git_is_left_out` | a file in `.GIT/` is not in the tree |
-| `Secret_scan_reads_the_commit_from_the_git_directory` | the scan finds a token after the agent's `.git` was tampered with and then deleted |
-| `Token_value_in_a_new_file_is_found`, `Sk_ant_pattern_in_a_modified_file_is_found`, `Token_value_in_a_file_name_is_found`, `Token_value_in_a_directory_name_is_found`, `Clean_commit_returns_null` | the scan cases of [Run records](run-records.md#secret-scan) on the git directory |
-| `FindSecret_finds_a_token_in_the_old_path_of_a_renamed_file` | a token in the old path of a renamed file is found without any config |
-| `Compare_lists_every_kind_of_change` | an added, a modified, a deleted and a renamed file give four entries in path order, and the rename has its old path |
-| `Renamed_file_carries_its_old_path` | a file that is renamed and edited is `Renamed`, carries the `Rename` of its old path and has its added line |
-| `Lines_are_the_added_and_removed_lines` | `one`, `two` to `one`, `three` gives the added line `three` and the removed line `two` |
-| `Binary_file_has_no_lines` | a file with a NUL byte has `IsBinary` set and empty line lists |
-| `Compare_spans_several_commits` | two commits after the base give the files of both |
-| `Each_file_carries_its_own_patch` | the patch of one file holds its own added line and no line of another file |
-| `Agent_config_does_not_change_the_comparison` | `diff.renames` set to false in the agent's `.git/config` still gives a rename |
-| `Compare_throws_when_a_commit_is_missing` | a missing `from` or `to` commit throws `InvalidOperationException` |
-| `Read_file_gives_each_case_and_throws_for_a_missing_commit` | a file gives `Text` with its content, a missing path gives `Missing`, a folder gives `NotRegular`, a binary file gives `Binary`, and a missing commit throws `InvalidOperationException` |
-| `Read_file_gives_not_regular_for_a_changed_symbolic_link` | a symbolic link committed under the name of a file is in the change set and gives `NotRegular`, and a regular file next to it still gives its text |
-| `Read_file_text` | a file in a folder gives `Text` with its UTF-8 content |
-| `Read_file_missing` | a path with no entry, one under an existing folder, one under an absent folder and a file read at a commit before it was added give `Missing` |
-| `Read_file_not_regular` | a folder, a symbolic link and a submodule at the path, and a file, a link to a file or a link to a folder where a folder of the path should be, give `NotRegular` |
-| `Read_file_binary` | a file with a NUL byte gives `Binary` |
-| `Push_sends_the_expected_commit` | the remote branch equals the commit |
-| `Push_refuses_a_branch_that_is_not_at_the_expected_commit` | a push of another commit throws `StateChangedException` and the remote stays empty |
-| `Push_twice_from_the_same_git_directory_succeeds` | a second push of the same commit leaves the remote branch at that commit |
-| `Push_works_after_the_workspace_folder_is_deleted` | after `DeleteWorkspace`, the push still publishes the commit |
-| `Rejected_push_throws` | a `refs/heads/agent/t1.lock` file in the remote makes the push throw `PushRejectedException` |
-| `Agent_git_config_does_not_redirect_the_push` | an `insteadOf` entry in the agent's config does not move the push to the decoy repository |
-| `Cancelled_token_pushes_nothing` | a push with a cancelled token throws `OperationCanceledException` and the remote has no agent branch |
-| `Push_refuses_a_workspace_location_outside_the_workspaces` | a location outside `<DataRoot>/workspaces/` throws `UntrustedWorkspaceException` |
-| `Agent_git_tampering_never_reaches_the_commit_or_the_push` | 6 rows, a `core.worktree`, a `.git` file, a symlinked `.git`, alternates, `commondir` and a symlink inside `.git` leave the commit, the scan and the push working on the true files, and the refs of the other repositories stay as they were |
-| `Checkout_holds_the_commit_and_no_uncommitted_file` | the checkout has the committed file and not the uncommitted one, its `HEAD` is the commit, it lies at `<DataRoot>/workspaces/<runId>`, has no remote and has no git directory |
-| `Checkout_of_a_commit_that_is_not_the_branch_tip_is_refused` | the call throws `InvalidOperationException` and no folder exists |
-| `Discard_removes_a_checkout` | the folder is gone and the git directory of the source stays |
-| `Continued_workspace_starts_at_the_earlier_commit` | the files, `HEAD` and `BaseCommit` are those of the earlier commit, an uncommitted file is absent, the new git directory holds the base and the earlier commit |
-| `Commit_in_a_continued_workspace_has_the_earlier_commit_as_parent` | the new commit has exactly the earlier commit as its parent |
-| `Push_of_a_continued_workspace_carries_both_commits` | the remote branch is the new commit, its parent is the earlier commit and that one's parent is the base |
-| `Continued_workspace_needs_only_the_earlier_git_directory` | creation succeeds after the earlier workspace folder was discarded |
-| `Pull_request_start_begins_at_the_branch_tip` | the files, `HEAD`, `BaseCommit` and the branch of the git directory are those of the branch tip, there is no remote and the base branch is in the git directory |
-| `Owner_commits_on_the_branch_are_kept` | with the owner's commit on the branch the workspace starts at it, holds both files, and the next commit has it as its parent |
-| `Branch_without_the_last_pushed_commit_is_refused` | a branch moved off the base gives `StateChangedException` with the commit and leaves no folder and no git directory |
-| `Last_pushed_commit_unknown_to_the_mirror_is_refused` | a commit the mirror does not have gives the same refusal |
-| `Missing_branch_is_refused` | a branch the remote does not have gives `StateChangedException` and leaves no folder |
-| `Workspace_from_base` | the origin `FromBase` starts at the base branch while the source also has the agent branch, and the git directory holds the base branch and no agent branch |
-| `Workspace_from_an_earlier_workspace` | the origin `FromWorkspace` starts at the earlier commit, and the git directory holds the agent branch at that commit and the base branch |
-| `Workspace_from_the_pull_request_branch` | the origin `FromBranch` starts at the branch tip, and the git directory holds the agent branch at that tip and the base branch |
-| `Merge_base_is_where_the_branch_left_the_base` | with the base branch moved on, the merge base is the commit the branch left |
-| `Merge_base_follows_a_merge_of_the_base_into_the_branch` | after a merge of the base branch into the branch, the merge base is the merged base commit |
-| `Merge_base_of_unrelated_histories_is_refused` | `StateChangedException` with the two branch names |
-| `Ancestor_is_found_on_the_history_of_the_descendant` | a commit is an ancestor of itself and of its child, and not the other way round |
-| `Fast_forward_push_moves_the_branch` | a commit on top of the remote tip is pushed without `+` |
-| `Fast_forward_push_refuses_to_overwrite_a_newer_remote_commit` | the remote branch holds a commit the workspace does not have, the push throws `PushRejectedException` with `agent/t1 is not a fast-forward of <tip>` and the remote stays at that commit |
-| `Push_that_is_not_a_fast_forward_is_refused_before_the_push` | the remote tip is a commit of the git directory that is not in the history of the pushed commit, the push throws `PushRejectedException` with the text of the check, which the push itself never gives, the remote stays at its tip and does not hold the pushed commit |
-| `Fast_forward_push_keeps_the_remote_message_for_another_rejection` | a rejection that is no non-fast-forward gives `The remote rejected the push (...)` and not the fast-forward text |
-| `Force_push_still_replaces_the_branch` | with `PushMode.Force` the same push replaces the remote branch |
-| `Create_makes_an_orchestrator_git_directory_outside_the_workspace` | `<DataRoot>/gitdirs/<runId>.git` is a bare repository that holds the base commit |
-| `Retain_archives_the_workspace_and_removes_the_folder` | the tar is `<DataRoot>/kept/<runId>.tar`, holds `README.md` and `.git/HEAD`, and the folder is gone |
-| `Archive_stores_symlinks_without_following_them` | a link to `/etc/hostname` is a symbolic link entry |
-| `Archive_works_after_the_agent_removed_permissions` | a folder and a file with mode 000 are archived |
-| `Retain_of_a_missing_folder_reports_a_failure` | no archive and a failure message |
-| `Archive_result_is_archived_or_not_archived` | the first archive of a workspace is `Archived` with its workspace and tar path, and a second one is `NotArchived` with its workspace and the message that the folder does not exist |
-| `Release_removes_only_the_git_directory` | the git directory is gone, the folder stays, and a second call does not throw |
-| `Discard_keeps_the_git_directory` | the folder is gone, the git directory stays |
-| `Sweep_archives_every_workspace_and_keeps_named_git_directories` | two archives, the kept git directory stays and two are removed |
-| `Sweep_archives_the_good_folder_and_names_the_one_that_cannot_be_archived` | one folder is archived, the other stays and `Failures` has one line that starts with its path |
-| `Sweep_goes_on_after_a_git_directory_that_cannot_be_deleted` | the git directory that cannot be deleted is named in `Failures` and the next one is still removed |
-| `Archive_leaves_out_a_unix_socket_and_still_removes_the_folder` | a bound Unix socket is not in the tar, the result is `Archived` and the folder is gone |
-| `Unstorable_entry_is_skipped` | with a Unix socket, a FIFO and a file in a nested folder, the tar holds exactly the entries on disk except the socket, and the FIFO is a FIFO entry |
-| `Archive_that_fails_in_the_middle_of_an_entry_reports_a_failure_and_keeps_the_folder` | a write error after some bytes of a large file gives a `Failure`, leaves the folder and leaves no `.tar` |
-| `Sweep_of_an_empty_data_root_reports_nothing` | the report is zero, zero and no failures |
-| `Git_directory_of_a_location_outside_the_workspaces_is_refused` | `UntrustedWorkspaceException` from `DeleteGitDirectory` and `GitDirFor` |
-| `Discard_deletes_the_workspace_directory` | `DeleteWorkspace` removes the directory |
-| `Git_directories_and_archives_live_under_the_data_root` | `GitDirs`, `Archives` and `GitDirFor` of `StorageLayout` |
-| `Git_directory_of_a_location_that_is_not_a_workspace_folder_is_refused` | a sibling, a nested folder, a `..` path and the workspaces folder itself are refused |
-| `Data_root_is_created_with_mode_700`, `Existing_wider_data_root_is_set_to_700`, `Narrower_data_root_is_left_alone` | `EnsureDataRoot` and the modes |
-| `Branches_whose_name_is_not_a_task_id_are_rejected` | `agent/x:refs/heads/main`, `agent/../main` and `agent/Upper` are refused by `AgentBranch.Parse` |
-| `Only_the_allowed_types_construct_a_repository` | no type of `Cade.Adapters.Local` outside the five allowed ones constructs a `LibGit2Sharp.Repository` |
-| `The_scan_finds_the_owned_git_directory` | the IL scan finds `OwnedGitDirectory`, so a scan that sees nothing cannot pass |
-| `Aborted_transfer_becomes_the_cancellation_of_the_token` | `GitCall.Run` turns a `UserCancelledException` into the `OperationCanceledException` of the cancelled token |
-| `Abort_without_a_cancelled_token_passes_unchanged` | the same exception with a token that is not cancelled is rethrown as it is |
-| `Missing_branch_or_commit_is_a_state_change` | the `NotFoundException` of LibGit2Sharp gives `StateChangedException` with the message and the exception inside |
-| `Action_is_translated_the_same_way` | the overload for a call without a result maps the same way |
-| `Other_git_failure_passes_unchanged` | any other `LibGit2SharpException` is rethrown as it is |
-
-`tests/Cade.Tests/Adapters/GitHub/GitHubRepositoryHostTests.cs` needs no network. The three cases of the pull request state
-and the identity case answer from a `StubGitHubServer` on the loopback address, whose `BaseAddress` the test gives to
-`GitHubOptions.ApiBaseUrl`, see [Testing](testing.md#support-classes).
-
-| Test | What it proves |
-|---|---|
-| `Clone_url_follows_the_template` | `test/sample` with the default template gives `https://github.com/test/sample.git` |
-| `Push_target_uses_the_owner_and_the_token` | the user name is `test` and the password is the GitHub token |
-| `Push_target_text_hides_the_token` | the text of the `RemoteTarget` does not contain the token |
-| `Merged_pull_request_reads_as_merged` | a closed and merged pull request gives `Merged`, its head and its merge time |
-| `Pull_request_closed_without_merge_reads_as_closed` | a closed pull request that was not merged gives `Closed` and its close time |
-| `Open_pull_request_reads_as_open_with_no_change_time` | an open pull request gives `Open` and no time |
-| `Identity_is_read_once_per_token` | two `IdentityAsync` calls and a `FindCommentAsync` with one token and an `IdentityAsync` with another token send two requests to `GET /user` |
-
-`tests/Cade.Tests/Adapters/GitHub/GitHubIssueApiTests.cs` runs the eight issue members, `FindOpenPullRequestAsync` without a base and the labels of a pull request state against a `StubGitHubServer` with the
-fake token `test-github-token` and the repository `test/sample`.
-
-| Test | What it proves |
-|---|---|
-| `Token_user_is_read_from_the_user_endpoint` | `GET /user` gives the `HostUser` and the request carries the token |
-| `Open_issue_list_filters_by_label_state_and_creator` | the query holds `labels=agent`, `state=open`, `creator=owner`, `per_page=100`, `sort=created` and `direction=asc` |
-| `Pull_requests_in_the_list_are_marked` | an item with a `pull_request` object has `IsPullRequest`, and a null body reads as an empty text |
-| `Missing_issue_reads_as_null` | a 404 on one issue gives `null` |
-| `Deleted_issue_reads_as_null` | a 410 on one issue gives `null` |
-| `Closed_issue_reads_as_closed` | the state `closed` gives `IssueState.Closed` |
-| `Comments_are_read_since_the_time` | the query holds `since=2026-12-12T10:00:00Z` and the comments come back ordered by creation time with their ids, authors and times mapped |
-| `Comment_with_the_marker_is_found` | the id of the comment that holds the marker, and `null` for another marker |
-| `Comment_with_the_marker_by_another_user_is_ignored` | a comment of another user with the marker is skipped and the own comment is found, and `GET /user` is requested once for two lookups |
-| `Created_comment_returns_its_id` | the id of the answer is returned and the request body holds the text |
-| `Labels_are_added_in_one_request` | one `POST` with both label names |
-| `Removing_a_label_that_is_not_there_succeeds` | a 404 on the `DELETE` throws nothing |
-| `Open_pull_request_is_found_by_head` | the query holds `head=test:agent/t1`, `state=open` and `per_page=100`, and the number of the first result comes back |
-| `Pull_request_state_carries_its_labels` | `GET /repos/test/sample/pulls/9` with two labels gives both names in `PullRequestSnapshot.Labels` |
-| `Pull_request_state_without_labels_has_none` | a pull request answer without a `labels` key gives an empty list |
-| `Other_errors_escape` | a 500 on the list throws a `TransientException` |
-
-`tests/Cade.Tests/Adapters/GitHub/Items/GitHubItemReadTests.cs` and `GitHubCommitChecksTests.cs` in the same folder run
-the reads of `IItemHost` against a `StubGitHubServer`.
-
-| Test | What it proves |
-|---|---|
-| `An_issue_list_tells_issues_from_pull_requests` | an entry with a `pull_request` object is a pull request without its detail |
-| `A_changed_list_asks_for_every_state_since_the_time` | the query holds `state=all` and the time as `since` |
-| `A_merged_pull_request_reads_as_merged` | a closed entry whose `pull_request` object has `merged_at` is `Merged` |
-| `A_missing_author_and_a_missing_text_are_data` | a null `user` gives the id 0 and `ghost`, and a null body gives an empty text |
-| `A_single_pull_request_comes_with_its_detail` | the head, both branches and the draft flag are those of the pull request answer |
-| `An_item_that_is_gone_reads_as_null` | a 404 and a 410 on the issue give null |
-| `An_issue_that_was_transferred_is_gone` | an answer whose `url` names another repository gives null, with another number after one request and with the same number after the repository was read too |
-| `An_issue_of_a_renamed_repository_is_found` | an answer whose `url` names the new name of the repository gives the item |
-| `A_failed_run_or_a_failed_status_reads_as_failed` | one failed run, or the combined state `failure`, gives `Failed` |
-| `A_run_that_still_works_or_a_pending_status_reads_as_running` | a run `in_progress`, or a pending state with a count of 1, gives `Running` |
-| `A_commit_without_a_check_reads_as_none` | no run and a count of 0 give `None` |
-| `Neutral_and_skipped_runs_pass` | `success`, `neutral` and `skipped` give `Passed` |
-| `An_unknown_word_reads_as_failed_or_running` | an unknown conclusion gives `Failed` and an unknown status gives `Running` |
-| `Runs_that_did_not_all_come_back_are_unavailable` | a count of 3 with one run throws `UnavailableException` |
-| `A_refused_read_is_unavailable` | a 403 to the check runs throws `UnavailableException` |
-
-`tests/Cade.Tests/Application/Outbox/Labels/OwnerLabelTests.cs` checks which names `OwnerLabel` takes.
-
-| Test | What it proves |
-|---|---|
-| `The_six_labels_of_CADE_are_refused_in_any_case` | `agent` and the five writable labels are refused, as written and in upper case |
-| `A_name_with_a_slash_a_space_and_a_percent_sign_is_a_label` | `trial/needs 100%` is taken and `Value` is the text |
-| `An_empty_a_long_and_a_padded_name_are_refused` | an empty text, 51 characters, a space at either end, a line break, `.` and `..` are refused |
-
-`tests/Cade.Tests/Adapters/GitHub/Items/GitHubItemWriteTests.cs` runs the writes of `IItemHost` against a
-`StubGitHubServer`.
-
-| Test | What it proves |
-|---|---|
-| `A_merge_sends_the_head_and_asks_for_a_merge_commit` | one `PUT` whose body holds the commit as `sha` and `merge` as `merge_method` |
-| `A_merge_that_GitHub_refuses_is_a_changed_state` | a 405 and a 409 throw `StateChangedException` with the message of GitHub |
-| `An_answer_that_did_not_merge_is_a_changed_state` | a 200 with `merged` false throws `StateChangedException` with that message |
-| `A_close_sends_the_state_closed` | one `PATCH` whose body holds `closed` as `state` |
-| `A_label_name_is_escaped_in_the_address` | the removal of `trial/needs 100%` sends the name as `trial%2Fneeds%20100%25` |
-| `A_label_that_stays_after_its_removal_is_a_changed_state` | a read after the removal that still lists the label throws `StateChangedException` |
-| `The_start_label_is_the_word_of_AgentLabels` | one `POST` to the labels of the issue whose body holds `agent` |
-
-`tests/Cade.Tests/Adapters/GitHub/GitHubCallsTests.cs` fakes each Octokit exception and needs no server.
-
-| Test | What it proves |
-|---|---|
-| `Failures_that_may_pass_later_are_transient` | a rate limit, a secondary rate limit, an abuse limit, a 429, a 500, a 503, an `HttpRequestException` and a timeout give `TransientException` with the subject in the message and the Octokit exception inside |
-| `Refused_token_is_unavailable` | a 401 and a 403 give `UnavailableException` |
-| `Missing_target_of_a_command_is_a_state_change_that_names_it` | a 404 and a 410 give `StateChangedException` that names `test/sample#7` |
-| `Other_refusal_is_a_state_change_with_the_answer_of_github` | a 422 gives `StateChangedException` with the message of GitHub |
-| `Lookup_returns_missing_for_a_404_or_410` | the lookup form returns `null` for both |
-| `Lookup_translates_every_other_failure` | a 502 on a lookup still gives `TransientException` |
-| `Cancellation_of_the_caller_passes_unchanged` | a `TaskCanceledException` while the token is cancelled is rethrown as it is |
-
-The calls that create and update a pull request have no automated test of their own. The choice among them is tested in
-`tests/Cade.Tests/Application/Delivery/PullRequests/PullRequestPublisherTests.cs` against `FakeRepositoryHost`, and
-`One_finder_serves_publisher_and_resolver` runs the finder of `GitHubRepositoryHost` against a `StubGitHubServer`.
-
-| Test | What it proves |
-|---|---|
-| `First_publish_creates_the_pull_request` | with no open pull request the publisher creates one and returns number 1 |
-| `Second_publish_updates_the_body_instead_of_creating` | a second publish with another body creates nothing and replaces the body of the open pull request |
-| `Same_body_is_not_updated_again` | a second publish with the same body updates nothing |
-| `Update_only_without_an_open_pull_request_is_refused_and_creates_nothing` | `UpdateAsync` with no open pull request throws `StateChangedException` that names the number and creates nothing |
-| `Update_only_with_an_open_pull_request_updates_the_body` | an update-only publish of an open pull request replaces the body |
-| `One_finder_serves_publisher_and_resolver` | the publisher and `IssueTargetResolver` find pull request 9 through the one `FindOpenPullRequestAsync`, the publisher's query holds the head and `base=main`, and the resolver's holds the head and no base |
-
-`PushBranchHandlerTests` in `tests/Cade.Tests/Application/Outbox/PullRequests/` pushes through the real local adapter, see
-[Outbox](outbox.md#tests).
+The tests of the local git pieces are in `tests/Cade.Tests/Adapters/Local/`, and those for the rule about `Repository`
+in `tests/Cade.Tests/Architecture/`. They need no Docker and no network, and they build their repositories with
+`TempRepo` in `tests/Cade.Tests/Support/Workspaces/`. The tests of the GitHub adapter in
+`tests/Cade.Tests/Adapters/GitHub/` need no network either, because they answer from a `StubGitHubServer` on the
+loopback address or fake the Octokit exceptions, see [Testing](testing.md#support-classes). Under
+`tests/Cade.Tests/Application/`, the choice between creating and updating a pull request is tested against
+`FakeRepositoryHost`, and the push handler through the real local adapter, see [Outbox](outbox.md#tests).
+`CreatePullRequestAsync` and `UpdatePullRequestBodyAsync` of the GitHub adapter have no automated test of their own.

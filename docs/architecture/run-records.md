@@ -114,6 +114,9 @@ see [Task pipeline](task-pipeline.md#run-step-lists).
 `RunService` also passes the `Attempt` of the request to `Run.Start`, and `Run.Identity` returns it. It is the attempt of
 the lease and `null` for the run of a job. `record.json` does not hold it.
 
+`Run` takes its workspace, its agent result, its commit, its document and its outcome once each. A second time throws
+`InvalidOperationException`.
+
 `ProvenanceFactory.For(prepared, telemetry, profileModel)` builds the `RunProvenance`. `AgentVersion` holds the name of the agent CLI,
 `Claude Code`, taken from `IAgentCli.Name`, and a version. The version is the one in the init line of the session when
 it reports one. Otherwise it is the tag of the image reference, or the whole reference when it has no tag. The model is
@@ -271,12 +274,14 @@ decoration over the store that `AddFileStorage` registered. `AddPostgres` throws
 3. It returns the location that the inner store returned.
 
 The other columns come from the record. `base_commit` is `null` when the record has no base commit, where `record.json`
-has an empty string. The base commit of a fix run is the head commit that it continued from, not the base commit of the attempt. `duration_ms` is the whole milliseconds of the duration, `error` is `RunResult.Error` and
-`record_path` is the location of the inner store. `RunKindNames` and `RunOutcomeNames` beside the enums in
-`src/Cade.Domain/Runs/` spell the kind and the outcome as the lowercase database names. A run that ended
-in `Committed` is stored as `committed`, and the outcome `Reviewed` is stored as `reviewed`. The migration
-`0002_review_outcome.sql` added that name to the `check` constraint of the column. `PostgresRunEvidenceStore` fills the
-column `result` of the row, see [Database](database.md#result-document).
+has an empty string. The base commit of a fix run is the head commit that it continued from, not the base commit of the
+attempt. `duration_ms` is the whole milliseconds of the duration, `error` is `RunResult.Error` and `record_path` is the
+location of the inner store. `document` holds the word of `AgentDocumentOutcomeNames`, or `null` for a run without a
+document. `RunKindNames` and `RunOutcomeNames` beside the enums in `src/Cade.Domain/Runs/` spell the kind and the
+outcome as the lowercase database names. A run that ended in `Committed` is stored as `committed`, and the outcome
+`Reviewed` is stored as `reviewed`. The migration `0002_review_outcome.sql` added that name to the `check` constraint of
+the column. `PostgresRunEvidenceStore` fills the column `result` of the row, see
+[Database](database.md#result-document).
 
 The table is the source of truth for queries and the files stay for the operator. The agent fingerprint has no column
 of its own. It is derived from `agent_cli`, `agent_version` and `model` of each `runs` row.
@@ -465,93 +470,10 @@ transformed, so it is a last check and not a replacement for keeping the tokens 
 
 ## Tests
 
-None of these tests needs the sandbox images or the network. The ones that write to the `runs` table need the service `cade-postgres` and carry the Postgres trait, see [Testing](testing.md). The tests of the secret types, the secrets file and the paths are listed in
+The tests of the run id, the outcomes, the task ids and `Run` are in `tests/Cade.Tests/Domain/`, those of the task file
+in `tests/Cade.Tests/Worker/Commands/`, and those of the pull request body and of finalization in
+`tests/Cade.Tests/Application/`. The record file, the harness version and the secret scan are tested in
+`tests/Cade.Tests/Adapters/Local/`, and the `runs` table in `tests/Cade.Tests/Adapters/Postgres/Runs/`. None of these
+tests needs the sandbox images or the network. The ones that write to the `runs` table need the service `cade-postgres`
+and carry the Postgres trait. For the tests of the secret types, the secrets file and the paths, see
 [Configuration](../operations/configuration.md) and [Testing](testing.md).
-
-| Test | What it proves |
-|---|---|
-| `Valid_file_loads_id_title_and_body` | the id comes from the file name and the title from the first line |
-| `Invalid_titles_are_rejected` | a one word title, a lowercase start, a trailing period and nine words are refused |
-| `Invalid_file_name_is_rejected` | `Bad_Name.md` is refused |
-| `Invalid_ids_are_rejected` | an empty id, uppercase, `_`, a leading or trailing `-`, `--`, a space and non-ASCII letters are refused |
-| `Trailing_newline_is_rejected` | the id `fix-login\n` is refused |
-| `Invalid_titles_report_the_rule` | `TaskTitle.TryParse` returns the text of the broken rule |
-| `Control_or_format_character_is_rejected` | a title with a line break, a tab, a bell, a bidirectional override or a zero-width space is refused |
-| `Missing_heading_is_named` | a task without `## Goal` or without `## Acceptance criteria` is refused with the heading in the message |
-| `Missing_kind_is_rejected` | a task without `## Kind` is refused with the heading in the message |
-| `Message_starts_with_the_source` | the message of `TaskSpec.Parse` begins with the source it was given |
-| `Harness_tree_matches_the_folder_tree_at_HEAD` | `HarnessTree.Sha` equals `git rev-parse HEAD:harness`, `RepositoryTree.Sha` equals `HEAD` and both states are `Clean` |
-| `Harness_tree_is_unchanged_by_commits_outside_the_harness` | a commit outside `harness/` changes `RepositoryTree.Sha` and not `HarnessTree.Sha` |
-| `Dirty_flags_follow_uncommitted_changes` | an untracked file outside the harness makes only `RepositoryTree.State` `Dirty`, a change inside makes both `Dirty` |
-| `Run_id_is_task_id_and_utc_timestamp` | the time `2026-12-10T10:09:10+02:00` gives `t1-20261210080910`, so the time is converted to UTC |
-| `Implement_run_id_keeps_its_format` | an implement run id has no suffix and sequence 2 throws `ArgumentOutOfRangeException` |
-| `Review_and_fix_run_ids_carry_kind_and_sequence` | the ids end in `-review-1` and `-fix-2`, and a sequence below 1 throws |
-| `Runs_of_one_attempt_differ_under_a_fixed_clock` | seven runs of one attempt at one instant give seven distinct ids |
-| `Parse_reads_a_run_id_back` | an implement, a review, a verifier, a plan, a sweep and a triage run id come back unchanged from `RunId.Parse` |
-| `Parse_refuses_text_that_is_not_a_run_id` | an empty text, a capital letter, a space and a backtick throw `InvalidInputException` |
-| `Run_id_grammar` | an implement, a review, a fix and a verifier run id and the run id of a task whose id ends in `review-2` come back unchanged, and `foo`, `task-2026`, a kind without a sequence, sequence 0 and a sequence with a leading zero throw `InvalidInputException` with the rule |
-| `Verifier_run_id_carries_its_sequence` | sequence 2 gives `t1-20261212120000-verify-2` and sequence 0 throws `ArgumentOutOfRangeException` |
-| `Success_and_retention_are_opposite` | for each outcome except `BranchMoved`, `Planned`, `Swept` and `Triaged`, `IsSuccess` is true for `Committed`, `NoChanges` and `Reviewed` only, and `ArchivesWorkspace` is its opposite |
-| `Only_a_committed_run_keeps_its_git_directory` | `KeepsGitDirectory` is true for `Committed` and false for the other outcomes except `BranchMoved`, `Planned`, `Swept` and `Triaged`, which it does not cover |
-| `Record_is_written_with_the_documented_field_names` | `record.json` has the 28 property names in the documented order, with the values taken from the four parts, the outcome `Committed` and no `pullRequest` |
-| `Record_names_its_kind` | `record.json` has `"kind": "Implement"` right after `runId` |
-| `Outcome_is_written_as_a_string` | `record.json` has `"outcome": "NoChanges"` |
-| `Reviewed_outcome_is_written_by_name` | `record.json` has `"outcome": "Reviewed"` |
-| `Errors_are_joined_with_Also` | the errors `first.` and `second` are written as `first. Also second` |
-| `No_errors_write_null` | an empty error list writes `null` |
-| `Missing_agent_writes_nulls_and_zero_tool_calls` | without a base commit and without telemetry, `baseCommit` is an empty string, the session and result fields and the exit code are `null` and `toolCalls` is 0 |
-| `Save_returns_the_record_path` | `SaveAsync` returns `<runs>/<runId>/record.json` and the file exists |
-| `The_record_file_carries_the_document` | a record with the outcome `Linked` of a document writes `"document": "Linked"` and reads back as `Linked`, and the same file without the field `document` reads as `null` |
-| `Record_with_claude_version_still_reads` | a saved record rewritten with `claudeVersion` in place of `agentCli` and `agentVersion` reads back through `RunRecordDocument.Parse` as `Claude Code` with that version, equal to the record |
-| `Body_has_task_text_and_run_table` | the body starts with `## Task`, holds the task text and has the table rows, with the cost as `0.12` under the `pl-PL` culture |
-| `Missing_cost_shows_not_reported` | a result line without a cost shows `not reported` |
-| `Body_follows_the_pull_request_template` | the `## ` lines of the body equal those of `harness/templates/pull_request_template.md`, in order |
-| `Issue_task_body_closes_the_issue_without_copying_it` | the body starts with `Closes #12`, names the issue and holds neither the goal nor the title of the task |
-| `File_task_body_keeps_the_task_text` | a file task has no `Closes` line and its text is under `## Task` |
-| `Changed_files_are_listed_inside_a_fence` | modified, added, binary, renamed and deleted files give the lines of the list, and a path with `@someone` sits between the fence lines |
-| `Path_with_backticks_cannot_close_the_fence` | a path with three backticks and a line break gets a four-backtick fence |
-| `Missing_change_set_is_not_recorded` | without a change set the section says `Not recorded.` |
-| `Body_names_the_kind` | `Kind: chore.` and the first row `| Kind | chore |`, also under the `tr-TR` culture |
-| `Rung_summary_in_the_evidence_cannot_mention` | a rung summary with `@someone` and an image shows inside a code span |
-| `Rung_summary_with_a_pipe_and_a_newline_stays_in_its_cell` | a pipe, a backslash before a pipe and a line break leave the row with the cell count of the header, and the image syntax inside the code span |
-| `Plain_step_note_renders_quoted` and `Trusted_step_note_renders_plain` | a note built with the constructor is a code span and a note built through `StageNote.Trusted` is plain |
-| `Body_stays_under_the_size_limit_with_thousands_of_files` | 5 000 changed files give a body within 60 000 bytes whose list ends with `and <n> more files`, and the listed lines plus `<n>` make 5 000 |
-| `Huge_rung_summary_is_cut_and_the_body_stays_within_the_limit` | a rung summary of 100 000 bytes and one full of backticks and pipes are cut to 1 024 bytes with a visible marker, the rows keep the cell count and the body stays within 60 000 bytes |
-| `Path_with_a_line_break_stays_on_one_line_inside_the_list_fence` | a path and an old path with a line break and a fence line give one line each in the list |
-| `Every_table_cell_is_cut_to_a_bounded_size` | a model name of 100 000 bytes, a trusted note of 100 000 bytes and a stage name of 5 000 bytes give rows under 2 200 bytes that end with the cut marker |
-| `Quoted_cell_marker_names_the_budget_it_cut_to` | a note of 5 000 bytes whose code span does not fit 1 024 bytes is cut to 1 022 bytes and its marker says `[cut at 1022 bytes]` |
-| `Task_text_that_fits_is_kept_byte_for_byte` | a task text with a fence opened on a list line is in the body unchanged |
-| `Task_text_exactly_at_the_room_is_shown_and_one_byte_more_is_not` | a text that makes the body exactly 60 000 bytes is shown, and one byte more gives the line with its size and no part of the text |
-| `Step_note_cannot_be_trusted_from_outside_the_assembly` | `StageNote.Trusted` and the setter of `Result` are not public |
-| `Long_task_text_is_replaced_by_a_line_naming_its_size` and `Short_task_text_is_not_cut` | a task text over 100 000 bytes with 3 000 files gives the line with the size, no part of the text and a body within 60 000 bytes, a short text is kept whole |
-| `Token_value_in_a_new_file_is_found` | a new file with the Claude token gives `CLAUDE_CODE_OAUTH_TOKEN` |
-| `Token_value_in_a_file_name_is_found` | a new file whose name holds the GitHub token gives `CADE_GITHUB_TOKEN` |
-| `Token_value_in_a_directory_name_is_found` | a new file in a directory named like the Claude token gives `CLAUDE_CODE_OAUTH_TOKEN` |
-| `Sk_ant_pattern_in_a_modified_file_is_found` | a tracked file that gains `sk-ant-abc` gives `Anthropic key prefix` |
-| `Clean_commit_returns_null` | a commit without a secret gives `null` |
-| `FindSecret_finds_a_token_in_the_old_path_of_a_renamed_file` | a file renamed away from a path that holds the Claude token gives `CLAUDE_CODE_OAUTH_TOKEN`, because the scanner forces rename detection |
-| `Run_keeps_its_kind_in_the_identity` | the kind given to `Run.Start` is the `Kind` of `Run.Identity` |
-| `No_errors_give_null`, `One_error_is_unchanged`, `Two_errors_are_joined_with_Also`, `A_trailing_period_is_dropped_before_Also` and `Three_errors_are_joined_in_order` | `RunResult.Error` joins the errors with the rule above |
-| `Saved_record_becomes_a_row_with_every_value` | every column of the `runs` row equals the value of the record, with the kind `implement` and the outcome `agent_failed`. It needs `cade-postgres` |
-| `Row_takes_the_attempt_of_its_lease` | a record with attempt 2, saved while the `tasks` row is at attempt 3, gives a row with `attempt` 2. It needs `cade-postgres` |
-| `Row_without_an_attempt_takes_the_one_of_the_task` | a record without an attempt gives a row with the `attempt` of the `tasks` row. It needs `cade-postgres` |
-| `Record_without_a_base_commit_stores_null` | the column `base_commit` is `null`. It needs `cade-postgres` |
-| `Run_without_a_task_row_throws_after_the_file_is_written` | the exception names the task and `record.json` exists. It needs `cade-postgres` |
-| `Every_stored_outcome_name_is_accepted_by_the_database` | the `check` constraint of `runs.outcome` accepts every name that `RunOutcomeNames.Name` returns, `reviewed` included. It needs `cade-postgres` |
-| `Every_document_word_passes_the_check` | a record with each `AgentDocumentOutcome` saves, and `runs.document` holds the word of `AgentDocumentOutcomeNames`, or null for a record without a document. It needs `cade-postgres` |
-| `Run_kind_names_are_lowercase` and `Run_outcome_names_are_snake_case` | `RunKindNames` writes `implement` and `fix`, and `RunOutcomeNames` writes `committed` and `orchestrator_error` |
-| `Reviewed_outcome_name_is_reviewed` | `RunOutcomeNames` writes `reviewed` |
-| `Run_record_store_is_decorated` and `Postgres_without_file_storage_throws` | `AddPostgres` wraps the file store and refuses to run without it |
-| `Outcome_is_set_once` | a second `Run.Finish` throws `InvalidOperationException` and the first outcome stays |
-| `Facts_are_recorded_once` | the workspace, the agent result and the commit each throw `InvalidOperationException` when they are recorded a second time |
-| `Errors_keep_their_order` | an error added before `Finish`, the error of `Finish` and an error added after it come out in that order |
-| `Identity_carries_the_base_commit_of_the_workspace` | `Run.Identity` has no base commit until a workspace is attached, and then the commit of that workspace |
-| `Agent_version_comes_from_the_session` | the version in the init line wins over the image tag |
-| `Agent_version_falls_back_to_the_image_tag` | with no telemetry, or telemetry without a session, the tag of the image is used |
-| `Agent_version_without_a_tag_is_the_image_reference` | an image reference with no tag gives the whole reference |
-| `Model_falls_back_to_the_model_of_the_profile` | without a session the model is the one of the profile of the run, and a session that reported a model keeps its own |
-| `A_run_whose_workspace_cannot_be_created_records_the_error_without_the_token` | the error of the record holds `***` where the message held the GitHub token |
-| `A_run_whose_workspace_cannot_be_archived_records_why` | the archive failure is appended to the earlier error as `<error>. Also could not archive the workspace: <message>` |
-| `A_run_whose_git_directory_cannot_be_deleted_keeps_its_outcome_and_records_why` | for a run with `NoChanges`, the outcome is kept and the error is `could not delete the git directory: <message>` |
-| `A_run_whose_workspace_cannot_be_deleted_keeps_its_outcome_and_records_why` | the outcome is `Committed`, the error is `could not delete the workspace: <message>` and the leftover workspace is archived |
-| `Body_names_the_runtime` and `Body_lists_step_notes_after_the_record` | the runtime row and the note rows of the pull request body |

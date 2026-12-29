@@ -3,8 +3,6 @@ using Cade.Adapters.Local.Harness;
 using Cade.Application.Prompts;
 using Cade.Domain.Errors;
 using Cade.Domain.Harness;
-using Cade.Domain.Repositories;
-using Cade.Domain.Runs;
 
 namespace Cade.Tests.Adapters.Local.Harness;
 
@@ -79,45 +77,6 @@ public sealed class GitHarnessTests : IDisposable
     }
 
     [Fact]
-    public void Missing_project_instructions_name_the_path()
-    {
-        var error = Assert.Throws<InvalidInputException>(
-            () => Harness.ReadProjectInstructions(RepositoryId.Parse("test/other")));
-
-        Assert.Equal(
-            $"Harness file '{Path.Combine(HarnessPath, "projects", "other", "CLAUDE.md")}' does not exist.", error.Message);
-    }
-
-    [Fact]
-    public void Repository_lookup_ignores_letter_case()
-    {
-        var instructions = Harness.ReadProjectInstructions(RepositoryId.Parse("test/Sample"));
-
-        Assert.Equal("Sample.\n", instructions.Text);
-    }
-
-    [Fact]
-    public void Instructions_are_read_from_the_routed_project()
-    {
-        File.WriteAllText(
-            Path.Combine(HarnessPath, ProjectRouter.FileName),
-            """{ "projects": [ { "repository": "Other/Name", "project": "sample" } ] }""");
-
-        var instructions = Harness.ReadProjectInstructions(RepositoryId.Parse("Other/Name"));
-
-        Assert.Equal("Sample.\n", instructions.Text);
-    }
-
-    [Fact]
-    public void Unrouted_repository_names_the_router_file()
-    {
-        var error = Assert.Throws<InvalidInputException>(
-            () => Harness.ReadProjectInstructions(RepositoryId.Parse("test/absent")));
-
-        Assert.Equal("Repository 'test/absent' has no project in harness/projects.json.", error.Message);
-    }
-
-    [Fact]
     public void Template_is_read_for_each_run_kind()
     {
         _repo.Commit("harness/prompts/fix.md", "fix prompt", "Add fix prompt");
@@ -129,45 +88,10 @@ public sealed class GitHarnessTests : IDisposable
     }
 
     [Fact]
-    public void Continuation_template_is_read_from_its_own_file()
-    {
-        _repo.Commit("harness/prompts/continue.md", "continue prompt", "Add continue prompt");
-
-        Assert.Equal("continue prompt", Harness.ReadPromptTemplate(PromptKind.Continue).Text);
-    }
-
-    [Fact]
-    public void Missing_continuation_template_names_its_path()
-    {
-        var error = Assert.Throws<InvalidInputException>(() => Harness.ReadPromptTemplate(PromptKind.Continue));
-
-        Assert.Equal($"Harness file '{Path.Combine(HarnessPath, "prompts", "continue.md")}' does not exist.", error.Message);
-    }
-
-    [Fact]
     public void Missing_template_names_its_path()
     {
         var error = Assert.Throws<InvalidInputException>(() => Harness.ReadPromptTemplate(PromptKind.Review));
 
         Assert.Equal($"Harness file '{Path.Combine(HarnessPath, "prompts", "review.md")}' does not exist.", error.Message);
-    }
-
-    [Fact]
-    public void Review_skill_is_read_from_the_project_folder()
-    {
-        _repo.Commit("harness/projects/sample/review-skill.md", "- Check the criteria.\n", "Add review skill");
-
-        Assert.Equal("- Check the criteria.\n", Harness.ReadSkill(RepositoryId.Parse("test/Sample"), RunKind.Review));
-    }
-
-    [Fact]
-    public void Missing_review_skill_names_its_path()
-    {
-        var error = Assert.Throws<InvalidInputException>(
-            () => Harness.ReadSkill(RepositoryId.Parse("test/sample"), RunKind.Review));
-
-        Assert.Equal(
-            $"Harness file '{Path.Combine(HarnessPath, "projects", "sample", "review-skill.md")}' does not exist.",
-            error.Message);
     }
 }

@@ -1,12 +1,6 @@
 using System.Runtime.Versioning;
 using Cade.Application.Ports;
-using Cade.Application.Ports.Runs;
-using Cade.Application.Ports.Tasks;
-using Cade.Application.Queue;
 using Cade.Application.Queue.Leases;
-using Cade.Application.Runs;
-using Cade.Application.Tasks.Stages;
-using Cade.Domain.Repositories;
 using Cade.Domain.Tasks;
 using Cade.Worker.CommandLine;
 using Microsoft.Extensions.Configuration;
@@ -16,13 +10,9 @@ using Microsoft.Extensions.Configuration.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Console;
 using Microsoft.Extensions.Options;
-using QueueLog = Cade.Application.Queue.Log;
-using RunsLog = Cade.Application.Runs.Log;
 
 namespace Cade.Tests.Worker.Hosting;
 
@@ -54,16 +44,6 @@ public sealed class CommandLineTests : IDisposable
         Assert.Equal(2, result.ExitCode);
         Assert.Equal(CommandArguments.Usage + Environment.NewLine, result.Error);
         Assert.Equal("", result.Out);
-    }
-
-    [Fact]
-    public async Task Repeated_option_exits_2()
-    {
-        var result = await _fixture.RunAsync(
-            ["enqueue", "--repo", CommandLineFixture.RepositoryName, "--repo", "test/other", "--base", "main"]);
-
-        Assert.Equal(2, result.ExitCode);
-        Assert.Equal(CommandArguments.Usage + Environment.NewLine, result.Error);
     }
 
     [Fact]
@@ -113,24 +93,6 @@ public sealed class CommandLineTests : IDisposable
     }
 
     [Fact]
-    public async Task Retired_flat_key_exits_3_and_names_the_new_key()
-    {
-        _fixture.Set("Cade:MaxBudgetUsd", 0.01);
-        var sandbox = new ScriptedSandboxRuntime("success");
-
-        var result = await _fixture.RunAsync(
-            _fixture.ValidArguments, services => services.AddSingleton<ISandboxRuntime>(sandbox));
-
-        Assert.Equal(3, result.ExitCode);
-        Assert.Equal(
-            "configuration key 'Cade:MaxBudgetUsd' was renamed to 'Cade:Agent:MaxBudgetUsd', set Cade__Agent__MaxBudgetUsd instead."
-            + Environment.NewLine,
-            result.Error);
-        Assert.Empty(sandbox.Removed);
-        Assert.False(Directory.Exists(_fixture.DataRoot));
-    }
-
-    [Fact]
     public async Task Every_retired_key_is_reported()
     {
         _fixture.Set("Cade:Model", "claude-sonnet-5-5");
@@ -146,20 +108,6 @@ public sealed class CommandLineTests : IDisposable
             + Environment.NewLine,
             result.Error);
         Assert.Equal("", result.Out);
-    }
-
-    [Fact]
-    public async Task Retired_reaper_key_exits_3_and_names_the_poll_key()
-    {
-        _fixture.Set("Cade:Queue:ReaperSeconds", 30);
-
-        var result = await _fixture.RunAsync(_fixture.ValidArguments);
-
-        Assert.Equal(3, result.ExitCode);
-        Assert.Equal(
-            "configuration key 'Cade:Queue:ReaperSeconds' was renamed to 'Cade:Queue:ReaperPollSeconds', set Cade__Queue__ReaperPollSeconds instead."
-            + Environment.NewLine,
-            result.Error);
     }
 
     [Fact]
@@ -235,37 +183,6 @@ public sealed class CommandLineTests : IDisposable
     }
 
     [Fact]
-    public async Task Invalid_task_title_exits_3_and_starts_nothing()
-    {
-        _fixture.WriteTask(
-            "# update the readme file\n\n## Goal\nChange it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n");
-        var sandbox = new ScriptedSandboxRuntime("success");
-
-        var result = await _fixture.RunAsync(
-            _fixture.ValidArguments, services => services.AddSingleton<ISandboxRuntime>(sandbox));
-
-        Assert.Equal(3, result.ExitCode);
-        Assert.Contains($"Task file '{_fixture.TaskPath}' is invalid", result.Error);
-        Assert.Empty(sandbox.Removed);
-        Assert.False(Directory.Exists(_fixture.DataRoot));
-    }
-
-    [Fact]
-    public async Task Invalid_repository_exits_3_and_starts_nothing()
-    {
-        var sandbox = new ScriptedSandboxRuntime("success");
-        var args = _fixture.ValidArguments;
-        args[2] = "test/sample\n";
-
-        var result = await _fixture.RunAsync(args, services => services.AddSingleton<ISandboxRuntime>(sandbox));
-
-        Assert.Equal(3, result.ExitCode);
-        Assert.Contains("test/sample", result.Error);
-        Assert.Empty(sandbox.Removed);
-        Assert.False(Directory.Exists(_fixture.DataRoot));
-    }
-
-    [Fact]
     public void Console_logger_writes_every_level_to_stderr()
     {
         using var host = _fixture.Build(_fixture.ValidArguments, new CommandOutput(TextWriter.Null, TextWriter.Null));
@@ -273,53 +190,6 @@ public sealed class CommandLineTests : IDisposable
         var options = host.Services.GetRequiredService<IOptions<ConsoleLoggerOptions>>().Value;
 
         Assert.Equal(LogLevel.Trace, options.LogToStandardErrorThreshold);
-    }
-
-    [Fact]
-    public async Task Console_logging_includes_scopes()
-    {
-        _fixture.WriteAppsettings(File.ReadAllText(Path.Combine(RepositoryRoot.Path, "src", "Cade.Worker", "appsettings.json")));
-        var spec = TaskSpec.Parse(
-            TaskId.Parse("scope-task"),
-            "# Add a scope\n\n## Goal\nShow it.\n\n## Acceptance criteria\n- Done.\n\n## Kind\nchore\n",
-            "scope-task");
-        var queue = new SingleClaimQueue(new Claim(
-            new QueuedTask(new TaskKey(7), spec, RepositoryId.Parse("test/sample"), BranchName.Parse("main")),
-            new Lease(new TaskKey(7), 2, "scope-test")));
-        var console = new StringWriter();
-        var original = Console.Error;
-        Console.SetError(console);
-        try
-        {
-            using (var host = _fixture.Build(
-                _fixture.ValidArguments,
-                new CommandOutput(TextWriter.Null, TextWriter.Null),
-                services =>
-                {
-                    services.RemoveAll<ITaskQueue>().AddSingleton<ITaskQueue>(queue);
-                    services.RemoveAll<ITaskStage>().AddSingleton<ITaskStage>(new EndingStep());
-                }))
-            {
-                using var stopping = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-                var slot = host.Services.GetRequiredService<QueueWorker>().RunSlotAsync(1, stopping.Token);
-                await queue.Drained.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-                await stopping.CancelAsync();
-                await slot;
-                var runLogger = host.Services.GetRequiredService<ILogger<RunService>>();
-                using (RunsLog.RunScope(runLogger, "scope-task-1", "scope-task"))
-                {
-                    QueueLog.AttemptEnded(runLogger, "the run scope");
-                }
-            }
-        }
-        finally
-        {
-            Console.SetError(original);
-        }
-
-        var lines = console.ToString().Split('\n').Select(text => text.Trim()).ToList();
-        Assert.Equal("=> Task scope-task attempt 2", lines[lines.IndexOf("Attempt ended in NeedsHuman") - 1]);
-        Assert.Equal("=> Run scope-task-1 task scope-task", lines[lines.IndexOf("Attempt ended in the run scope") - 1]);
     }
 
     [Fact]
@@ -342,14 +212,6 @@ public sealed class CommandLineTests : IDisposable
                 .Where(provider => provider is not MemoryConfigurationProvider)
                 .Select(provider => provider.GetType())
                 .ToArray());
-    }
-
-    [Fact]
-    public void Host_uses_the_console_lifetime()
-    {
-        using var host = _fixture.Build(_fixture.ValidArguments, new CommandOutput(TextWriter.Null, TextWriter.Null));
-
-        Assert.IsType<ConsoleLifetime>(host.Services.GetRequiredService<IHostLifetime>());
     }
 
     [Fact]

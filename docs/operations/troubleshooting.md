@@ -194,8 +194,8 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   trick.
 - Fix: nothing opens the workspace's `.git` any more. `OwnedGitDirectory` opens the orchestrator's own git directory
   `<DataRoot>/gitdirs/<runId>.git`, and the commit takes only the files of the workspace, with every `.git` path and every
-  nested repository left out (`src/Cade.Adapters.Local/WorkspaceGit/WorkspaceCommitter.cs`). The six violations of
-  `Agent_git_tampering_never_reaches_the_commit_or_the_push` leave the commit, the scan and the push unchanged.
+  nested repository left out (`src/Cade.Adapters.Local/WorkspaceGit/WorkspaceCommitter.cs`). A test tampers with the
+  workspace's `.git` in six ways and checks that the commit, the scan and the push are unchanged.
 
 ### Git in an archived workspace runs the agent's configuration
 
@@ -207,8 +207,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   discover it. The rule is never to run git or open a git-aware tool in an extracted archive, and to delete the
   extracted copy after you looked at it. If the archive fails, the outcome stays, the folder stays, the message is added
   to `error` of `record.json` as `could not archive the workspace: <message>`, and the folder must be treated the same
-  way. Tests `Failed_agent_keeps_workspace_and_records_AgentFailed`, `Commit_with_a_secret_is_not_pushed` and the
-  `Retain_*` and `Archive_*` tests.
+  way.
 
 ### An agent-written `MERGE_HEAD` adds a second parent to the commit
 
@@ -216,23 +215,21 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   forged parent.
 - Fix: `WorkspaceCommitter` builds the tree from the index and the commit with
   `repo.ObjectDatabase.CreateCommit(..., [baseCommit], ...)` (`WorkspaceCommitter.CommitAll`), so
-  the only parent is the base commit, and it reads no state from the agent's `.git`. Test
-  `Agent_merge_state_adds_no_parent`.
+  the only parent is the base commit, and it reads no state from the agent's `.git`.
 
 ### A push rejected by the remote returns normally
 
 - Symptom: found in review. `Network.Push` returned with no exception when the remote refused a ref, for example when
   `refs/heads/agent/<task-id>.lock` existed, so a failed push looked like a successful one.
 - Fix: `BranchPusher` keeps the `OnPushStatusError` result and throws `PushRejectedException` naming the ref
-  and the message after the push (`BranchPusher.Push`). Test `Rejected_push_throws`.
+  and the message after the push (`BranchPusher.Push`).
 
 ### The test for the agent ref guard passes without the guard
 
-- Symptom: found in review. `Push_outside_agent_refs_throws_before_any_network_call` still passed after the guard was
-  removed.
+- Symptom: found in review. The test that a push outside `agent/` is refused before any network call still passed after
+  the guard was removed.
 - Fix: the guard is now the type. `AgentBranch.Parse` refuses a branch outside `agent/`, so no `Workspace` can hold
-  one and the pusher is never asked to push it. Test `Non_agent_branches_are_rejected`
-  (`tests/Cade.Tests/Domain/Repositories/AgentBranchTests.cs`).
+  one and the pusher is never asked to push it. A test in `tests/Cade.Tests/Domain/Repositories/` checks the refusal.
 
 ### The run ends with an untrusted workspace or git entry message
 
@@ -531,7 +528,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
   (`src/Cade.Adapters.Local/Secrets/SecretsFileStore.cs`). That property carries
   `[UnsupportedOSPlatformGuard("windows")]` (`src/Cade.Adapters.Local/Storage/StorageLayout.cs`), so the analyzer
   accepts the mode calls behind it. The test classes that use Unix modes carry
-  `[SupportedOSPlatform("linux")]` (`tests/Cade.Tests/Adapters/Local/Secrets/SecretsFileStoreTests.cs`).
+  `[SupportedOSPlatform("linux")]`, such as those in `tests/Cade.Tests/Adapters/Local/Secrets/`.
 
 ### The parser throws on a valid line with an escaped lone surrogate
 

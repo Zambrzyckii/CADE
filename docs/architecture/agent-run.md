@@ -405,6 +405,7 @@ run keeps `<task>-<yyyyMMddHHmmss>`. A fix run is `<task>-<yyyyMMddHHmmss>-fix-<
 that kind in the attempt from 1. On a continuation the first fix run is the
 continuation itself, so a run id that ends in `-fix-1` can be a continuation and the ladder fix rounds of that attempt start at `-fix-2`. `RunId.For(task, startedAt, role, sequence)`
 builds them from the `RunRole` of the run kind, and the verifier runs have `-verify-<n>` from `RunRole.Verifier`.
+It throws `ArgumentOutOfRangeException` for a sequence below 1, and for an implement run with a sequence above 1.
 `RunRole.Sweep` and `RunRole.Triage` give `-sweep-<n>` and `-triage-<n>`, for the runs of `SweepKind` and `TriageKind`.
 
 ### Review runs
@@ -735,13 +736,13 @@ has `src/Cade.Application/Runs/Kinds/Triage/` with `TriageRequest` and `TriagePr
 
 | Element | Where |
 |---|---|
-| `RunKind` value, `RunKindNames`, `RunRole` value and `RunId` suffix, `Run.RoleOf` line, `RunKinds.IsOwnedByJob` when a job owns the kind, `RunOutcome` word for a finished run, `RunOutcomeNames`, `RunOutcomes.IsSuccess` | `src/Cade.Domain/Runs/` with the round trips in `tests/Cade.Tests/Domain/EnumNamesTests.cs`, plus one `runs_kind_check` and one `runs_outcome_check` line in a migration in `src/Cade.Adapters.Postgres/Migrations/` |
+| `RunKind` value, `RunKindNames`, `RunRole` value and `RunId` suffix, `Run.RoleOf` line, `RunKinds.IsOwnedByJob` when a job owns the kind, `RunOutcome` word for a finished run, `RunOutcomeNames`, `RunOutcomes.IsSuccess` | `src/Cade.Domain/Runs/` with the round trips in the tests of `tests/Cade.Tests/Domain/`, plus one `runs_kind_check` and one `runs_outcome_check` line in a migration in `src/Cade.Adapters.Postgres/Migrations/` |
 | Folder `src/Cade.Application/Runs/Kinds/<Kind>/` with the definition, its request, its input and its prompt values. The definition names its shape and its steps, and the request gives its `Origin`, its `Sequence` when it counts rounds and its `Job` when a job owns the kind. The request of a task takes the `Lease` and overrides `Attempt` | `src/Cade.Application/Runs/Kinds/` |
-| `AddRunKind<TKind>()` line in `AddRunFlow` | `src/Cade.Application/ApplicationServiceCollectionExtensions.cs`, and the count of definitions in `RunPipelineTests.Fix_and_review_lists_are_registered` |
+| `AddRunKind<TKind>()` line in `AddRunFlow` | `src/Cade.Application/ApplicationServiceCollectionExtensions.cs`, and the count of definitions that a test in `tests/Cade.Tests/Application/Runs/` asserts |
 | `AgentProfileOptions.<Kind>SectionName` and the entry in `SectionNames`, the section in `appsettings.json`, the row in `docs/operations/configuration.md` | `src/Cade.Application/Agents/AgentProfileOptions.cs`, `src/Cade.Worker/appsettings.json`, `docs/operations/configuration.md` |
-| The arm of `AgentRoles.Of` that gives the kind its role | `src/Cade.Application/Agents/AgentRoles.cs`, with `AgentRolesTests` in `tests/Cade.Tests/Application/Agents/` |
-| For a new role, the member of `AgentRole`, its word in `AgentRoleNames`, its arm in `AgentRoles.SectionOf`, and a migration that widens the `check` of `role_settings` and of `role_defaults` | `src/Cade.Application/Agents/` and `src/Cade.Adapters.Postgres/Migrations/`, with the round trips in `tests/Cade.Tests/Domain/EnumNamesTests.cs` |
-| `PromptKind` value and its line in `HarnessLayout.PromptTemplateFile`, the template `harness/prompts/<kind>.md`, a case in `HarnessTemplatesTests` | `src/Cade.Application/Prompts/PromptKind.cs`, `src/Cade.Adapters.Local/Harness/HarnessLayout.cs`, `harness/prompts/`, `tests/Cade.Tests/Shared/HarnessTemplatesTests.cs` |
+| The arm of `AgentRoles.Of` that gives the kind its role | `src/Cade.Application/Agents/AgentRoles.cs`, with its tests in `tests/Cade.Tests/Application/Agents/` |
+| For a new role, the member of `AgentRole`, its word in `AgentRoleNames`, its arm in `AgentRoles.SectionOf`, and a migration that widens the `check` of `role_settings` and of `role_defaults` | `src/Cade.Application/Agents/` and `src/Cade.Adapters.Postgres/Migrations/`, with the round trips in the tests of `tests/Cade.Tests/Domain/` |
+| `PromptKind` value and its line in `HarnessLayout.PromptTemplateFile`, the template `harness/prompts/<kind>.md`, a case in the template tests | `src/Cade.Application/Prompts/PromptKind.cs`, `src/Cade.Adapters.Local/Harness/HarnessLayout.cs`, `harness/prompts/`, `tests/Cade.Tests/Shared/` |
 | `harness/projects/<project>/<kind>-skill.md` for every project when the shape says `Required`, and for each project that wants the kind when it says `Optional` | `harness/projects/`. `HarnessPreflight` reads it before each intake pass, before the night of each repository and in `cade enqueue` |
 | `AnswerKind` value and its lines in `StructuredAnswers`, the schema and the reader, and a Domain type of the answer that implements `IStructuredAnswer` as `ReviewVerdict` does, when the kind answers | `src/Cade.Application/Agents/AnswerKind.cs`, `src/Cade.Adapters.ClaudeCode/Answers/`, `IStructuredAnswer` in `src/Cade.Domain/Agents/` |
 | The stage or loop that starts the kind, and the transitions it needs | `src/Cade.Application/Tasks/Stages/`, `TaskTransitions` in `src/Cade.Domain/Tasks/Lifecycle/` |
@@ -887,136 +888,9 @@ validates all six sections when the host starts. The runs root of the output sto
 
 ## Tests
 
-`tests/Cade.Tests/Adapters/ClaudeCode/ClaudeCodeCliTests.cs` needs no Docker and carries no trait, so it belongs to
-the "everything else" category of [Testing](testing.md). Each parser case calls `ParseLine` of a
-`ClaudeCodeCli`, with `AnswerKind.Verdict` for the cases about a verdict and `null` for the others.
-
-| Test | What it proves |
-|---|---|
-| `Init_line_becomes_SessionStarted` | an init line gives a `SessionStarted` with session id, model and version |
-| `Assistant_tool_uses_become_ToolCalled_in_order` | a text item gives an `AgentSaid` and each `tool_use` item after it a `ToolCalled`, in order |
-| `Result_line_becomes_SessionFinished` | a full result line gives a `SessionFinished` with cost, duration and stop reason |
-| `Result_without_optional_fields_has_nulls` | a result without cost, duration and stop reason gives `null` for each |
-| `Noise_and_unknown_lines_yield_nothing` | an empty line, text, a cut-off line, an unknown type, a non-object root, a result without required fields, two lines with an escaped lone surrogate in a value and three lines with one in a property name give an empty list |
-| `Builds_the_exact_command_line` | the arguments are `claude` and the flags above in order, and the environment holds exactly `CLAUDE_CODE_OAUTH_TOKEN` with the secret value, `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` |
-| `Command_raises_the_bash_time_limits` | the environment holds `BASH_DEFAULT_TIMEOUT_MS` as `600000` and `BASH_MAX_TIMEOUT_MS` as `1800000` next to the token |
-| `Budget_is_written_with_the_invariant_culture` | under the culture `pl-PL`, a budget of `2.5` is written as `2.5` |
-| `Verdict_request_adds_the_json_schema` | with the `Answer` `AnswerKind.Verdict` the arguments hold `--json-schema` and `ReviewVerdictSchema.Json` right after the budget, and without an answer no `--json-schema` |
-| `Schema_is_closed_and_requires_every_field` | the schema has `additionalProperties` `false` on the verdict and on a finding, and requires the four verdict fields and the finding `text` |
-| `Result_with_a_valid_verdict_yields_it` | a result with a valid `structured_output` gives `SessionFinished` and then an `AnswerReturned` whose answer is a `ReviewVerdict` with the mapped values |
-| `Result_without_structured_output_has_no_verdict` | a result without `structured_output` gives only `SessionFinished` |
-| `Malformed_verdict_is_ignored` | seventeen shapes of `structured_output` give only `SessionFinished`. They cover an unknown decision, an extra property, a missing property, a string where a list belongs, a request for changes without a reason, values of the wrong JSON type and a lone surrogate in a value or a property name |
-| `Verdict_that_breaks_a_domain_rule_reads_as_no_verdict` | a `request_changes` without a reason, which `ReviewVerdict.TryCreate` refuses, gives only `SessionFinished` and no exception |
-| `Structured_output_tool_call_is_only_a_tool_call` | an assistant line with a `StructuredOutput` tool call gives one `ToolCalled` and no verdict |
-| `Verdict_with_an_extra_key_is_refused` | four shapes of `structured_output` give only `SessionFinished`. They are an unknown key on the verdict, an unknown key on a finding and a key given twice on each |
-| `Event_with_an_unpaired_surrogate_in_a_property_name_yields_nothing` | a result line whose property name holds the escape `\ud800` gives an empty list, because the serializer decodes every property name of the event before it matches one |
-| `Parses_init_with_unknown_fields_and_a_version_of_another_kind` | an init line with fields the parser does not map and a number as `claude_code_version` gives a `SessionStarted` whose version is `null` |
-| `Parses_assistant_tool_uses_around_items_it_cannot_read` | a content item that is no object and a `tool_use` item whose `name` is a number are skipped, and the other `tool_use` items still give `ToolCalled` in order |
-| `Parses_result_with_unknown_fields_and_optional_fields_of_another_kind` | a result with a field the parser does not map, a string as `total_cost_usd`, a `duration_ms` beyond `long` and a number as `stop_reason` gives a `SessionFinished` with `null` for those three |
-| `Parser_returns_text_tool_details_and_tool_ends` | the lines of `FakeClaude/slow.jsonl` give the texts, the tool calls with their ids and details and the tool ends in order, a `thinking` item gives nothing, and a `tool_use` without a detail member, or with a number as `id` and a string as `input`, gives a `ToolCalled` with `null` for them |
-
-`tests/Cade.Tests/Adapters/ClaudeCode/StreamJson/RecordedRunTests.cs` parses two recordings of real runs,
-`tests/Cade.Tests/Adapters/ClaudeCode/Recordings/first-real-run.jsonl` and `review-verdict.jsonl` in the same folder.
-
-| Test | What it proves |
-|---|---|
-| `Real_transcript_yields_one_session_and_one_success` | the recording gives one `SessionStarted` for a `claude-sonnet-5-5` model, one `SessionFinished` with subtype `success` and at least one `ToolCalled` |
-| `Recorded_review_run_returns_its_verdict` | `Recordings/review-verdict.jsonl`, parsed with `AnswerKind.Verdict` and folded by an `AgentEventAccumulator`, finishes cleanly and carries the verdict `approve`, the reason `fixture`, `merge_as_is` and no findings |
-
-`tests/Cade.Tests/Application/Prompts/PromptTemplateTests.cs` needs no Docker either. Each test renders a template through a
-`TaskPrompt`, a `FixPrompt` or a `ReviewPrompt`.
-
-| Test | What it proves |
-|---|---|
-| `Renders_all_placeholders` | every placeholder is replaced by its value |
-| `Values_are_not_expanded_again` | a `{{repo}}` inside the task body stays as it is |
-| `Placeholder_without_value_throws` | a template with `{{owner}}` gives an `InvalidInputException` that names `owner` |
-| `Value_without_placeholder_throws` | a template without `{{task}}` gives an `InvalidInputException` that names `task` |
-| `Fix_prompt_fills_failure_and_handoff` | `{{failure}}` and `{{handoff}}` are replaced next to the task values |
-| `Fix_prompt_without_a_handoff_says_so` | the handoff value is `EarlierHandoff.None` |
-| `Review_prompt_fills_its_five_values` | `{{review_skill}}`, `{{size_limit}}`, `{{task}}`, `{{handoff}}` and `{{diff}}` are replaced |
-| `Review_prompt_without_a_handoff_says_so` | the handoff value is `EarlierHandoff.None` |
-
-`tests/Cade.Tests/Domain/Agents/AgentTelemetryTests.cs` needs no Docker.
-
-| Test | What it proves |
-|---|---|
-| `Finished_cleanly_needs_exit_0_and_a_result_without_error` | `FinishedCleanly` is `true` only for `Exited`, exit code 0 and a result that is not an error. Exit code 1, an error result and a timeout give `false` |
-| `Missing_result_is_not_clean` | an exit with code 0 and no result gives `false` |
-
-`tests/Cade.Tests/Application/Agents/AgentEventAccumulatorTests.cs` needs no Docker.
-
-| Test | What it proves |
-|---|---|
-| `First_session_wins_last_result_wins_and_tools_are_counted` | across two calls of `AddRange` the first `SessionStarted` and the last `SessionFinished` are kept, both tool calls are counted, and the exit code and termination are passed on |
-| `Verdict_reaches_the_telemetry` | an `AnswerReturned` with a verdict gives `AgentTelemetry.Verdict`, and a run without one gives `null` |
-| `Later_verdict_replaces_an_earlier_one` | across two calls of `AddRange` the last verdict is kept |
-
-`tests/Cade.Tests/Domain/Runs/RunIdTests.cs` and
-`tests/Cade.Tests/Application/Tasks/Stages/FollowUpTransitionsTests.cs` need no Docker.
-
-| Test | What it proves |
-|---|---|
-| `Implement_run_id_keeps_its_format` | an implement run is `<task>-<yyyyMMddHHmmss>` and accepts only sequence 1 |
-| `Review_and_fix_run_ids_carry_kind_and_sequence` | the ids end in `-review-1` and `-fix-2`, and a sequence below 1 throws |
-| `Runs_of_one_attempt_differ_under_a_fixed_clock` | an implement, two verifier, two review and two fix runs at one instant give seven distinct ids |
-| `Report_maps_to_the_next_state` | the nine rows of the table above, `Committed` and `Reviewed` giving no failure |
-| `Cancelled_run_returns_the_cancelled_result` | the cancel row returns the case `StageResult.Cancelled` |
-| `Failed_review_names_its_first_error` | a review without a verdict gives `review 1 failed (the reviewer returned no verdict)` |
-| `Failed_run_without_an_error_or_a_result_names_its_exit_code` | without an error and a result line the reason ends in `exit 137` |
-| `Saved_record_continues` | a committed run whose record was saved gives no failure, although the record holds an error |
-
-`tests/Cade.Tests/Application/Runs/RunScenarioTests.cs` runs the whole run service in process, over `ScriptedSandboxRuntime`.
-The runtime takes its scenarios in order, the last one repeating, and answers a command that holds `--json-schema` with
-`review-approve.jsonl` unless a `review-` scenario is queued.
-
-| Test | What it proves |
-|---|---|
-| `A_fix_run_commits_on_top_of_the_earlier_commit` | the fix run is `Committed`, has kind `Fix` and the id `<task>-<yyyyMMddHHmmss>-fix-1`, its commit has the earlier commit as its only parent, and the git directory of the head run is still there |
-| `Continuation_renders_the_fix_prompt_with_the_owner_request` | the prompt is the `continue.md` template with the quoted request and the question paragraph, and the secret of the request is redacted in `Continuation_request_holding_a_secret_is_redacted_in_the_prompt` |
-| `A_fix_run_prompt_holds_the_failure_and_the_handoff` | the prompt ends with the failure and the handoff text, and the fix run has its own handoff folder |
-| `Fix_and_review_prompts_hold_the_handoff_without_the_token` | a handoff that holds the Claude token reaches the `-p` argument of the fix and the review run as `***` |
-| `A_review_run_returns_the_verdict_without_a_workspace` | the run is `Reviewed` with the verdict `approve`, the sandbox spec has no workspace and no handoff, no sidecar starts, the command holds `--json-schema` and the review model and limits, and no workspace or git directory exists |
-| `A_review_run_without_a_verdict_is_an_agent_failure` | a session without a verdict ends with `AgentFailed` and the error `the reviewer returned no verdict` |
-| `A_review_run_that_asks_for_changes_returns_that_verdict` | the verdict `request_changes` reaches the telemetry |
-
-`tests/Cade.Tests/Application/Runs/RunScenarioDockerTests.cs` carries `[Trait("Category", "Docker")]`.
-`A_review_run_in_docker_returns_the_verdict` runs a review run in the fake Claude image, which prints
-`review-approve.jsonl` and exits before it touches `/workspace` when `--json-schema` is among its arguments. The test
-proves the outcome `Reviewed`, the verdict `approve`, and that neither the container nor the run network is left.
-
-`tests/Cade.Tests/Application/Sandbox/Session/SandboxSessionTests.cs` needs no Docker. The first three cases use a runtime whose
-`StartAsync` throws `OperationCanceledException`. The fourth and fifth use a runtime that returns scripted lines. The
-sixth uses a runtime whose output stream and removal both throw.
-
-| Test | What it proves |
-|---|---|
-| `Run_cancelled_during_create_removes_the_container_by_name_with_a_live_token` | when `StartAsync` did not return, `RemoveAsync` gets `cade-run-<RunId>` and a token that is not cancelled |
-| `Failing_removal_without_a_handle_does_not_replace_the_original_exception` | when that removal throws `IOException`, the caller still gets `OperationCanceledException` |
-| `Failing_removal_after_a_timeout_during_create_is_not_swallowed` | when the timeout fires during `StartAsync` and the removal throws `IOException`, the caller gets the `IOException` |
-| `Hanging_sandbox_times_out_and_is_removed` | a runtime whose output never ends gives `TimedOut` with a `null` exit code after the timeout, and `RemoveAsync` runs once by name |
-| `Lines_reach_the_callback_in_order` | the callback gets every line in order, stdout and stderr, and the exit code of the runtime is returned with `Exited` |
-| `Swallowed_removal_failure_is_logged` | when reading fails and the removal fails too, the read error reaches the caller and exactly one warning names the sandbox and shows the removal message with the secret replaced by `***` |
-
-`tests/Cade.Tests/Adapters/Local/Runs/FileRunOutputStoreTests.cs` needs no Docker. It writes below a temporary directory.
-
-| Test | What it proves |
-|---|---|
-| `Stdout_goes_to_the_transcript_and_stderr_to_the_log` | stdout lines are in `transcript.jsonl` and stderr lines in `stderr.log`, below the run directory |
-| `Each_line_is_on_disk_before_dispose` | a second reader sees each line while the output is still open |
-
-`tests/Cade.Tests/Application/Agents/AgentRunnerTests.cs` carries `[Trait("Category", "Docker")]` and runs the image
-`cade/fake-claude:test` ([Fake Claude](testing.md#fake-claude)), so no real token is used. It builds the runner from
-`ClaudeCodeCli`, `FileRunOutputStore` and a `SandboxSession` over `DockerSandboxRuntime`.
-
-| Test | What it proves |
-|---|---|
-| `Successful_run_returns_session_result_and_tool_count` | session id, result subtype, one tool call, exit code 0, termination `Exited`, and the file the fake agent wrote is in the workspace |
-| `Transcript_keeps_every_stdout_line` | the transcript has all five stdout lines, the noise line included |
-| `Passes_exact_flags_and_environment_names` | the agent received the exact arguments above and all the environment variables named above, those of the image included |
-| `Hanging_agent_is_stopped_at_timeout_and_removed` | a hanging agent ends with `TimedOut`, a `null` exit code and the session seen, and the container is gone |
-| `Cancelled_run_removes_the_container_and_throws` | cancelling the caller's token during a hanging run throws `OperationCanceledException` and the container is gone |
-| `Failing_agent_reports_exit_code_and_error_result` | exit code 1 and a `SessionFinished` with `IsError` and subtype `error_during_execution` |
-| `Sandbox_sees_the_sidecar_variable_and_the_project` | with a `postgres:17.11` sidecar the agent sees the variable names `TEST_DATABASE` and `CADE_PROJECT`, and afterwards the sidecar container and the run network are gone |
-| `Run_from_context_returns_timed_out` | the overload that takes a `RunContext` returns `TimedOut` for a hanging agent and records the agent on the run with termination `TimedOut` |
-| `Review_run_starts_no_sidecars` | a run of `RunKind.Review` with the shape of a review finishes cleanly although its `PreparedRun` lists a sidecar whose image is not on the host, so no sidecar was started |
+The tests of the command line and of the parser are in `tests/Cade.Tests/Adapters/ClaudeCode/`, with recordings of real
+runs in its folder `Recordings/`. The tests of the prompts, the session, the run output and the runs are in `Domain/`,
+`Application/` and `Adapters/Local/` under `tests/Cade.Tests/`. Whole runs there play the fake agent in process over
+`ScriptedSandboxRuntime`, see [Run scenarios](testing.md#run-scenarios). The tests of `AgentRunner` and of whole runs
+in containers carry the Docker trait and use the image `cade/fake-claude:test`, so they use no real token, see
+[Fake Claude](testing.md#fake-claude). The other tests of this page need neither Docker nor a database.

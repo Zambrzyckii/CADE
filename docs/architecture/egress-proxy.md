@@ -178,17 +178,17 @@ restarted with `docker compose -f deploy/compose.yaml restart cade-proxy` after 
 uses the proxy, and the expected verdict. The row of the broker is added to the table only when
 `docker container inspect` finds `cade-kafka`, and the row of the panel only when something listens on `PANEL_PORT` of
 `deploy/cade.env`. The script first creates a probe network named `cade-run-egress-check-<pid>` with
-`create_run_network` from `scripts/lib/docker.sh`, which uses the settings of
-`DockerRunNetworks.CreateParameters`, the label `cade.role=run-network` and the proxy attached. The `SharedValuesTests`
-case `Probe_network_is_created_like_a_run_network` keeps the helper and the worker in step for the gateway option and
-the labels, and `DockerRunNetworksTests.Run_network_is_internal_isolated_and_labelled` pins the driver and the internal
-flag, which are literals in both. A probe is a short-lived `curlimages/curl:8.24.0` container on that network with
-`--rm` and the label `cade.role=probe`. Rows 1 to 5 and the rows of the database and the broker are
-probes, one container each, plus one more container for each attempt of the wait loop, which is one when the proxy
-already answers. Row 6 asks the host about the bridge, each row of a container tries to reach it, and the row of the
-panel asks the host about its listeners. The script prints one line per row and exits 1 when any line differs from its
-expected verdict. It takes no arguments and exits with code 2 and a usage line on stderr when given one, before it reads
-the shared values or runs any Docker command.
+`create_run_network` from `scripts/lib/docker.sh`, which uses the settings of `DockerRunNetworks.CreateParameters`, the
+label `cade.role=run-network` and the proxy attached. A test in `tests/Cade.Tests/Shared/` keeps the helper and the
+worker in step for the gateway option and the labels. It also checks that the helper names the bridge driver and the
+internal flag, which are literals in both. A test with the trait `Docker` in `tests/Cade.Tests/Adapters/Docker/` checks
+that a network of the worker is internal. A probe is a short-lived `curlimages/curl:8.24.0` container on that network
+with `--rm` and the label `cade.role=probe`. Rows 1 to 5 and the rows of the database and the broker are probes, one
+container each, plus one more container for each attempt of the wait loop, which is one when the proxy already answers.
+Row 6 asks the host about the bridge, each row of a container tries to reach it, and the row of the panel asks the host
+about its listeners. The script prints one line per row and exits 1 when any line differs from its expected verdict. It
+takes no arguments and exits with code 2 and a usage line on stderr when given one, before it reads the shared values or
+runs any Docker command.
 
 A proxied probe sets the six variables the worker sets in a sandbox, `HTTPS_PROXY`, `HTTP_PROXY`, `https_proxy` and
 `http_proxy` to the proxy URL, and `NO_PROXY` and `no_proxy` to `localhost,127.0.0.1`. A probe without the proxy

@@ -1163,7 +1163,7 @@ Three routes answer from the [repository copy](repository-copy.md), and `Reposit
 |---|---|
 | `repository`, `branch` | The repository as the copy spells it and its base branch |
 | `openIssues`, `openPullRequests` | How many open items of each kind the copy holds |
-| `decisionsWaiting` | How many of the things that [wait for the owner](#what-waits-for-the-owner) belong to the repository |
+| `decisionsWaiting` | How many of the things that [wait for the owner](#what-waits-for-the-owner) belong to the repository, whose name is compared without regard to case |
 | `readAt`, `failedAt`, `failure` | When the last reading started, and when and why a reading failed, or null |
 
 `/api/repositories/{owner}/{name}/lists/{list}/{state}` answers `items` and `cut`. `list` is `issues` or `pulls`, and
@@ -1653,7 +1653,8 @@ decision has no gate, no reasons and a null `readThisCommit`, which is null too 
 
 1. An item that is not open takes nothing, and so does an item whose last action waits.
 2. An open pull request takes `comment` and `change_labels`. It takes `close_pull_request` unless
-   `PullRequestHolds.HeldByCade` is true for the state of its task. It takes `merge` when it has no `hold`.
+   `PullRequestHolds.HeldByCade` is true for the state of its task, which it is for `queued`, `delivering` and the
+   leased states. It takes `merge` when it has no `hold`.
 3. The `hold` of an open pull request is the first of `cade_works`, for such a task, `other_account`, when the owner of the
    copy did not open it, `draft`, `checks_failed`, `checks_running` and `checks_not_read`.
 4. An open night finding takes `start`, `reject_finding`, `comment` and `change_labels`. It is an open issue without a task
@@ -1693,8 +1694,8 @@ over the file. The command line is read before the file, so it overrides no key 
 The panel also reads `Cade:Postgres:ConnectionString`, `Cade:Kafka:BootstrapServers`, the three keys of `Cade:Storage`
 and the section `Logging`, which mean what they mean for the worker, see
 [Configuration](../operations/configuration.md#settings). Of the storage it needs only the database password file.
-`SharedValuesTests` keeps the connection string equal to the one of the worker and the port equal to `PANEL_PORT` of
-`deploy/cade.env`.
+A test in `tests/Cade.Tests/Shared/` keeps the connection string equal to the one of the worker and the port equal to
+`PANEL_PORT` of `deploy/cade.env`.
 
 ## Failure modes
 
@@ -1742,109 +1743,13 @@ row of the decision, because the payload is the split that the run recorded.
 
 ## Tests
 
-| Test | What it proves |
-|---|---|
-| `LiveRunsTests.Postgres_decides_what_is_live` | each of the four rules and each part of a match, with rows built by hand and no database |
-| `PanelHostTests.A_foreign_host_is_refused` | `127.0.0.1` and `localhost` get 200, and a foreign host and a host that only starts with `127.0.0.1` get 403 |
-| `PanelHostTests.The_hub_and_a_write_need_the_own_origin` | a path under `/hub` in any case and a `POST` get 403 without the own origin, a `GET` outside the hub needs none, and the own origin is not refused |
-| `PanelHostTests.Every_answer_carries_the_policy` | the health answer, the page, a script, two refused requests and a failed one carry the headers, and the policy holds no `unsafe`. The page holds the nonce of its own header and never the placeholder, also under `/index.html`, a foreign host gets no script, and the failed request gets 500 with its one line |
-| `PanelHostTests.The_policy_has_exactly_this_value` | the health answer carries the whole policy as one line, with its nonce and the `ws://` address of its `Host` header |
-| `PanelCompositionTests.The_panel_starts_without_the_secrets_file` | the panel starts and answers with `Cade:Storage:SecretsFile` on a path that does not exist |
-| `PostgresPanelQueriesTests.Everything_that_waits_is_listed_once` | one task or finding of each case is listed once and in the order of its wait, and tasks in the other states, a merged task, a closed task with an open split and a decided filing are not. A held change with an open `merge` decision is not a split, and a question comes from the current attempt |
-| `PostgresPanelQueriesTests.A_run_row_carries_its_document` | each run row of a task carries how its document ended, and a run without a document carries null |
-| `PostgresPanelQueriesTests.A_task_carries_the_newest_text_of_its_pull_request` | the text comes from the done `open_pull_request` action that ended last and not from a pending one, and a task without such an action has null |
-| `PostgresRepositoryCopyQueriesTests` | what the read port gives of items, their tasks, their checks and their findings, see [Repository copy](repository-copy.md#tests) |
-| `RepositoriesEndpointTests.A_long_list_is_cut_at_500` | of 501 open issues the list holds 500, the highest number first, and `cut` is true |
-| `RepositoriesEndpointTests.An_unknown_word_or_repository_is_not_found` | another state, another list and a repository without a copy get 404, and the known words get 200 |
-| `RepositoriesEndpointTests.An_item_says_who_opened_it` | an issue of the owner is `you`, one of another account `other`, and an issue of a finding and a pull request with a task are `cade` |
-| `RepositoriesEndpointTests.A_repository_counts_its_waiting_decisions` | two waiting tasks count for their repository, although they spell it in another case, and not for the other one |
-| `ItemOfferTests.A_pull_request_of_the_owner_takes_a_merge_with_passed_or_no_checks` | with checks `passed` and `none` it takes `merge`, `close_pull_request`, `comment` and `change_labels` and has no `hold` |
-| `ItemOfferTests.A_pull_request_is_held_by_its_first_reason` | a held task, another account, a draft and checks that failed, run or are not read each give their `hold` and no `merge`, and only the held task takes no `close_pull_request` |
-| `ItemOfferTests.An_open_finding_takes_start_and_reject` | it takes `start`, `reject_finding`, `comment` and `change_labels`, and no `close_issue` |
-| `ItemOfferTests.A_finding_with_the_label_or_with_an_answer_takes_no_reject` | a finding with the label `agent` is `labelled` and takes no `start`, and an answered one takes `close_issue` and `start` |
-| `ItemOfferTests.An_issue_of_the_owner_without_a_task_takes_start` | it takes `start` and `close_issue` |
-| `ItemOfferTests.An_issue_with_the_label_or_of_another_account_takes_no_start` | neither takes `start`, and their holds are `labelled` and `other_account` |
-| `ItemOfferTests.An_issue_whose_task_waits_for_an_answer_takes_no_comment` | the kinds lack `comment` |
-| `ItemOfferTests.A_closed_item_and_an_item_with_a_waiting_action_take_nothing` | neither takes a kind |
-| `ItemOfferTests.A_sent_action_is_shown_for_an_hour` | a failure of 59 minutes ago is in `sent`, one of 61 minutes ago is not, and the kinds are back both times |
-| `ItemActionEndpointTests.A_click_becomes_one_outbox_action` | a form sent twice, and once more after the action is done and the issue closed, answers 204 three times and writes one `close_issue_silently` with its item, no task and no `traceparent` |
-| `ItemActionEndpointTests.The_same_form_with_another_text_is_refused` | it gets 409, and the stored text stays the first one |
-| `ItemActionEndpointTests.A_merge_of_another_commit_is_refused` | another head and another base branch get 409 and write nothing |
-| `ItemActionEndpointTests.A_merge_stores_the_commit_and_the_base_of_the_copy` | the payload holds both |
-| `ItemActionEndpointTests.A_kind_that_the_item_does_not_take_is_refused` | a merge of a draft, a kind on a closed item and a second kind while the first waits get 409, each with its sentence |
-| `ItemActionEndpointTests.A_comment_that_reads_as_a_command_or_holds_a_marker_is_refused` | `/retry` and a marker get 400 with their sentence and write nothing |
-| `ItemActionEndpointTests.A_label_of_CADE_an_unknown_label_and_a_label_in_both_lists_are_refused` | each gets 400 with its sentence and writes nothing |
-| `ItemActionEndpointTests.An_unknown_kind_a_bad_form_and_an_unknown_item_are_refused` | they get 400, 400 and 404 |
-| `ItemActionEndpointTests.The_origin_rule_holds_for_the_action_route` | a foreign origin gets 403 and writes nothing |
-| `ItemActionEndpointTests.An_item_answer_carries_its_offer` | a pull request with a delivered task takes `merge` with the gate and `readThisCommit`, and so it does once the task is in `needs_human` |
-| `ItemActionEndpointTests.A_card_carries_what_its_item_takes` | the merge card of a pull request in the copy takes `merge`, and the one of a pull request that is not there has no `item` |
-| `CommandOfferTests.A_state_offers_what_the_design_names` | each state offers its kinds, and a merged pull request, an epic without an open split and a running task offer none |
-| `CommandOfferTests.A_task_without_an_issue_gets_no_offer` | there is no offer and no kind |
-| `CommandOfferTests.A_retry_waits_a_minute_after_a_stop` | 59 seconds after a stop there is no `retry` and `retryFrom` is set, and at 60 seconds `retry` is offered |
-| `CommandOfferTests.A_sent_command_hides_the_form_until_the_poller_had_its_time` | a `waiting` command and one posted 2 minutes 59 ago leave `takes` empty, and after 3 minutes or a failure the kinds are back |
-| `CommandOfferTests.A_fix_goes_to_the_pull_request` | the number is the pull request and the link of the comment is under `pull` |
-| `CommandEndpointTests.A_command_becomes_one_outbox_action` | a form sent twice answers 204 twice and writes one `post_command` with its key, its payload and no `traceparent` |
-| `CommandEndpointTests.The_same_form_with_another_text_is_refused` | a form that is sent again with another text gets 409, and the stored text stays the first one |
-| `CommandEndpointTests.Another_form_waits_while_a_command_is_on_its_way` | while a command is `waiting` or was posted two and a half minutes ago, another form gets 409 and writes nothing, and `takes` is empty. After `CommandOffer.PollerWait` another form gets 204 and writes a second action |
-| `CommandEndpointTests.A_command_the_task_does_not_take_is_refused` | an older attempt, a kind of another state and a task without an issue get 409 and write nothing |
-| `CommandEndpointTests.A_text_the_poller_would_misread_writes_nothing` | an empty answer and the answer `/retry` get 400 with their reason |
-| `CommandEndpointTests.A_request_that_no_page_sends_is_refused` | an unknown kind and a form that is no UUID get 400 |
-| `CommandEndpointTests.A_stop_parks_the_task_once` | the first stop answers 204 and parks the task, the second answers 409 |
-| `CommandEndpointTests.A_stop_of_another_attempt_changes_nothing` | the row of the task stays as it was |
-| `CommandEndpointTests.A_write_needs_the_own_origin_and_host` | both routes refuse a foreign origin, a missing origin and a foreign host and write nothing, and take the own ones |
-| `CommandEndpointTests.A_body_that_is_no_json_or_names_no_attempt_answers_400` | both routes answer 400 and write nothing, also for a task at attempt 0 |
-| `CommandEndpointTests.The_answers_carry_the_offer_and_the_notes` | the card and the task carry the offer with a `waiting` command, the task also its note and `canStop` |
-| `PostgresCommandQueriesTests.The_sent_command_is_the_newest_of_the_attempt_and_the_waiting_period` | of two commands of the attempt and the waiting period the newer one is read, and a command of an earlier attempt and one written before `state_since` are not, although each of them has a higher `seq` |
-| `PostgresCommandQueriesTests.A_task_without_a_command_is_not_in_the_answer` | a task whose only action is a comment has no entry |
-| `PostgresCommandQueriesTests.A_failed_or_skipped_command_is_not_sent` | both statuses are read as `NotSent`, and the failed one carries its error |
-| `PostgresCommandQueriesTests.A_posted_command_carries_the_id_of_its_comment` | a `done` row is read as `Posted` with the `commentId` of its result |
-| `PostgresCommandQueriesTests.Notes_are_what_cade_posted_and_what_the_owner_sent_in_order` | a comment of the task, a command and a comment under the issue come in the order of the database clock, although the command was written before the first comment, and a pending comment is not listed |
-| `TimelineAnswerTests.An_attempt_shows_its_stages_runs_steps_and_deliveries` | the bars come by start with their offsets and lengths in milliseconds, the timeline starts with the first stage and not with the `attempt` span, a run and its steps have its role, a failed delivery, a `verifying` stage that led to `fixing` and a step that found a secret are failed, and the id of the run and the two events of the agent step are on their bars |
-| `TimelineAnswerTests.A_running_attempt_shows_its_finished_stages_and_the_open_one` | the stored bars of a task in `reviewing` are followed by one open bar of that stage, which is longer on a second read, and a `verifying` stage that led to `reviewing` is not failed. `TimelineBars` draws a live run as one open bar with its id, and only the stored bar once the span of the run is stored |
-| `TimelineAnswerTests.An_attempt_without_spans_has_no_timeline` | a task and an earlier attempt without spans have null, and the attempt that has spans does not give its bars to another |
-| `TimelineAnswerTests.A_trace_without_its_attempt_span_is_found_through_its_run` | the trace is drawn, a trace without a run of the task is not, a step without a stored run and an unknown run kind have no role, and a span of an unknown name is no bar |
-| `TimelineAnswerTests.A_night_is_found_whatever_the_case_of_its_repository` | the night span with another spelling of the repository is drawn, and those of another repository and of another date are not |
-| `StatisticsAnswerTests.The_sums_are_what_the_rows_say` | the totals of a week, its two slots with runs, the rows of the roles with their medians, the rows of the stages and the decided pull requests, the oldest first, are what the seeded rows say, and a failed check is in the row `checks` and not in the totals |
-| `StatisticsAnswerTests.A_day_ends_at_midnight_of_the_zone` | a run at 23:30 UTC belongs to the day before in UTC and to the day itself in `Europe/Warsaw` |
-| `StatisticsAnswerTests.An_unknown_zone_counts_in_utc` | a zone that does not exist gives the slots and the totals of UTC |
-| `StatisticsAnswerTests.The_route_answers_a_period_and_knows_no_other` | `week` answers 200 with no run on an empty database, and `year` answers 404 |
-| `SettingsEndpointTests.Without_a_start_of_the_worker_no_role_is_shown` | on an empty database `recorded` is false and `roles` is empty, and `models` and `efforts` are still filled |
-| `SettingsEndpointTests.The_answer_shows_the_file_until_a_row_exists` | five roles come in their order, each with the values and the model of its default and no `basis`, `changedAt` or `refusal` |
-| `SettingsEndpointTests.The_answer_shows_the_newest_row_of_a_role` | the planner has the values, the id and the time of its second row and keeps the model of its default as `fileModel`, and `changes` holds both rows, the newest first |
-| `SettingsEndpointTests.A_row_that_breaks_the_rule_is_shown_as_not_used` | a row with a model that is not offered leaves the reviewer the values of its default, with the id and the time of the row and the sentence of the refusal |
-| `SettingsEndpointTests.A_save_stores_one_row_for_each_changed_role` | a save of the writer with another budget and of the sweep with its values in force answers 204 and stores one row, of the writer, which the route of the settings shows with its id as `basis` |
-| `SettingsEndpointTests.A_refused_value_stores_nothing` | a broken or missing value of the writer gets 400 with its sentence, and the valid change of the reviewer before it is not stored either |
-| `SettingsEndpointTests.A_body_that_no_page_sends_is_refused` | `{}`, an empty list, the role `checks` and the writer twice get 400 and write nothing |
-| `SettingsEndpointTests.A_save_before_the_worker_recorded_its_values_is_refused` | on a database without defaults a save gets 409 and writes nothing |
-| `SettingsEndpointTests.A_save_from_an_old_page_is_refused` | a save with a null `basis` for a role that has a row gets 409, and that row stays the only one |
-| `SettingsEndpointTests.The_same_save_sent_twice_stores_one_row` | both sends answer 204, and one row is stored |
-| `SettingsEndpointTests.The_model_of_the_file_is_taken_though_no_list_offers_it` | a model that only the default of the writer names is stored |
-| `SettingsEndpointTests.A_save_replaces_a_row_that_is_not_used` | a save of the values in force over a row that breaks the rule stores a second row, and the route of the settings shows no refusal |
-| `SettingsEndpointTests.The_origin_rule_holds_for_the_settings_route` | a save with the origin of the panel stores a row, and one with a foreign origin gets 403 and stores none |
-| `NightRunLimitTests.The_floor_holds_without_values` | without values of the night roles the limit is the lower bound of 30 minutes |
-| `NightRunLimitTests.A_longer_time_limit_of_a_night_role_wins` | the limit is 60 minutes with a sweep of 3600 seconds and a triage of 1200, and 120 minutes once the triage has 7200 |
-| `NightRunLimitTests.A_shorter_time_limit_leaves_the_floor` | with 60 seconds for both the limit stays 30 minutes |
-| `SettingsEndpointTests.A_raised_time_limit_keeps_a_night_from_reading_as_interrupted` | a night without an outcome whose window ended an hour ago is interrupted, and no longer once a row gives the sweep 7200 seconds. `/api/now`, `/api/agents`, `/api/tasks/{key}` and `/api/runs/{id}` then answer 200, the last two for a stored task and its run |
-| `RoleWordsTests.Every_run_kind_has_the_role_word_of_its_agent_role` | the word that the pages give a run kind is the stored word of its agent role |
-| `AgentDocumentEndpointTests.A_kept_document_is_served_with_its_pictures` | the document route answers the text and the name of the picture, and the picture route the bytes as `image/png` with `nosniff` and `Cross-Origin-Resource-Policy: same-origin` |
-| `AgentDocumentEndpointTests.A_document_that_was_not_kept_is_not_served` | both routes answer 404 for a run whose `document` is null or `linked`, although the copy is there, and the 404 of the picture route carries the resource policy |
-| `AgentDocumentEndpointTests.Only_a_picture_name_is_served` | another ending, upper case, the text, the record and two encoded ways out of the folder get 404 with the resource policy |
-| `AgentDocumentEndpointTests.A_file_that_is_no_picture_is_not_served` | a text file under the name of a picture gets 404 with the resource policy, and so does a link to a PNG outside the copy |
-| `AgentDocumentEndpointTests.A_run_that_does_not_exist_is_not_found` | a word that is no run id and a run id without a row get 404 on both routes, on the picture route with the resource policy |
-| `AgentDocumentEndpointTests.The_handoff_folder_is_never_served` | a run whose files stand only under `handoff` gets 404 on both routes, on the picture route with the resource policy |
-| `ConversationNotesTests.A_run_without_a_document_gives_no_note` | two notes of CADE and a run without a document give the two notes alone |
-| `ConversationNotesTests.A_note_of_an_agent_stands_before_the_first_later_note` | the note of an agent has the time at which its run ended and stands before the first later note of CADE, or at the end |
-| `ConversationNotesTests.The_order_of_the_other_notes_is_kept` | two notes of CADE whose times run backwards keep their order, behind the note of the agent |
-
-The tests of the host, `CommandEndpointTests`, `TimelineAnswerTests`, `AgentDocumentEndpointTests`,
-`RepositoriesEndpointTests`, `ItemActionEndpointTests`, `SettingsEndpointTests` and the last of the
-`StatisticsAnswerTests` in the table start a panel through `PanelFixture` in `tests/Cade.Tests/Support/Panel/` on a free
-port with a trial database. The other `StatisticsAnswerTests` call `StatisticsEndpoints.StatisticsAsync` on a trial
-database with a `FixedClock`, because the panel runs on the clock of the system. All of them need `cade-postgres` and
-carry the Postgres trait. `CommandOfferTests`, `ItemOfferTests`, `ConversationNotesTests`, `RoleWordsTests` and
-`NightRunLimitTests` need no database. The fixture passes `urls` and `preferHostingUrls` that would move the listener,
-so every test with it depends on `PreferHostingUrls(false)`. The fixture names no broker, so no test of the panel draws
-a live run. No test covers an answer that has started or a request that the browser ends, which would need a route made
-for the test.
-
-The client has no tests. CI builds it, see [Testing](testing.md#the-client-of-the-panel).
+The tests of the panel are in `tests/Cade.Tests/Panel/`, those of its queries in
+`tests/Cade.Tests/Adapters/Postgres/Panel/` and those of the rule for a live run in
+`tests/Cade.Tests/Application/Panel/LiveView/`. The tests of the host and of the routes start a panel through
+`PanelFixture` in `tests/Cade.Tests/Support/Panel/` on a free port with a trial database. They and the tests of the
+queries carry the `Postgres` trait, while the tests of the rules of the answers and of a live run need no database. The
+tests of the sums of the Statistics page call `StatisticsEndpoints.StatisticsAsync` with a `FixedClock`, because the
+panel runs on the clock of the system. The fixture passes `urls` and `preferHostingUrls` that would move the listener,
+so every test with it depends on `PreferHostingUrls(false)`, and it names no broker, so no test of the panel draws a
+live run. No test covers an answer that has started or a request that the browser ends, and the client has no tests, so
+CI only [builds it](testing.md#the-client-of-the-panel).
