@@ -19,6 +19,29 @@ namespace Cade.Tests.Domain;
 public sealed class EnumNamesTests
 {
     [Fact]
+    public void Every_value_has_its_snake_case_name_and_reads_back()
+    {
+        var tables = new[] { typeof(TaskState).Assembly, typeof(OutboxActionType).Assembly }
+            .SelectMany(assembly => assembly.GetTypes())
+            .Where(type => type.Name.EndsWith("Names", StringComparison.Ordinal) && type.GetMethod("Parse") is not null)
+            .ToList();
+
+        Assert.NotEmpty(tables);
+        foreach (var table in tables)
+        {
+            var parse = table.GetMethod("Parse")!;
+            var name = table.GetMethod("Name", [parse.ReturnType])!;
+            foreach (var value in Enum.GetValues(parse.ReturnType))
+            {
+                var text = Assert.IsType<string>(name.Invoke(null, [value]));
+
+                Assert.Equal((table, SnakeCase($"{value}")), (table, text));
+                Assert.Equal(value, parse.Invoke(null, [text]));
+            }
+        }
+    }
+
+    [Fact]
     public void Task_state_names_round_trip()
     {
         Assert.All(Enum.GetValues<TaskState>(), state => Assert.Equal(state, TaskStateNames.Parse(TaskStateNames.Name(state))));
@@ -351,6 +374,9 @@ public sealed class EnumNamesTests
         Assert.False(JobOutcomeNames.TryParse("bogus", out _));
         Assert.False(JobProgressNames.TryParse("bogus", out _));
     }
+
+    private static string SnakeCase(string word) =>
+        JsonNamingPolicy.SnakeCaseLower.ConvertName(word.Replace("GitHub", "Github", StringComparison.Ordinal));
 
     private static IEnumerable<string?> SchemaNames(JsonElement properties, string field) =>
         properties.GetProperty(field).GetProperty("enum").EnumerateArray().Select(name => name.GetString());
