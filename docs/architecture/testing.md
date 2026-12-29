@@ -603,13 +603,13 @@ The job `Tests` does these steps in order.
 | `node --check` on `cade-check` and `read-command.js` | a syntax error in either fails the job before it builds anything |
 | `jq empty` on the eight JSON files | a broken JSON file fails the job before it builds anything |
 | `actions/setup-dotnet` for `10.0.x` | the SDK |
+| `dotnet build` in the background | restores and builds the solution while the next steps run, and any warning fails the build |
 | `actions/setup-node` for Node `26`, with the npm cache keyed by `src/Cade.Panel/Client/package-lock.json` | Node for the client of the panel |
 | `npm ci` and `npm run build` in `src/Cade.Panel/Client`, with `NG_CLI_ANALYTICS` set to `false` | installs what the lock file pins and builds the client, so a type error in a template fails the job |
 | three `git grep` searches of the client sources | the job fails when they set HTML, name an `http` or `https` address other than the namespace of SVG, or turn a text into markup or code through `DOMParser`, `createContextualFragment`, `srcdoc`, `document.write`, `new Function` or `eval` |
 | write `~/.config/cade/postgres.env` | a random `POSTGRES_PASSWORD` from `openssl rand -hex 24` with mode 600, which compose and the Postgres tests read |
 | `docker compose -f deploy/compose.yaml -f deploy/compose.ci.yaml up -d --wait cade-postgres` | starts the database and returns when it is healthy |
-| `dotnet restore` | downloads the packages |
-| `dotnet build --no-restore` | builds the solution, and any warning fails the job |
+| `wait` for the build | a build that failed fails the job here |
 | `dotnet test --no-build --filter-not-trait "Category=Docker"` | runs the tests that need no container of their own |
 
 The job `Sandbox tests` does these.
@@ -617,14 +617,15 @@ The job `Sandbox tests` does these.
 | Step | Why |
 |---|---|
 | `actions/checkout`, `actions/setup-dotnet` | as in `Tests` |
+| `dotnet build` in the background | as in `Tests`, while the next steps make the images |
 | `scripts/find-sandbox-tools.sh` | looks up the [published tools](sandbox-image.md#the-published-tools) of the sandbox image, so the next step does not compile tmux again |
 | `scripts/build-sandbox-image.sh` | builds `cade/sandbox:2.1.356`, on top of the published tools when they were found |
 | `scripts/verify-sandbox-image.sh` | runs the checks on the image, such as the managed settings and the push hook |
 | `scripts/build-test-images.sh` | pulls `alpine` and `curl`, then builds `cade/fake-claude:test` from the sandbox image |
+| `wait` for the build | as in `Tests`. The egress check comes after it, because its time limits are short and a build keeps the processors busy |
 | write `~/.config/cade/postgres.env` | as in `Tests` |
 | `docker compose -f deploy/compose.yaml -f deploy/compose.ci.yaml up -d --wait` | starts the proxy and the database and returns when both are healthy |
 | `scripts/check-egress.sh` | creates a probe run network and checks that it reaches only the allowlisted hosts |
-| `dotnet restore`, `dotnet build --no-restore` | as in `Tests` |
 | `dotnet test --no-build --filter-trait "Category=Docker"` | runs the Docker tests |
 
 The third job, `Publish the sandbox tools`, runs only on `main`, when both jobs passed and `Sandbox tests` found no
