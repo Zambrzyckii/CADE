@@ -14,3 +14,11 @@
 .option.active { background: var(--rule); color: var(--paper); }
 .option[aria-selected="true"] { color: var(--paper); }
 .option[aria-selected="true"]::after { content: ""; width: 6px; height: 11px; margin: -3px 3px 0 0; border: solid; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.stepper { position: relative; display: inline-flex; }
+.field.stepped { width: 112px; padding-right: 32px; appearance: textfield; }
+.stepped::-webkit-inner-spin-button { display: none; }
+.steps { position: absolute; inset: 1px 1px 1px auto; display: grid; width: 26px; }
+.steps button { display: grid; place-items: center; color: var(--faint); transition: color .2s; }
+.steps button:hover { color: var(--paper); }
+.steps button::before { content: ""; width: 6px; height: 6px; margin-top: 5px; border: solid; border-width: 1.5px 0 0 1.5px; transform: rotate(45deg); }
+.steps button + button::before { margin: 0 0 5px; transform: rotate(225deg); }

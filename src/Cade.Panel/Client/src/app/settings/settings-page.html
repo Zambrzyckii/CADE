@@ -46,48 +46,30 @@
                   (changed)="type(row.settings, 'effort', $event)" />
               </td>
               <td>
-                <span class="amount">
-                  <input
-                    #turns
-                    class="field num"
-                    type="number"
-                    min="1"
-                    step="1"
-                    [attr.aria-label]="row.labels.turns"
-                    [value]="row.turns"
-                    [disabled]="sending()"
-                    (input)="type(row.settings, 'maxTurns', turns.value)" />
-                </span>
+                <cade-amount
+                  [label]="row.labels.turns"
+                  [value]="row.turns"
+                  [step]="1"
+                  [disabled]="sending()"
+                  (changed)="type(row.settings, 'maxTurns', $event)" />
               </td>
               <td>
-                <span class="amount">
-                  <input
-                    #budget
-                    class="field num"
-                    type="number"
-                    min="0.5"
-                    step="0.5"
-                    [attr.aria-label]="row.labels.budget"
-                    [value]="row.budget"
-                    [disabled]="sending()"
-                    (input)="type(row.settings, 'maxBudgetUsd', budget.value)" />
-                  <span class="label">{{ units.money }}</span>
-                </span>
+                <cade-amount
+                  [label]="row.labels.budget"
+                  [value]="row.budget"
+                  [step]="0.5"
+                  [unit]="units.money"
+                  [disabled]="sending()"
+                  (changed)="type(row.settings, 'maxBudgetUsd', $event)" />
               </td>
               <td>
-                <span class="amount">
-                  <input
-                    #minutes
-                    class="field num"
-                    type="number"
-                    min="1"
-                    step="1"
-                    [attr.aria-label]="row.labels.timeLimit"
-                    [value]="row.minutes"
-                    [disabled]="sending()"
-                    (input)="type(row.settings, 'minutes', minutes.value)" />
-                  <span class="label">{{ units.time }}</span>
-                </span>
+                <cade-amount
+                  [label]="row.labels.timeLimit"
+                  [value]="row.minutes"
+                  [step]="1"
+                  [unit]="units.time"
+                  [disabled]="sending()"
+                  (changed)="type(row.settings, 'minutes', $event)" />
               </td>
             </tr>
           }
