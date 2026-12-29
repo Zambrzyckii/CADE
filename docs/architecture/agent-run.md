@@ -430,9 +430,9 @@ and no sidecar. It still has the run network, the proxy and the read-only harnes
 | Finished cleanly without a verdict, or with one that breaks the schema | `AgentFailed`, with the error `the reviewer returned no verdict` |
 | Finished cleanly with a verdict | `Reviewed`, a success that keeps no workspace and no git directory |
 
-The verdict is in `AgentTelemetry.Verdict`. `ProvenanceFactory` stores the model of the `Cade:Review` profile of
-`AgentProfileOptions` as the model of a review run when the session reported none, so a review run that fails before
-the init line does not show the model of the agent.
+The verdict is in `AgentTelemetry.Verdict`. When the session reported no model, `ProvenanceFactory` stores the model of
+the profile that the run started with, so a review run that fails before the init line records the model that CADE asked
+for and not one that the agent reported.
 
 ### Plan runs
 
@@ -709,9 +709,10 @@ follow-up run can end with it. `Planned`, `Swept` and `Triaged` belong to other 
 ### Adding a run kind
 
 `ImplementKind`, `FixKind`, `ReviewKind`, `PlanKind`, `SweepKind` and `TriageKind` are six instances of one template. A
-`RunKindDefinition` names its `RunKind`, its options section, its `RunKindShape` and its steps, and the request case it serves gives its `Sequence` and
-its `Origin`. `RunService`, `RunPipeline`, `RunPreparation`, `ProvenanceFactory`, `AgentRunner`, `CreateWorkspaceStep`
-and `HarnessPreflight` read these members and switch on no request type and no run kind.
+`RunKindDefinition` names its `RunKind`, its `RunKindShape` and its steps. Its `Role` follows from the kind through
+`AgentRoles.Of`, and the request case it serves gives its `Sequence` and its `Origin`. `RunService`, `NightRuns`,
+`RunPipeline`, `RunPreparation`, `AgentRunner`, `CreateWorkspaceStep` and `HarnessPreflight` read these members and switch
+on no request type and no run kind.
 
 | Member of `RunKindShape` | Meaning | `ImplementKind`, `FixKind` | `ReviewKind` | `PlanKind` | `SweepKind` | `TriageKind` |
 |---|---|---|---|---|---|---|
@@ -738,6 +739,8 @@ has `src/Cade.Application/Runs/Kinds/Triage/` with `TriageRequest` and `TriagePr
 | Folder `src/Cade.Application/Runs/Kinds/<Kind>/` with the definition, its request, its input and its prompt values. The definition names its shape and its steps, and the request gives its `Origin`, its `Sequence` when it counts rounds and its `Job` when a job owns the kind. The request of a task takes the `Lease` and overrides `Attempt` | `src/Cade.Application/Runs/Kinds/` |
 | `AddRunKind<TKind>()` line in `AddRunFlow` | `src/Cade.Application/ApplicationServiceCollectionExtensions.cs`, and the count of definitions in `RunPipelineTests.Fix_and_review_lists_are_registered` |
 | `AgentProfileOptions.<Kind>SectionName` and the entry in `SectionNames`, the section in `appsettings.json`, the row in `docs/operations/configuration.md` | `src/Cade.Application/Agents/AgentProfileOptions.cs`, `src/Cade.Worker/appsettings.json`, `docs/operations/configuration.md` |
+| The arm of `AgentRoles.Of` that gives the kind its role | `src/Cade.Application/Agents/AgentRoles.cs`, with `AgentRolesTests` in `tests/Cade.Tests/Application/Agents/` |
+| For a new role, the member of `AgentRole`, its word in `AgentRoleNames`, its arm in `AgentRoles.SectionOf`, and a migration that widens the `check` of `role_settings` and of `role_defaults` | `src/Cade.Application/Agents/` and `src/Cade.Adapters.Postgres/Migrations/`, with the round trips in `tests/Cade.Tests/Domain/EnumNamesTests.cs` |
 | `PromptKind` value and its line in `HarnessLayout.PromptTemplateFile`, the template `harness/prompts/<kind>.md`, a case in `HarnessTemplatesTests` | `src/Cade.Application/Prompts/PromptKind.cs`, `src/Cade.Adapters.Local/Harness/HarnessLayout.cs`, `harness/prompts/`, `tests/Cade.Tests/Shared/HarnessTemplatesTests.cs` |
 | `harness/projects/<project>/<kind>-skill.md` for every project when the shape says `Required`, and for each project that wants the kind when it says `Optional` | `harness/projects/`. `HarnessPreflight` reads it before each intake pass, before the night of each repository and in `cade enqueue` |
 | `AnswerKind` value and its lines in `StructuredAnswers`, the schema and the reader, and a Domain type of the answer that implements `IStructuredAnswer` as `ReviewVerdict` does, when the kind answers | `src/Cade.Application/Agents/AnswerKind.cs`, `src/Cade.Adapters.ClaudeCode/Answers/`, `IStructuredAnswer` in `src/Cade.Domain/Agents/` |
@@ -749,16 +752,21 @@ has `src/Cade.Application/Runs/Kinds/Triage/` with `TriageRequest` and `TriagePr
 
 ## Configuration
 
-`AgentProfileOptions` in `src/Cade.Application/Agents/` holds the settings that are the same for every run of one
-agent profile. It is bound once as named options for each section in `AgentProfileOptions.SectionNames`, under
-`Cade:Agent` for the agent, under `Cade:Review` for the reviewer, under `Cade:Plan` for the planner, under `Cade:Sweep`
-for the sweep and under `Cade:Triage` for the triage, and the options name of each profile is its section, held by
-`AgentProfileOptions.AgentSectionName`, `ReviewSectionName`, `PlanSectionName`, `SweepSectionName` and `TriageSectionName`.
-A reader resolves a profile with `IOptionsMonitor<AgentProfileOptions>.Get(<section>)`.
-`RunService` does it once per run with the `OptionsName` of the `RunKindDefinition` that serves the request, and
-`ProfileFrom` of that definition turns the options into the `AgentProfile` that `RunContext.Profile` carries to the steps.
-`ProfileFrom` takes the answer kind of the profile from the shape of the definition. `ImplementKind` and `FixKind` turn
-the `Cade:Agent` profile into an `AgentProfile` that asks for no answer.
+`AgentProfileOptions` in `src/Cade.Application/Agents/` holds the default values of one agent role. It is bound once as
+named options for each section in `AgentProfileOptions.SectionNames`, under `Cade:Agent` for the agent, under
+`Cade:Review` for the reviewer, under `Cade:Plan` for the planner, under `Cade:Sweep` for the sweep and under
+`Cade:Triage` for the triage, and the options name of each profile is its section, held by
+`AgentProfileOptions.AgentSectionName`, `ReviewSectionName`, `PlanSectionName`, `SweepSectionName` and
+`TriageSectionName`. Only `RoleProfiles` in `src/Cade.Application/Agents/RoleSettings/` reads these options. Its
+`CurrentAsync` gives the five values of a role as a `RoleValues`, which are those of the newest stored row of the role
+when that row passes the rule, and else those of its section, see [Role settings](role-settings.md). A run takes its
+values once, before the span of the run starts and before `RunPreparation`, so it keeps them to its end. `RunService`
+asks with the `Role` of the `RunKindDefinition` that serves the request. For a run of a night `NightRuns` asks and hands
+the values to `RunService`, which then reads nothing again. `ProfileFrom` of the definition turns the values into the
+`AgentProfile` that `RunContext.Profile` carries to the steps. When the read fails, no run starts and the values of the
+file are not used instead, see [Failure modes](#failure-modes). `ProfileFrom` takes the answer kind of the profile from
+the shape of the definition. `ImplementKind` and `FixKind` turn the values of the writer into an `AgentProfile` that
+asks for no answer.
 
 | Field | Meaning |
 |---|---|
@@ -773,8 +781,8 @@ default, `medium`. It only warns about a level it does not know and goes on with
 `AgentProfileOptionsValidator` refuses such a level before the worker starts. A higher effort uses more tokens, so a run
 comes closer to its `MaxBudgetUsd`. The run record does not hold the level.
 
-The `Cade:Review` profile holds the same five settings for the reviewer. `ReviewKind` turns it into an
-`AgentProfile` whose `Answer` is `AnswerKind.Verdict`, which adds `--json-schema` to the command.
+The `Cade:Review` profile holds the same five settings for the reviewer. `ReviewKind` turns the values of the reviewer
+into an `AgentProfile` whose `Answer` is `AnswerKind.Verdict`, which adds `--json-schema` to the command.
 
 | Field | Default in `appsettings.json` |
 |---|---|
@@ -786,8 +794,8 @@ The `Cade:Review` profile holds the same five settings for the reviewer. `Review
 
 The reviewer reads one diff and has no files to explore, so it gets 15 turns and a budget of 1 USD, and its timeout is 600 seconds against 2400 for the agent.
 
-The `Cade:Plan` profile holds the same five settings for the planner. `PlanKind` turns it into an `AgentProfile` whose
-`Answer` is `AnswerKind.Split`, which adds `--json-schema` with `SplitSchema.Json` to the command.
+The `Cade:Plan` profile holds the same five settings for the planner. `PlanKind` turns the values of the planner into an
+`AgentProfile` whose `Answer` is `AnswerKind.Split`, which adds `--json-schema` with `SplitSchema.Json` to the command.
 
 | Field | Default in `appsettings.json` |
 |---|---|
@@ -800,8 +808,8 @@ The `Cade:Plan` profile holds the same five settings for the planner. `PlanKind`
 A split reads the repository and answers once, so the planner gets more turns than the reviewer's 15 and the agent's 30,
 which leaves room for a large repository.
 
-The `Cade:Sweep` profile holds the same five settings for the sweep. `SweepKind` turns it into an `AgentProfile` that asks
-for no answer.
+The `Cade:Sweep` profile holds the same five settings for the sweep. `SweepKind` turns the values of the sweep into an
+`AgentProfile` that asks for no answer.
 
 | Field | Default in `appsettings.json` |
 |---|---|
@@ -811,8 +819,8 @@ for no answer.
 | `MaxBudgetUsd` | 4 |
 | `TimeoutSeconds` | 1800 |
 
-The `Cade:Triage` profile holds the same five settings for the triage. `TriageKind` turns it into an `AgentProfile` whose
-`Answer` is `AnswerKind.Triage`, which adds `--json-schema` with `TriageSchema.Json` to the command.
+The `Cade:Triage` profile holds the same five settings for the triage. `TriageKind` turns the values of the triage into an
+`AgentProfile` whose `Answer` is `AnswerKind.Triage`, which adds `--json-schema` with `TriageSchema.Json` to the command.
 
 | Field | Default in `appsettings.json` |
 |---|---|
@@ -842,9 +850,8 @@ and `Events` (the `RunEventPublisher` of the run, see [Run events](run-events.md
 `AgentRunner.RunAsync(RunContext, HandoffLocation?, CancellationToken)` builds the request from the run context. It takes
 the kind from `Run.Kind`, the project from the `PreparedRun`, from its `VerificationRules`, and the profile from
 `RunContext.Profile`. That profile
-is built from the `Cade:Agent` instance of `AgentProfileOptions` for an implement or fix run, from the `Cade:Review`
-instance for a review run, from the `Cade:Plan` instance for a plan run, from the `Cade:Sweep` instance for a sweep run and
-from the `Cade:Triage` instance for a triage run. `RunContext.Shape` is the `RunKindShape` of the definition that serves the request, which
+is built from the values of the writer for an implement or fix run, of the reviewer for a review run, of the planner for a
+plan run, of the sweep role for a sweep run and of the triage role for a triage run. `RunContext.Shape` is the `RunKindShape` of the definition that serves the request, which
 `RunService` puts on the context. When `Shape.Workspace` is `true` the run takes the workspace from
 `RunContext.Workspace`, which throws when no earlier step attached one, and otherwise it gets none. When
 `Shape.Sidecars` is `true` it takes the sidecars from `PreparedRun.Sidecars`, and otherwise it gets none. The implement
@@ -868,6 +875,7 @@ validates all six sections when the host starts. The runs root of the output sto
 | The caller cancels | The container is removed, by name, and `OperationCanceledException` is thrown. |
 | The agent exits with a non-zero code | Not an error. `ExitCode` holds the code and `Finished` holds the result line when the agent printed one. |
 | The agent prints no result line | `Finished` is `null` and `FinishedCleanly` is `false`. |
+| The values of the role cannot be read for a run | `RunService` or `NightRuns` throws before the run starts, so there is no run id, no run directory and no record. The values of the file are not used instead, see [Role settings](role-settings.md#failure-modes). |
 | The removal of the container fails | The exception is thrown after a timeout and after a normal exit. It is swallowed while another exception is leaving, and that one reaches the caller. The swallowed one is logged as a warning with the sandbox name and the redacted message. |
 | The image is missing | `StartAsync` throws, as described in [Sandbox runtime](sandbox-runtime.md), and the exception reaches the caller. |
 | The run network cannot be created, for example because the proxy container does not exist | `RunAsync` throws before anything starts. The exception reaches the caller, and the run network is not left behind. |

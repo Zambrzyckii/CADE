@@ -14,6 +14,11 @@ paths are resolved, and the format of the secrets file. The settings of the work
 overridden with an environment variable that has the prefix `Cade__` and one `__` for each level, for example
 `Cade__Agent__MaxBudgetUsd=0.01`. This is the standard .NET configuration naming.
 
+The five values of a role section, which are `Model`, `Effort`, `MaxTurns`, `MaxBudgetUsd` and `TimeoutSeconds`, are the
+default of its role. A stored row of `role_settings` that passes the rule replaces all five for the runs that start after
+it was stored, see [Role settings](../architecture/role-settings.md#the-values-in-force). So a change of the file or of
+an environment variable does not reach the runs of a role that has such a row.
+
 | Key | Default | Meaning |
 |---|---|---|
 | `Cade:Agent:Model` | `claude-sonnet-5-6` | The model passed to `claude --model` |
@@ -89,10 +94,10 @@ change from 02:00 to 03:00, `02:30` means 03:00. A window that lies inside the s
 time that the change repeats means its second pass.
 
 The caps are checked before a run starts. A run that has started may pass `MaxCostUsdPerNight` by its own budget, which is
-`Cade:Sweep:MaxBudgetUsd` or `Cade:Triage:MaxBudgetUsd`, and it may end after the window closed. A run that reports no
-cost, because it timed out or died with the worker, counts with that whole budget. With the default budgets of 4 USD for a
-sweep and 2 USD for a triage, three runs add up to at most 12 USD, so the run cap ends a night first and the cost cap counts
-only when you raise `MaxRunsPerNight` or a budget.
+`Cade:Sweep:MaxBudgetUsd` or `Cade:Triage:MaxBudgetUsd` while the role has no stored row that passes the rule, and it may
+end after the window closed. A run that reports no cost, because it timed out or died with the worker, counts with that
+whole budget. With the default budgets of 4 USD for a sweep and 2 USD for a triage, three runs add up to at most 12 USD,
+so the run cap ends a night first and the cost cap counts only when you raise `MaxRunsPerNight` or a budget.
 
 The section `Logging` is the standard .NET logging configuration. The default level is `Information`, and
 `Microsoft` is `Warning`. `Logging:Console:FormatterName` is `simple`, and the formatter option `IncludeScopes` is

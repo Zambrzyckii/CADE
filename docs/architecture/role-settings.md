@@ -6,8 +6,8 @@ Every run of an agent has five values, which are a model, an effort level, a num
 They belong to the role of the run, and the file of the worker gives them for each of the five roles, see
 [Configuration](../operations/configuration.md#validation). CADE can also store them in its database through the port
 `IRoleSettingsStore` in `src/Cade.Application/Ports/Runs/IRoleSettingsStore.cs`. The worker writes the values of its
-file there at every start. No run reads a stored row yet, so every run takes its values from the file. No part of the
-panel calls the port.
+file there at every start. A run takes the newest row of its role when the row passes the rule, and else the values of
+the file. No part of the panel calls the port, and nothing in CADE stores a row yet.
 
 ## How it works
 
@@ -75,7 +75,22 @@ file names another model.
 options, and `AddCadeApplication` registers it. `CurrentAsync` asks the store for the newest row of the role and returns
 the values that hold by `ValuesInForce.Between`. For a row that breaks the rule it first logs the warning
 `StoredRowRefused` with the id of the row, the word of the role and the key and the clause of the first broken value. It
-does not catch an exception of the store. No run calls `CurrentAsync` yet.
+does not catch an exception of the store. `RunService` and `NightRuns` are its callers.
+
+### A run
+
+`RunService` in `src/Cade.Application/Runs/RunService.cs` has two entries. The first takes a `RunRequest`. It finds the
+definition of the request, asks `CurrentAsync` for the values of its `Role` and calls the second. The second takes the
+request and the values and runs them. The values are read once, before the span of the run starts and before
+`RunPreparation`, and `RunContext.Profile` carries them to every step. So a row that is stored while a run works changes
+nothing in it. A fix run and a review run of the same task are runs of their own, so each reads again.
+
+### A night
+
+`NightRuns` in `src/Cade.Application/Night/JobRuns/NightRuns.cs` asks `CurrentAsync` once for each run of a job. It
+reserves the budget of those values with `IJobLedger.RecordRunStartAsync` and hands the same values to the second entry
+of `RunService`. So the reserved amount and the budget of the run are the same number, whatever is stored in between, see
+[Worker](worker.md#night-loop).
 
 ### The start of the worker
 
@@ -130,6 +145,8 @@ wait, and lets a plain read pass.
 |---|---|
 | No connection to the database can be opened | The store throws `TransientException`, see [Database](database.md#failure-modes) |
 | A stored row breaks the rule | `CurrentAsync` logs one warning and returns the values of the file |
+| The values cannot be read for a run of a task | No run starts and the values of the file are not used instead. A `TransientException` puts the task back into the queue. An exception that is no `EnvironmentException`, such as a failed query, does the same before an agent of the attempt started and sends the task to `needs_human` after that, as for a review or a fix run, see [Task pipeline](task-pipeline.md#the-error-handler) |
+| The values cannot be read for a run of a night | No run starts and nothing is reserved. The job ends `failed` with the message, see [Worker](worker.md#failure-modes) |
 | The values of the file cannot be recorded at the start of the worker | The start fails as a failed migration does, so no loop and no sweep runs, see [Worker](worker.md#failure-modes) |
 | A stored row holds a word that `AgentRoleNames` does not know, which the `check` constraints of the two tables refuse | The read throws `StoredDataException` with the table and the key of the row |
 
@@ -172,3 +189,8 @@ The other tests of this page need no service.
 | `ValuesInForceTests.A_row_that_passes_the_rule_holds` | a valid row gives its five values |
 | `ValuesInForceTests.A_row_that_breaks_the_rule_leaves_the_file` | a row with a budget of 5000 is refused with its broken key, and the values of the file hold |
 | `ValuesInForceTests.A_row_with_the_model_of_the_file_holds` | a row holds with a model that only the file names |
+| `ProvenanceFactoryTests.Model_falls_back_to_the_model_of_the_profile` | the record of a run takes the model of its profile when the session reported none |
+| `RunPreparationTests.Implement_kind_definition`, `Fix_kind_definition_serves_fix_and_continue`, `Review_kind_definition` | each kind has its role and builds its profile from the values of the section of that role |
+| `RunScenarioTests.A_run_takes_the_five_values_of_the_newest_row` | the command of the sandbox holds the model, the effort, the turns and the budget of the row, and the run ends by the time limit of the row |
+| `RunScenarioTests.A_row_that_breaks_the_rule_leaves_the_values_of_the_file` | a row with a model that is not offered gives the command of the sandbox the model, the turns and the budget of the file |
+| `NightRunsTests.A_night_reserves_the_budget_that_its_run_gets` | a newer row stored after the reservation changes neither the budget of the run nor the budget of the recorded cost |

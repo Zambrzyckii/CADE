@@ -20,8 +20,8 @@ command queries read `tasks`, `issues`, `outbox_actions` and `owner_commands` an
 `repository_labels` and `repository_items`, see [Repository copy](repository-copy.md). The repository copy queries read
 those three tables with `issues`, `tasks`, `findings`, `decisions` and `outbox_actions` and never write, see
 [The read port](repository-copy.md#the-read-port). The role settings store writes `role_settings` and `role_defaults`,
-see [Role settings](role-settings.md). At this commit its one caller is the start of the worker, which writes
-`role_defaults`.
+see [Role settings](role-settings.md). The start of the worker writes `role_defaults`, and the values of a run are read
+from `role_settings` through `FindNewestAsync`. No part of CADE calls `RecordAsync` yet.
 `PostgresOutboxStore` locks a row of `repository_items` when it stores an action of an item, see
 [Outbox](outbox.md#actions-of-an-item).
 The panel itself writes only through
@@ -409,7 +409,7 @@ for a run and `NightLoop` the others, see [Worker](worker.md#night-loop).
 | `EndInterruptedAsync` | `outcome` `failed`, `reason` and `finished_at` of every row without an outcome, whatever its night, at the start of each tick. It returns the repository and the night of each |
 | `OpenAsync` | inserts the row with `kind`, `repo`, `night`, `window_start` and `window_end` before anything else of the night happens. When the pair of `repo` and `night` has a row, it changes nothing and returns null |
 | `RecordGateAsync` | `gate`, once the self-start gate was checked |
-| `RecordRunStartAsync` | adds 1 to `runs_started` and the budget of the run to `cost_usd`, right before the run |
+| `RecordRunStartAsync` | adds 1 to `runs_started` and the budget of the values that `NightRuns` hands to the run to `cost_usd`, right before the run |
 | `RecordRunCostAsync` | replaces that budget in `cost_usd` with the cost of the run, after a run that reported one or did not start |
 | `RecordProgressAsync` | `progress` and `findings_waiting`, after every sweep and after a triage that ended as it should. A sweep that did not end as it should leaves `progress` at `none`. A number that could not be read leaves `findings_waiting` as it is |
 | `FinishAsync` | `outcome`, `reason` and `finished_at`. It keeps `progress` |

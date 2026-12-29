@@ -135,7 +135,8 @@ of the code.
 
 1. `RunningStage` builds an `ImplementRequest` from the claimed task, or a `ContinueRequest` when the task continues an
    open pull request. `cade enqueue` read the task file with `TaskFile.Read`
-   and parsed the repository and the base branch when the task was queued, so a run reads no task file.
+   and parsed the repository and the base branch when the task was queued, so a run reads no task file. `RunService`
+   then reads the values of the role of the request once, see [Role settings](role-settings.md#a-run).
 2. `RunPreparation.PrepareAsync` loads the secrets file, loads `harness/projects/<project>/CLAUDE.md`,
    `verifiers.json` and `sidecars.json` of the same folder, resolves the `RunKindDefinition` that serves the request, loads
    the prompt template of its `PromptKind` and, for a review, `review-skill.md`, for a plan, `plan-skill.md` or, for a sweep, `sweep-skill.md`, renders the prompt, reads the harness
@@ -348,7 +349,7 @@ the real `RunService`, the real Local adapters and a `ScriptedSandboxRuntime`, s
 | `Fix_request_renders_the_fix_template`, `Review_request_renders_the_review_template_with_the_review_skill` | `RunPreparation` renders the template of the request with its input |
 | `Continuation_without_a_request_renders_as_today` | a continuation whose request is null renders the same prompt as one with an empty request, the owner's ask for a new attempt |
 | `Broken_template_fails_before_the_run_exists`, `Prompt_over_the_argument_limit_fails_before_the_run_exists` | an unknown placeholder throws `InvalidInputException` and a prompt over 120 000 bytes gives `RunPreparationResult.OversizedPrompt`, no container starts and `<DataRoot>/runs` stays empty |
-| `Implement_kind_definition`, `Fix_kind_definition_serves_fix_and_continue`, `Review_kind_definition` | the registered definition that serves each request records `Implement`, `Fix` or `Review`, names the `Cade:Agent` or `Cade:Review` profile, builds from those options an `AgentProfile` that asks for a verdict only in a review run, gives the `PromptKind` of the request and holds its steps. A `FixRequest` and a `ContinueRequest` resolve to one `FixKind`, which holds the step list of `ImplementKind` itself |
+| `Implement_kind_definition`, `Fix_kind_definition_serves_fix_and_continue`, `Review_kind_definition` | the registered definition that serves each request records `Implement`, `Fix` or `Review`, has the writer or the reviewer role, builds from the values of its section an `AgentProfile` that asks for a verdict only in a review run, gives the `PromptKind` of the request and holds its steps. A `FixRequest` and a `ContinueRequest` resolve to one `FixKind`, which holds the step list of `ImplementKind` itself |
 | `A_run_whose_agent_edits_the_readme_commits_it_and_keeps_its_git_directory` | the outcome is `Committed`, no draft goes out, the remote has no agent branch, the git directory of the run holds `agent/<id>` with one commit over the base commit by the given author, the saved record reads back equal to `record.json` at the returned path, the transcript has 5 lines and the workspace is gone |
 | `A_run_starts_its_sandbox_on_its_own_network_and_removes_it` | the started spec has the run network of the run and the role `Agent`, and the events are `create-network`, `start`, `remove` and `remove-network` in that order |
 | `A_run_mounts_its_handoff_folder_and_keeps_what_the_agent_wrote` | the started spec mounts `<DataRoot>/runs/<runId>/handoff`, and `IHandoffStore.Read` returns the handoff that the scripted agent wrote there |

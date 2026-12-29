@@ -272,8 +272,9 @@ outcome of a limit. A triage that passed the check just before the end of the wi
 | The runs started in this night are at `MaxRunsPerNight`, or their cost is at `MaxCostUsdPerNight` | `cap_reached`, with the key of the cap in the reason |
 
 The caps count what was started and not what was recorded. `NightRuns` in `src/Cade.Application/Night/JobRuns/NightRuns.cs` starts
-both kinds of run. Right before a run it adds one run and the whole budget of the kind, `Cade:Sweep:MaxBudgetUsd` or
-`Cade:Triage:MaxBudgetUsd`, to `runs_started` and `cost_usd` of the job, and nothing runs when that write fails. After the
+both kinds of run. It asks once for the values of the role of the run, see [Role settings](role-settings.md#a-night).
+Right before the run it adds one run and the whole budget of those values to `runs_started` and `cost_usd` of the job,
+and it hands the same values to `RunService`. Nothing runs when the read or that write fails. After the
 run it replaces the budget with the cost that the run reported. When that second write fails, it logs a warning and the
 night goes on, so what the run has paid for is still stored.
 
@@ -425,6 +426,7 @@ What a clock change does to the window is in [Configuration](../operations/confi
 | The night of one repository throws, for example because GitHub cannot list its issues | The error is logged with the secrets redacted, the job ends `failed` with the message, and the next repository has its night |
 | The worker stops or dies during a night | The job stays without an outcome until the next tick of a worker, which ends it as `failed`, whenever that is. The repository is not swept again before the next night, and the run that was up counts toward the caps with its budget |
 | The outcome of a job cannot be written | The error is logged and the next repository has its night. The next tick finds the job without an outcome and ends it as interrupted |
+| The values of a role cannot be read for a run of a night | The run does not start, nothing is added to the job and the job ends `failed` with the message |
 | The start of a run cannot be written to the job | The run does not start and the job ends `failed` |
 | The cost of a run cannot be written to the job | A warning names the run kind and the job, with the secrets redacted. The budget stays on the job and counts toward the cost cap. The findings or the verdicts of the run are stored as usual |
 

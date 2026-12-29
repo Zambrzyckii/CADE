@@ -70,8 +70,8 @@ holds `LiveRuns`, and the folder `Panel/` holds the rows of `IPanelQueries`, see
 `Runs/Kinds/` holds `RunKindDefinition`, `RunKindShape`, `SkillNeed` and one sub-folder for each kind, where its
 definition stands beside its requests. The definitions are `ImplementKind` in `Implement/`, `FixKind` in `Fix/`, `ReviewKind` in
 `Review/`, `PlanKind` in `Plan/`, `SweepKind` in `Sweep/` and `TriageKind` in `Triage/`. A definition says which
-requests it serves, the `RunKind` its run records, the name of its `AgentProfileOptions` and the `AgentProfile` that
-`ProfileFrom` builds from them, its `RunKindShape`, its `PromptKind` and prompt values, and its steps. `FixKind` serves
+requests it serves, the `RunKind` its run records, the `Role` that follows from that kind and the `AgentProfile` that
+`ProfileFrom` builds from the values of the role, its `RunKindShape`, its `PromptKind` and prompt values, and its steps. `FixKind` serves
 both the `FixRequest` and the `ContinueRequest` and holds the step list of `ImplementKind`. The step order of a kind is
 written in one place, its definition. The folder `Night/JobRuns/` holds `JobSpecs`, which writes the spec of a run that
 a job owns, see [Agent run](agent-run.md#runs-of-a-job). `Night/Sweep/` holds `FindingsFile` and `FindingLine`, which
