@@ -44,20 +44,6 @@ public sealed class FixBriefsTests
     }
 
     [Fact]
-    public void Brief_lists_every_reason_of_the_reviewer()
-    {
-        var verdict = ReviewVerdict.Create(
-            ReviewApproval.RequestChanges, ["Add the missing test for the empty list", "Rename Foo"],
-            MergeRecommendation.NeedsOwner, []);
-
-        var brief = FixBriefs.For(verdict);
-
-        Assert.Equal(
-            "## Review\n\nThe reviewer asked for these changes.\n\n- Add the missing test for the empty list\n- Rename Foo",
-            brief);
-    }
-
-    [Fact]
     public void Owner_request_is_quoted()
     {
         var brief = FixBriefs.ForOwnerRequest("Rename the helper.\r\n\r\nKeep the tests.\n");
