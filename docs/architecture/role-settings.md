@@ -7,7 +7,8 @@ They belong to the role of the run, and the file of the worker gives them for ea
 [Configuration](../operations/configuration.md#validation). CADE can also store them in its database through the port
 `IRoleSettingsStore` in `src/Cade.Application/Ports/Runs/IRoleSettingsStore.cs`. The worker writes the values of its
 file there at every start. A run takes the newest row of its role when the row passes the rule, and else the values of
-the file. No part of the panel calls the port, and nothing in CADE stores a row yet.
+the file. The panel reads through the port what it answers on
+[its route of the settings](panel.md#the-route-of-the-settings). Nothing in CADE stores a row yet.
 
 ## How it works
 
@@ -68,6 +69,9 @@ gives a role and the newest row of the role, and says which of them hold.
 
 A row may hold the model of the file although `OfferedModels` does not have it. Such a row is no longer used once the
 file names another model.
+
+The worker calls `Between` with the values of its options and the panel with those of `role_defaults`. So both apply
+the same rule, and [the panel](panel.md#the-route-of-the-settings) says for a `RowRefused` what the row breaks.
 
 ### The reader
 
@@ -170,6 +174,8 @@ carries the Postgres trait.
 | Test | What it proves |
 |---|---|
 | `Worker_records_the_values_of_its_file_before_its_loops_start` | the command `worker` on an empty database writes five rows of `role_defaults`, the reviewer's with the turns it was given, and no row of `role_settings` |
+
+The facts about what the panel answers are under [Tests of Panel](panel.md#tests).
 
 The other tests of this page need no service.
 

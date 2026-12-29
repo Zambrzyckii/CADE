@@ -21,7 +21,9 @@ command queries read `tasks`, `issues`, `outbox_actions` and `owner_commands` an
 those three tables with `issues`, `tasks`, `findings`, `decisions` and `outbox_actions` and never write, see
 [The read port](repository-copy.md#the-read-port). The role settings store writes `role_settings` and `role_defaults`,
 see [Role settings](role-settings.md). The start of the worker writes `role_defaults`, and the values of a run are read
-from `role_settings` through `FindNewestAsync`. No part of CADE calls `RecordAsync` yet.
+from `role_settings` through `FindNewestAsync`. The panel reads both tables through `ListDefaultsAsync`,
+`ListNewestAsync` and `ListChangesAsync`, see [Panel](panel.md#the-route-of-the-settings). No part of CADE calls
+`RecordAsync` yet.
 `PostgresOutboxStore` locks a row of `repository_items` when it stores an action of an item, see
 [Outbox](outbox.md#actions-of-an-item).
 The panel itself writes only through

@@ -10,8 +10,9 @@ owner, reads the run events into memory and serves a JSON API and a SignalR hub.
 of CADE, which is the port `IPanelQueries` in `src/Cade.Application/Ports/Panel/IPanelQueries.cs` and the ports
 `ISpanQueries`, `IStatisticsQueries`, `ICommandQueries` and `IRepositoryCopyQueries` beside it, what the five return,
 the queries in Postgres behind them and the rule that says which run is live. The document of an agent and its pictures
-are files of a run, which the panel reads through the port `IAgentDocumentStore`. Its client is an Angular application
-in `src/Cade.Panel/Client`.
+are files of a run, which the panel reads through the port `IAgentDocumentStore`. The settings of the agent roles come
+through the port `IRoleSettingsStore`, see [The route of the settings](#the-route-of-the-settings). Its client is an
+Angular application in `src/Cade.Panel/Client`.
 Its pages [Now](#the-page-now), [Decisions](#the-page-decisions), [Agents](#the-page-agents), [Night](#the-page-night),
 [Tasks](#the-page-tasks), [Repositories](#the-page-repositories) and [Statistics](#the-page-statistics) show what happens,
 what waits and how it went. The owner opens [a task](#the-page-of-a-task) and [a run](#the-page-of-a-run) from the first
@@ -1003,13 +1004,14 @@ died leaves the task in a leased state, and only the time of the lease tells.
 
 ### The API
 
-`PanelEndpoints` in `src/Cade.Panel/Api/PanelEndpoints.cs` maps these thirteen `GET` routes and three `POST` routes, which
+`PanelEndpoints` in `src/Cade.Panel/Api/PanelEndpoints.cs` maps these fourteen `GET` routes and three `POST` routes, which
 are the two of [Commands and the stop](#commands-and-the-stop) and the one of [Actions of an item](#actions-of-an-item).
 The handler of a `GET` route only reads. It is in the folder of its page
 under `src/Cade.Panel/Api/`, for example `NowEndpoints` in `Now/`. The two [routes of a document](#the-routes-of-a-document)
 and the three [routes of the repositories](#the-routes-of-the-repositories) belong to no page. `AgentDocumentEndpoints`
-in `AgentDocuments/` handles the first two and `RepositoriesEndpoints` in `Repositories/` the other three. The log in the
-table is the `RunEventLog`.
+in `AgentDocuments/` handles the first two and `RepositoriesEndpoints` in `Repositories/` the other three.
+`SettingsEndpoints` in `Settings/` handles the [route of the settings](#the-route-of-the-settings), which no page of the
+client asks for yet. The log in the table is the `RunEventLog`.
 
 | Route | Answers | Built from |
 |---|---|---|
@@ -1026,6 +1028,7 @@ table is the `RunEventLog`.
 | `/api/repositories` | the repositories that have a copy, see [The routes of the repositories](#the-routes-of-the-repositories) | `IRepositoryCopyQueries.ListRepositoriesAsync` and `ListWaitingAsync` |
 | `/api/repositories/{owner}/{name}/lists/{list}/{state}` | one list of one repository, or 404 | `ListRepositoriesAsync`, `ListItemsAsync` and `ListTasksAmongAsync` |
 | `/api/repositories/{owner}/{name}/items/{number}` | one item with its text, [what it takes](#what-an-item-takes) and its offer of commands, or 404 | `FindItemAsync`, `ListTasksAmongAsync`, `FindOpenMergeDecisionAsync` and the `LastSentAsync` of both `IRepositoryCopyQueries` and `ICommandQueries` |
+| `/api/settings` | the values of the five agent roles and their last changes, see [The route of the settings](#the-route-of-the-settings) | `ListDefaultsAsync`, `ListNewestAsync` and `ListChangesAsync` of `IRoleSettingsStore` |
 
 An answer is a record in a folder under `src/Cade.Panel/Api/` whose name ends in `Dto`, made of strings, numbers,
 booleans, dates and other such records. A name is written in camelCase and a time in ISO 8601 in UTC. A state, a kind
@@ -1108,6 +1111,34 @@ first, at most `RepositoriesEndpoints.ItemsListed`, which is 500. `cut` is true 
 All three routes answer 404 when `{owner}/{name}` is no `RepositoryId`. The route of a list also answers 404 for another
 word in `{list}` or `{state}` and for a repository without a copy. The route of an item answers 404 when the copy has no
 such item.
+
+### The route of the settings
+
+`/api/settings` answers the values that each agent role runs with, see [Role settings](role-settings.md), and
+`SettingsEndpoints` in `src/Cade.Panel/Api/Settings/` handles it. The route only reads.
+
+| Member | Meaning |
+|---|---|
+| `recorded` | True when the database holds the defaults of all five roles, which the worker [records at its start](role-settings.md#the-start-of-the-worker) |
+| `roles` | One entry for each role, in the order writer, reviewer, planner, sweep and triage. Empty while `recorded` is false |
+| `models` | `RoleValueChecks.OfferedModels` |
+| `efforts` | `RoleValueChecks.EffortLevels` |
+| `changes` | The last `SettingsWords.ChangesListed` rows of all roles, which is 20, the newest first |
+
+| Member of an entry of `roles` | Meaning |
+|---|---|
+| `role` | The stored word of the role, as `AgentRoleNames` gives it |
+| `model`, `effort`, `maxTurns`, `maxBudgetUsd`, `timeoutSeconds` | [The values in force](role-settings.md#the-values-in-force), from the default of the role and its newest row |
+| `basis`, `changedAt` | The id and the time of the newest row of the role, also when that row is not used. Null without a row |
+| `fileModel` | The model of the default of the role |
+| `refusal` | Null unless the newest row breaks [the rule](role-settings.md#the-rule). Then it is the sentence of the first broken value |
+
+The sentence of `refusal` reads `The {role}'s {noun} {rule}.`, such as
+`The reviewer's model must be one of the offered models.`. `{rule}` is the clause of the rule. The nouns are `model`,
+`effort`, `number of turns`, `budget in USD` and `time limit in seconds`, and `SettingsWords` holds them.
+
+An entry of `changes` is one stored row with `id`, `role`, the five values and `changedAt`. It holds the values as they
+are stored, also when the rule refuses them.
 
 ### Runs without a row
 
@@ -1651,6 +1682,11 @@ row of the decision, because the payload is the split that the run recorded.
 | `StatisticsAnswerTests.A_day_ends_at_midnight_of_the_zone` | a run at 23:30 UTC belongs to the day before in UTC and to the day itself in `Europe/Warsaw` |
 | `StatisticsAnswerTests.An_unknown_zone_counts_in_utc` | a zone that does not exist gives the slots and the totals of UTC |
 | `StatisticsAnswerTests.The_route_answers_a_period_and_knows_no_other` | `week` answers 200 with no run on an empty database, and `year` answers 404 |
+| `SettingsEndpointTests.Without_a_start_of_the_worker_no_role_is_shown` | on an empty database `recorded` is false and `roles` is empty, and `models` and `efforts` are still filled |
+| `SettingsEndpointTests.The_answer_shows_the_file_until_a_row_exists` | five roles come in their order, each with the values and the model of its default and no `basis`, `changedAt` or `refusal` |
+| `SettingsEndpointTests.The_answer_shows_the_newest_row_of_a_role` | the planner has the values, the id and the time of its second row and keeps the model of its default as `fileModel`, and `changes` holds both rows, the newest first |
+| `SettingsEndpointTests.A_row_that_breaks_the_rule_is_shown_as_not_used` | a row with a model that is not offered leaves the reviewer the values of its default, with the id and the time of the row and the sentence of the refusal |
+| `RoleWordsTests.Every_run_kind_has_the_role_word_of_its_agent_role` | the word that the pages give a run kind is the stored word of its agent role |
 | `AgentDocumentEndpointTests.A_kept_document_is_served_with_its_pictures` | the document route answers the text and the name of the picture, and the picture route the bytes as `image/png` with `nosniff` and `Cross-Origin-Resource-Policy: same-origin` |
 | `AgentDocumentEndpointTests.A_document_that_was_not_kept_is_not_served` | both routes answer 404 for a run whose `document` is null or `linked`, although the copy is there, and the 404 of the picture route carries the resource policy |
 | `AgentDocumentEndpointTests.Only_a_picture_name_is_served` | another ending, upper case, the text, the record and two encoded ways out of the folder get 404 with the resource policy |
@@ -1662,12 +1698,12 @@ row of the decision, because the payload is the split that the run recorded.
 | `ConversationNotesTests.The_order_of_the_other_notes_is_kept` | two notes of CADE whose times run backwards keep their order, behind the note of the agent |
 
 The tests of the host, `CommandEndpointTests`, `TimelineAnswerTests`, `AgentDocumentEndpointTests`,
-`RepositoriesEndpointTests`, `ItemActionEndpointTests` and the last of the `StatisticsAnswerTests` in the table start a
-panel through
+`RepositoriesEndpointTests`, `ItemActionEndpointTests`, `SettingsEndpointTests` and the last of the
+`StatisticsAnswerTests` in the table start a panel through
 `PanelFixture` in `tests/Cade.Tests/Support/Panel/` on a free port with a trial database. The other
 `StatisticsAnswerTests` call `StatisticsEndpoints.StatisticsAsync` on a trial database with a `FixedClock`, because the
 panel runs on the clock of the system. All of them need `cade-postgres` and carry the Postgres trait. `CommandOfferTests`,
-`ItemOfferTests` and `ConversationNotesTests` need no database. The fixture passes
+`ItemOfferTests`, `ConversationNotesTests` and `RoleWordsTests` need no database. The fixture passes
 `urls` and `preferHostingUrls` that would move the listener, so every test with it depends on `PreferHostingUrls(false)`.
 The fixture names no broker, so no test of the panel draws a live run. No test covers an answer that has started or a
 request that the browser ends, which would need a route made for the test.

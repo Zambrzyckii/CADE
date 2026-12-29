@@ -123,9 +123,10 @@ API, `GitHubLinks`, which belongs to no page, `Timelines`, which shapes the [tim
 attempt and of a night, `Commands`, which holds the two writes and the offer of commands, see
 [Commands and the stop](panel.md#commands-and-the-stop), `Repositories`, which holds the
 [routes of the repository copy](panel.md#the-routes-of-the-repositories), `ItemActions`, which holds what an item takes
-and the write of its [actions](panel.md#actions-of-an-item), and one folder for each page with its handlers and the records
-of its answers. The hub is in `Api/Runs`. It is an ASP.NET Core application and declares no package, because the framework
-comes with the runtime.
+and the write of its [actions](panel.md#actions-of-an-item), `Settings`, which holds the
+[route of the settings](panel.md#the-route-of-the-settings) of the agent roles, and one folder for each
+page with its handlers and the records of its answers. The hub is in `Api/Runs`. It is an ASP.NET Core application and
+declares no package, because the framework comes with the runtime.
 
 ### Module extensions
 
