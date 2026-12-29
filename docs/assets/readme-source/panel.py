@@ -3,15 +3,15 @@ from scenes import *  # noqa: F403
 
 # Seconds from the start of the attempt. The axis ends with the last delivery.
 TOTAL = 411
-STAGES = [("Agent", 0, 196, DUST), ("Checks", 196, 266, CHECKS), ("Review", 266, 392, DUST), ("Gate", 392, 393, DUST)]
+STAGES = [("Agent", 0, 168, DUST), ("Checks", 168, 254, CHECKS), ("Review", 254, 392, DUST), ("Gate", 392, 393, DUST)]
 DELIVERIES = [("Push", 396, 402), ("Pull request", 402, 405), ("Labels", 405, 407), ("Labels", 407, 409), ("Comment", 409, 411)]
-RUNS = [("The agent writes", 1, 194, WRITER), ("A second agent reviews", 267, 391, REVIEWER)]
+RUNS = [("The agent writes", 1, 166, WRITER), ("A second agent reviews", 255, 391, REVIEWER)]
 STEPS = [
-    ("Workspace", 3, 17, WRITER), ("Agent", 17, 181, WRITER), ("Document", 181, 182, WRITER), ("Commit", 182, 186, WRITER),
-    ("Secret scan", 186, 191, WRITER), ("Finish", 191, 193, WRITER), ("Agent", 269, 389, REVIEWER),
+    ("Workspace", 3, 17, WRITER), ("Agent", 17, 153, WRITER), ("Document", 153, 154, WRITER), ("Commit", 154, 158, WRITER),
+    ("Secret scan", 158, 163, WRITER), ("Finish", 163, 165, WRITER), ("Agent", 257, 389, REVIEWER),
 ]
 # The sandbox of an agent step: seconds until it is ready and until its first output.
-BOOTS = {17: (9, 14), 269: (8, 13)}
+BOOTS = {17: (9, 14), 257: (8, 13)}
 NAMED_STEPS, NAMED_DELIVERIES = ("Workspace", "Agent", "Commit", "Secret scan"), ("Push", "Pull request")
 TITLE = "The panel shows a task that is ready for your merge, with the timeline of its stages, runs and steps"
 
@@ -139,9 +139,9 @@ def timeline(t, x, width, top, run_high, size=13):
     return body, axis + 28
 
 
-def box(t, x, y, wide, high):
+def box(t, x, y, wide, high, left):
     body = f'<rect x="{x}" y="{y}" width="{wide}" height="{n(high)}" rx="14" fill="$PANEL" stroke="$LINE"/>'
-    return body + t.text("Attempt 1", x + 16, y + 30, 18, 500) + t.text("started at 14:02", x + 26 + t.width("Attempt 1", 18, 500), y + 30, 14, 400, DUST)
+    return body + t.text("Attempt 1", left, y + 30, 18, 500) + t.text("started at 14:02", left + 10 + t.width("Attempt 1", 18, 500), y + 30, 14, 400, DUST)
 
 
 def table_link(t, right, y):
@@ -173,7 +173,7 @@ def panel():
     body += chip(t, "Ready for your merge", 44 + t.width("Add CSV export", 30, spacing=-0.025), 79, GREEN)[0]
     body += t.text("acme/billing-api, issue #412", 24, 126, 14, 400, DUST)
     lanes, end = timeline(t, 30, W - 60, 204, 26)
-    body += box(t, 14, 144, W - 28, high - 158)
+    body += box(t, 14, 144, W - 28, high - 158, 30)
     body += t.text("Stages on top, their runs and steps below", 30, 192, 13.5, 400, DUST) + table_link(t, W - 30, 192) + lanes
     body += rows(t, 30, W - 30, end + 4)
     write("panel", high, TITLE, body, CSS, DEFS, t)
@@ -185,7 +185,7 @@ def panel_phone():
     lines = [(("Now", "Decisions", "Agents", "Night"), 22, 58, 30), (("Tasks", "Repositories", "Statistics"), 22, 88, 30)]
     body += top_bar(t, wide, (30, 26), lines, 14)
     lanes, end = timeline(t, 22, wide - 44, 198, 38)
-    body += box(t, 10, 122, wide - 20, end - 114)
+    body += box(t, 10, 122, wide - 20, end - 114, 22)
     body += t.text("Stages on top, their runs and steps below", 22, 172, 13, 400, DUST) + table_link(t, wide - 22, 192) + lanes
     write("panel-phone", high, TITLE, body, CSS, DEFS, t, wide=wide)
 
