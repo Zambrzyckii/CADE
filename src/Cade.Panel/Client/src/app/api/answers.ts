@@ -239,3 +239,19 @@ export interface RunEventMessage {
   turns?: number;
   costUsd?: number;
 }
+
+export interface SettingsChange {
+  id: number;
+  role: Role;
+  model: string;
+  effort: string;
+  maxTurns: number;
+  maxBudgetUsd: number;
+  timeoutSeconds: number;
+  changedAt: string;
+}
+
+export interface SettingsAnswer {
+  recorded: boolean;
+  changes: SettingsChange[];
+}

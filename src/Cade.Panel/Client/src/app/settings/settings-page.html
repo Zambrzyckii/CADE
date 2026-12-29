@@ -1,0 +1,45 @@
+@if (page(); as settings) {
+  <h1 class="ptitle">{{ words.title }}</h1>
+  <p class="psub">{{ words.lead }}</p>
+  @if (!settings.recorded) {
+    <p class="empty">{{ words.notRecorded }}</p>
+  }
+  <h2 class="ph2">{{ changeWords.heading }}</h2>
+  @if (settings.changes.length) {
+    <div class="scroll mt0">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th>{{ columns.when }}</th>
+            <th>{{ columns.agent }}</th>
+            <th>{{ columns.model }}</th>
+            <th>{{ columns.effort }}</th>
+            <th class="num">{{ columns.turns }}</th>
+            <th class="num">{{ columns.budget }}</th>
+            <th class="num">{{ columns.timeLimit }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of settings.changes; track row.id) {
+            <tr class="still">
+              <td class="soft fs16">{{ row.when }}</td>
+              <td>
+                <span class="who">
+                  <cade-avatar [who]="row.role" mode="small" />
+                  {{ row.agent }}
+                </span>
+              </td>
+              <td class="fs16">{{ row.model }}</td>
+              <td class="fs16">{{ row.effort }}</td>
+              <td class="num">{{ row.turns }}</td>
+              <td class="num">{{ row.budget }}</td>
+              <td class="num">{{ row.timeLimit }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else {
+    <p class="label">{{ changeWords.none }}</p>
+  }
+}
