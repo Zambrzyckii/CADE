@@ -32,9 +32,8 @@ type exists today.
   offer of commands that the Decisions page and the task page share, `AgentDocuments/`, which holds the routes of a
   document of an agent, `Repositories/`, which holds the routes of the repository copy, `ItemActions/`, which holds the
   write of an action of an item and what an item takes, which the Repositories page and the Decisions page share,
-  `Settings/`, which holds the two routes of the settings of the agent roles, and one folder for each page,
-  which are `Now/`, `Decisions/`, `Agents/`, `Nights/`, `Tasks/`,
-  `Runs/` and `Statistics/`. A page folder holds the handlers of its routes, the records of its answers and the rules
+  `Settings/`, which holds the two routes of the settings of the agent roles and the night run limit, and one folder for
+  each page, which are `Now/`, `Decisions/`, `Agents/`, `Nights/`, `Tasks/`, `Runs/` and `Statistics/`. A page folder holds the handlers of its routes, the records of its answers and the rules
   that fill them, and the hub is in `Api/Runs/`. `Client/` holds the Angular application, see
   [The client of the panel](#the-client-of-the-panel).
 - Extension order in `Program.cs` is meaningful. An extension that needs another one registered first says so with a

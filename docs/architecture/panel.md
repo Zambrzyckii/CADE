@@ -915,7 +915,8 @@ return.
   action of the same type. An edit that a person made on GitHub is not read.
 - The repository of the run of a task comes from `tasks.repo` and the one of a job from `jobs.repo`.
 - `NightRow.IsWindowOver` is true once the end of the window plus the given time limit of a run has passed, by the clock
-  of the database. `ListNightsAsync` counts nights by their date, so two repositories of one night count once.
+  of the database. The panel gives the [night run limit](#the-night-run-limit). `ListNightsAsync` counts nights by their
+  date, so two repositories of one night count once.
 - `NightFinding.DuplicateOfIssue` is the issue that a duplicate repeats. A duplicate of another finding gives the issue
   of that finding, or the issue that the other finding repeats. It is empty when neither is there. A chain of more
   duplicates is not followed.
@@ -1000,10 +1001,22 @@ a `RunLiveness`. The first rule that fits decides.
 3. A run of a task is `Live` when the task is active in a leased state with a live lease, its attempt is the attempt of
    the start, and no other run of the log for the same task and attempt started later. Otherwise it is `Interrupted`.
 4. A run of a job is `Live` when the nights hold the job without an outcome and its `IsWindowOver` is false, so it stays
-   live until the end of the window plus the time limit of a run. Otherwise it is `Interrupted`.
+   live until the end of the window plus the [night run limit](#the-night-run-limit). Otherwise it is `Interrupted`.
 
 A working worker renews the lease of its task, so an expired lease means that nobody works on the task. A worker that
 died leaves the task in a leased state, and only the time of the lease tells.
+
+### The night run limit
+
+A night without an outcome counts as running until the end of its window plus the night run limit. `NightRunLimit` in
+`src/Cade.Panel/Api/Settings/NightRunLimit.cs` gives it as the longest of `Cade:Panel:NightRunLimitSeconds` and of the
+time limits of the sweep and the triage that are [in force](role-settings.md#the-values-in-force). So the key is the
+lower bound. A night role without a recorded default adds nothing, also when it has a row.
+
+`/api/now`, `/api/agents`, `/api/nights`, `/api/tasks/{key}` and `/api/runs/{id}` read the limit once for a request,
+through `ListDefaultsAsync` and `ListNewestAsync` of `IRoleSettingsStore`. So a saved time limit holds from the next
+request. A run keeps the values that it started with. So after a time limit was lowered, the night run limit can be
+shorter than the time limit of a run that still works.
 
 ### The API
 
@@ -1020,13 +1033,13 @@ in `AgentDocuments/` handles the first two and `RepositoriesEndpoints` in `Repos
 
 | Route | Answers | Built from |
 |---|---|---|
-| `/api/now` | `liveEvents`, `brokerConfigured`, the tasks on the line, the number of things that wait and one line for each repository of the newest night | `ListActiveAsync`, `ListNightsAsync` of one night, `ListWaitingAsync`, the log with `EndedAmongAsync`, and `IRunEventSource.IsReachable` and `IsConfigured` |
+| `/api/now` | `liveEvents`, `brokerConfigured`, the tasks on the line, the number of things that wait and one line for each repository of the newest night | `ListActiveAsync`, `ListNightsAsync` of one night, `ListWaitingAsync`, the log with `EndedAmongAsync`, `IRunEventSource.IsReachable` and `IsConfigured`, and the [night run limit](#the-night-run-limit) |
 | `/api/decisions` | one card for each thing that waits for the owner, the longest wait first, a card of a task with its [offer of commands](#the-offer-of-commands), a merge card and a card of a finding with [what its item takes](#what-an-item-takes) | `ListWaitingAsync`, `ListItemsAmongAsync` and the `LastSentAsync` of both `ICommandQueries` and `IRepositoryCopyQueries` |
-| `/api/agents` | the runs of the last seven days with the lines of their checks, the live ones first and then the newest first | `ListRunsAsync`, the log with `EndedAmongAsync`, `ListActiveAsync` and `ListNightsAsync`, and `ListTasksAsync` for the task of a run without a row |
-| `/api/nights` | the last fourteen nights with their runs, findings and timeline | `ListNightsAsync`, the log and `ListTracesAsync` |
+| `/api/agents` | the runs of the last seven days with the lines of their checks, the live ones first and then the newest first | `ListRunsAsync`, the log with `EndedAmongAsync`, `ListActiveAsync` and `ListNightsAsync`, `ListTasksAsync` for the task of a run without a row, and the [night run limit](#the-night-run-limit) |
+| `/api/nights` | the last fourteen nights with their runs, findings and timeline | `ListNightsAsync`, the log, `ListTracesAsync` and the [night run limit](#the-night-run-limit) |
 | `/api/tasks` | the 500 tasks whose state changed last | `ListTasksAsync` |
-| `/api/tasks/{key}` | one task with its text, its attempts, each with its timeline, its offer of commands, its [notes](#notes-and-what-can-be-stopped) and the text of its pull request, or 404 | `FindTaskAsync`, the log, `ListTracesAsync`, `LastSentAsync` and `ListNotesAsync` |
-| `/api/runs/{id}` | one run with its task and what the log holds of it, or 404 | `FindRunAsync` and the log, `FindTaskAsync` or `ListTasksAsync` for the task |
+| `/api/tasks/{key}` | one task with its text, its attempts, each with its timeline, its offer of commands, its [notes](#notes-and-what-can-be-stopped) and the text of its pull request, or 404 | `FindTaskAsync`, the log, `ListTracesAsync`, `LastSentAsync`, `ListNotesAsync` and the [night run limit](#the-night-run-limit) |
+| `/api/runs/{id}` | one run with its task and what the log holds of it, or 404 | `FindRunAsync` and the log, `FindTaskAsync` or `ListTasksAsync` for the task, and the [night run limit](#the-night-run-limit) |
 | `/api/statistics/{period}` | the numbers of a period, see [The Statistics page](#the-statistics-page), or 404 | `IStatisticsQueries.ReadAsync` |
 | `/api/runs/{id}/document` | `text` and `pictures` of the kept copy of the [document of a run](#the-routes-of-a-document), or 404 | `FindRunAsync` and `IAgentDocumentStore.FindCopy` |
 | `/api/runs/{id}/pictures/{name}` | the bytes of one picture of that copy, or 404 | `FindRunAsync` and `IAgentDocumentStore.FindPicture` |
@@ -1609,7 +1622,7 @@ over the file. The command line is read before the file, so it overrides no key 
 | Key | Default | Meaning |
 |---|---|---|
 | `Cade:Panel:Port` | `18080` | The port on the loopback address, from 1024 to 65535 |
-| `Cade:Panel:NightRunLimitSeconds` | `1800` | The longest time limit of a run of the night, above 0. A test compares it with the timeouts of the worker. A night without an outcome counts as running until the end of its window plus this time |
+| `Cade:Panel:NightRunLimitSeconds` | `1800` | The lower bound of the [night run limit](#the-night-run-limit), above 0. A test compares it with the timeouts of the worker |
 | `Cade:Panel:ClientRoot` | empty | The folder of the built client. Empty means `wwwroot` next to the executable, and a relative path starts there too |
 
 The panel also reads `Cade:Postgres:ConnectionString`, `Cade:Kafka:BootstrapServers`, the three keys of `Cade:Storage`
@@ -1741,6 +1754,10 @@ row of the decision, because the payload is the split that the run recorded.
 | `SettingsEndpointTests.The_model_of_the_file_is_taken_though_no_list_offers_it` | a model that only the default of the writer names is stored |
 | `SettingsEndpointTests.A_save_replaces_a_row_that_is_not_used` | a save of the values in force over a row that breaks the rule stores a second row, and the route of the settings shows no refusal |
 | `SettingsEndpointTests.The_origin_rule_holds_for_the_settings_route` | a save with the origin of the panel stores a row, and one with a foreign origin gets 403 and stores none |
+| `NightRunLimitTests.The_floor_holds_without_values` | without values of the night roles the limit is the lower bound of 30 minutes |
+| `NightRunLimitTests.A_longer_time_limit_of_a_night_role_wins` | the limit is 60 minutes with a sweep of 3600 seconds and a triage of 1200, and 120 minutes once the triage has 7200 |
+| `NightRunLimitTests.A_shorter_time_limit_leaves_the_floor` | with 60 seconds for both the limit stays 30 minutes |
+| `SettingsEndpointTests.A_raised_time_limit_keeps_a_night_from_reading_as_interrupted` | a night without an outcome whose window ended an hour ago is interrupted, and no longer once a row gives the sweep 7200 seconds. `/api/now`, `/api/agents` and `/api/tasks` then answer 200 |
 | `RoleWordsTests.Every_run_kind_has_the_role_word_of_its_agent_role` | the word that the pages give a run kind is the stored word of its agent role |
 | `AgentDocumentEndpointTests.A_kept_document_is_served_with_its_pictures` | the document route answers the text and the name of the picture, and the picture route the bytes as `image/png` with `nosniff` and `Cross-Origin-Resource-Policy: same-origin` |
 | `AgentDocumentEndpointTests.A_document_that_was_not_kept_is_not_served` | both routes answer 404 for a run whose `document` is null or `linked`, although the copy is there, and the 404 of the picture route carries the resource policy |
@@ -1754,13 +1771,13 @@ row of the decision, because the payload is the split that the run recorded.
 
 The tests of the host, `CommandEndpointTests`, `TimelineAnswerTests`, `AgentDocumentEndpointTests`,
 `RepositoriesEndpointTests`, `ItemActionEndpointTests`, `SettingsEndpointTests` and the last of the
-`StatisticsAnswerTests` in the table start a panel through
-`PanelFixture` in `tests/Cade.Tests/Support/Panel/` on a free port with a trial database. The other
-`StatisticsAnswerTests` call `StatisticsEndpoints.StatisticsAsync` on a trial database with a `FixedClock`, because the
-panel runs on the clock of the system. All of them need `cade-postgres` and carry the Postgres trait. `CommandOfferTests`,
-`ItemOfferTests`, `ConversationNotesTests` and `RoleWordsTests` need no database. The fixture passes
-`urls` and `preferHostingUrls` that would move the listener, so every test with it depends on `PreferHostingUrls(false)`.
-The fixture names no broker, so no test of the panel draws a live run. No test covers an answer that has started or a
-request that the browser ends, which would need a route made for the test.
+`StatisticsAnswerTests` in the table start a panel through `PanelFixture` in `tests/Cade.Tests/Support/Panel/` on a free
+port with a trial database. The other `StatisticsAnswerTests` call `StatisticsEndpoints.StatisticsAsync` on a trial
+database with a `FixedClock`, because the panel runs on the clock of the system. All of them need `cade-postgres` and
+carry the Postgres trait. `CommandOfferTests`, `ItemOfferTests`, `ConversationNotesTests`, `RoleWordsTests` and
+`NightRunLimitTests` need no database. The fixture passes `urls` and `preferHostingUrls` that would move the listener,
+so every test with it depends on `PreferHostingUrls(false)`. The fixture names no broker, so no test of the panel draws
+a live run. No test covers an answer that has started or a request that the browser ends, which would need a route made
+for the test.
 
 The client has no tests. CI builds it, see [Testing](testing.md#the-client-of-the-panel).

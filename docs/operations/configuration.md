@@ -146,7 +146,7 @@ The section `Cade:Panel` belongs to the panel alone.
 | Key | Default | Meaning |
 |---|---|---|
 | `Cade:Panel:Port` | `18080` | The port on the loopback address, from 1024 to 65535 |
-| `Cade:Panel:NightRunLimitSeconds` | `1800` | The longest time limit of a run of the night, above 0 |
+| `Cade:Panel:NightRunLimitSeconds` | `1800` | The lower bound of the night run limit, above 0. The panel takes the longest of this key and of the time limits in force of the sweep and the triage, see [The night run limit](../architecture/panel.md#the-night-run-limit) |
 | `Cade:Panel:ClientRoot` | empty | The folder of the built client. Empty means `wwwroot` next to the executable |
 
 The panel is a second reader of `Cade:Postgres` and `Cade:Kafka`, and it reads `Cade:Storage` and `Logging`. See

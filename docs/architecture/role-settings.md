@@ -72,7 +72,9 @@ A row may hold the model of the file although `OfferedModels` does not have it. 
 file names another model.
 
 The worker calls `Between` with the values of its options and the panel with those of `role_defaults`. So both apply
-the same rule, and [the panel](panel.md#the-route-of-the-settings) says for a `RowRefused` what the row breaks.
+the same rule, and [the panel](panel.md#the-route-of-the-settings) says for a `RowRefused` what the row breaks. The
+time limits in force of the sweep and the triage also go into the [night run limit](panel.md#the-night-run-limit) of the
+panel.
 
 ### The reader
 

@@ -125,9 +125,9 @@ attempt and of a night, `Commands`, which holds the two writes and the offer of 
 [routes of the repository copy](panel.md#the-routes-of-the-repositories), `ItemActions`, which holds what an item takes
 and the write of its [actions](panel.md#actions-of-an-item), `Settings`, which holds the
 [route of the settings](panel.md#the-route-of-the-settings) of the agent roles and their
-[save](panel.md#the-save-of-the-settings), and one folder for each
-page with its handlers and the records of its answers. The hub is in `Api/Runs`. It is an ASP.NET Core application and
-declares no package, because the framework comes with the runtime.
+[save](panel.md#the-save-of-the-settings) together with the [night run limit](panel.md#the-night-run-limit), and one
+folder for each page with its handlers and the records of its answers. The hub is in `Api/Runs`. It is an ASP.NET Core
+application and declares no package, because the framework comes with the runtime.
 
 ### Module extensions
 
