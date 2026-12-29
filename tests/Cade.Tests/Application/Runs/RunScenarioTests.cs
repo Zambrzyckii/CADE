@@ -4,6 +4,8 @@ using System.Runtime.Versioning;
 using Cade.Adapters.Local.Runs;
 using Cade.Adapters.OpenTelemetry;
 using Cade.Adapters.OpenTelemetry.SpanExport;
+using Cade.Application.Agents;
+using Cade.Application.Agents.RoleSettings;
 using Cade.Application.Ports;
 using Cade.Application.Ports.Runs;
 using Cade.Application.Runs.Events;
@@ -19,6 +21,7 @@ using Cade.Domain.Tasks;
 using LibGit2Sharp;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using OpenTelemetry.Trace;
 
 namespace Cade.Tests.Application.Runs;
@@ -216,6 +219,46 @@ public sealed class RunScenarioTests
         Assert.Equal(WorkspaceState.Archived, run.Workspace);
         Assert.Equal([RunResources.Prefix + run.Record.RunId], scenario.Sandbox!.Removed);
         Assert.Empty(scenario.Host.Created);
+    }
+
+    [Fact]
+    public async Task A_run_takes_the_five_values_of_the_newest_row()
+    {
+        var store = new FakeRoleSettingsStore();
+        store.Add(
+            AgentRole.Writer,
+            new RoleValues(Model: "claude-opus-5-6", Effort: "max", MaxTurns: 7, MaxBudgetUsd: 5.5m, TimeoutSeconds: 1));
+        await using var scenario = RunScenario.InProcess().AgentNeverFinishes(timeoutSeconds: 600)
+            .ConfigureServices(services => services.Replace(ServiceDescriptor.Singleton<IRoleSettingsStore>(store)));
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        limit.CancelAfter(TimeSpan.FromSeconds(30));
+
+        var run = await scenario.RunTaskAsync(limit.Token);
+
+        Assert.Equal(RunOutcome.TimedOut, run.Outcome);
+        var spec = Assert.Single(scenario.Sandbox!.StartedSpecs);
+        Assert.Equal("claude-opus-5-6", ValueOf(spec, "--model"));
+        Assert.Equal("max", ValueOf(spec, "--effort"));
+        Assert.Equal("7", ValueOf(spec, "--max-turns"));
+        Assert.Equal("5.5", ValueOf(spec, "--max-budget-usd"));
+    }
+
+    [Fact]
+    public async Task A_row_that_breaks_the_rule_leaves_the_values_of_the_file()
+    {
+        var store = new FakeRoleSettingsStore();
+        store.Add(
+            AgentRole.Writer,
+            new RoleValues(Model: "made-up", Effort: "max", MaxTurns: 7, MaxBudgetUsd: 5.5m, TimeoutSeconds: 600));
+        await using var scenario = RunScenario.InProcess().AgentChangesNothing()
+            .ConfigureServices(services => services.Replace(ServiceDescriptor.Singleton<IRoleSettingsStore>(store)));
+
+        await scenario.RunTaskAsync(TestContext.Current.CancellationToken);
+
+        var spec = Assert.Single(scenario.Sandbox!.StartedSpecs);
+        Assert.Equal("claude-sonnet-5-5", ValueOf(spec, "--model"));
+        Assert.Equal("30", ValueOf(spec, "--max-turns"));
+        Assert.Equal("2", ValueOf(spec, "--max-budget-usd"));
     }
 
     [Fact]
@@ -594,6 +637,9 @@ public sealed class RunScenarioTests
         Assert.Null(run.Record.Document);
         Assert.False(Directory.Exists(Path.Combine(scenario.RunDirectoryOf(run), RunDirectoryLayout.DocumentFolder)));
     }
+
+    private static string ValueOf(SandboxSpec spec, string flag) =>
+        spec.Command.Arguments[spec.Command.Arguments.ToList().IndexOf(flag) + 1];
 
     private static void AddSpanStore(IServiceCollection services, ISpanStore store)
     {
