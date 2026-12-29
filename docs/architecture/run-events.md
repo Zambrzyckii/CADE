@@ -229,18 +229,8 @@ The reader never changes a run either.
 
 ## Tests
 
-`RecordingRunEvents` in `tests/Cade.Tests/Support/Runs/` is the port of the tests of the core. No test here needs Docker or a
-broker.
-
-| Test | What it proves |
-|---|---|
-| `RunEventPublisherTests.A_secret_is_gone_before_the_cut` | no eight characters of a token are left in a text, a tool name, a call id or a detail, also when the token lies across the limit of the cut |
-| `RunEventPublisherTests.A_failure_drops_the_event_and_keeps_its_number` | a failing redaction and a failing port drop the event without an exception. After a failing port the later events are published, and after a failing redaction only `Finished` is, with `redact` not called again. Each case logs one warning, which holds neither the text of an event nor the message of the exception |
-| `RunScenarioTests.Run_events_change_no_outcome` | a run with a port that always throws still ends `Committed`, and a run with a recording port publishes the nine events of the `slow` scenario in order, none of which holds the Claude token or the made-up GitHub token of the scenario |
-| `KafkaModuleTests.Publishing_is_registered_only_with_servers` | the port is `KafkaRunEvents` with servers and `NoRunEvents` with an empty value |
-| `KafkaModuleTests.A_broker_that_is_away_holds_no_caller` | with no broker at the address, 20000 events are published without an exception in less than two seconds, and the disposal takes less than five. The full queue is logged in one warning, which does not hold the text of an event |
-| `KafkaModuleTests.Reading_is_registered_only_with_servers` | the source is `KafkaRunEventSource` with servers and `NoRunEventSource` with an empty value |
-| `RunEventLogTests.A_follower_gets_the_past_and_then_the_new` | a follower that starts after three events reads the numbers 1 to 5 in order, also when the third is appended again |
-| `RunEventLogTests.A_slow_follower_is_cut_off_and_the_log_goes_on` | with a follower that stops reading, every append returns and the log holds every event, and the sequence of the follower ends after what its buffer held |
-| `RunEventCodecTests.Every_content_survives_the_wire` | each content is written as its line of the wire format and read back, and the line reads as the same event. A finish without turns and cost leaves both out |
-| `RunEventCodecTests.A_reader_skips_what_it_does_not_know` | a later version, an unknown type, an unknown outcome, a value that is no JSON, an invalid run id, a duration that does not fit and a lone surrogate are not read |
+The tests of the publisher are in `tests/Cade.Tests/Application/Runs/Events/`, those of the producer, the source and the
+codec in `tests/Cade.Tests/Adapters/Kafka/` and those of the log in `tests/Cade.Tests/Application/Panel/LiveView/`. The
+scenarios in `tests/Cade.Tests/Application/Runs/` check that run events change no outcome of a run.
+`RecordingRunEvents` in `tests/Cade.Tests/Support/Runs/` is the port of the tests of the core. No test here needs Docker
+or a broker.
