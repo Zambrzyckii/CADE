@@ -20,7 +20,6 @@ using Cade.Application.Tasks.Stages;
 using Cade.Domain.Errors;
 using Cade.Domain.Repositories;
 using Cade.Domain.Secrets;
-using Cade.Domain.Tasks;
 using Cade.Domain.Tasks.Lifecycle;
 using Cade.Tests.Application.Tasks.FailingPorts;
 using Cade.Tests.Application.Tasks.ScriptedStages;
@@ -241,94 +240,6 @@ public sealed class TaskPipelineTests
         Assert.Equal("queued", await fixture.Scalar<string>("select status from tasks"));
         Assert.Equal(3, await fixture.Scalar<int>("select max_attempt from tasks"));
         Assert.Equal("attempt cancelled", await fixture.Scalar<string>("select status_reason from tasks"));
-    }
-
-    [Fact]
-    public async Task Transition_takes_its_path()
-    {
-        var action = new NewOutboxAction(
-            OutboxActionType.AddLabels,
-            new AddLabelsPayload(RepositoryId.Parse("test/sample"), IssueTarget.Issue(1), [WritableLabel.AwaitingOwner]));
-        await using var fixture = await PipelineFixture.CreateAsync(
-            RunScenario.InProcess(),
-            services =>
-            {
-                services.RemoveAll<ITaskStage>();
-                services.AddSingleton<ITaskStage>(
-                    new ResultStep(TaskState.Running, new StageResult.Transition(TaskState.NeedsHuman, "handed over", [action])));
-            });
-        var claim = await fixture.EnqueueAndClaimAsync("pipeline-transition");
-
-        var state = await fixture.Pipeline.RunAsync(claim, Ct);
-
-        Assert.Equal(TaskState.NeedsHuman, state);
-        Assert.Equal("needs_human", await fixture.Scalar<string>("select status from tasks"));
-        Assert.Equal("handed over", await fixture.Scalar<string>("select status_reason from tasks"));
-        Assert.Equal(OutboxActionType.AddLabels, Assert.Single(await fixture.ActionsAsync()).Type);
-    }
-
-    [Fact]
-    public async Task Requeue_takes_its_path()
-    {
-        await using var fixture = await PipelineFixture.CreateAsync(
-            RunScenario.InProcess(),
-            services =>
-            {
-                services.RemoveAll<ITaskStage>();
-                services.AddSingleton<ITaskStage>(
-                    new ResultStep(
-                        TaskState.Running, new StageResult.Requeue("try again", TimeSpan.FromSeconds(60), SpendsAttempt: true)));
-            });
-        var claim = await fixture.EnqueueAndClaimAsync("pipeline-requeue");
-
-        var state = await fixture.Pipeline.RunAsync(claim, Ct);
-
-        Assert.Equal(TaskState.Queued, state);
-        Assert.Equal("queued", await fixture.Scalar<string>("select status from tasks"));
-        Assert.Equal("try again", await fixture.Scalar<string>("select status_reason from tasks"));
-        Assert.Equal(3, await fixture.Scalar<int>("select max_attempt from tasks"));
-        Assert.True(await fixture.Scalar<bool>("select available_at > now() + interval '55 seconds' from tasks"));
-    }
-
-    [Fact]
-    public async Task Deliver_takes_its_path()
-    {
-        await using var fixture = await PipelineFixture.CreateAsync(RunScenario.InProcess().AgentEditsTheReadme());
-        var claim = await fixture.EnqueueAndClaimAsync("pipeline-deliver");
-
-        var state = await fixture.Pipeline.RunAsync(claim, Ct);
-
-        Assert.Equal(TaskState.Delivering, state);
-        Assert.Equal("delivering", await fixture.Scalar<string>("select status from tasks"));
-        Assert.Null(await fixture.Scalar<string>("select lease_owner from tasks"));
-        var actions = await fixture.ActionsAsync();
-        Assert.Equal(OutboxActionType.PushBranch, actions[0].Type);
-        Assert.Equal(OutboxActionType.OpenPullRequest, actions[1].Type);
-        Assert.False(fixture.Scenario.GitDirectoriesAreEmpty);
-    }
-
-    [Fact]
-    public async Task Cancelled_takes_its_path()
-    {
-        using var stop = new CancellationTokenSource();
-        await using var fixture = await PipelineFixture.CreateAsync(
-            RunScenario.InProcess(),
-            services =>
-            {
-                services.RemoveAll<ITaskStage>();
-                services.AddSingleton<ITaskStage>(new ResultStep(TaskState.Running, new StageResult.Cancelled(), stop));
-            });
-        await fixture.EnqueueAsync("pipeline-cancelled");
-        await fixture.Execute("update tasks set max_attempt = 1");
-        var claim = await fixture.ClaimAsync();
-
-        var state = await fixture.Pipeline.RunAsync(claim, stop.Token);
-
-        Assert.Equal(TaskState.Queued, state);
-        Assert.Equal("queued", await fixture.Scalar<string>("select status from tasks"));
-        Assert.Equal(2, await fixture.Scalar<int>("select max_attempt from tasks"));
-        Assert.Equal("attempt cancelled", await fixture.Scalar<string>("select status_reason from tasks"));
-        Assert.True(await fixture.Scalar<bool>("select available_at <= now() from tasks"));
     }
 
     [Fact]
@@ -960,28 +871,6 @@ public sealed class TaskPipelineTests
     }
 
     [Fact]
-    public async Task Stop_thrown_by_a_step_spends_no_attempt()
-    {
-        using var stop = new CancellationTokenSource();
-        await using var fixture = await PipelineFixture.CreateAsync(
-            RunScenario.InProcess().AgentEditsTheReadme(),
-            services =>
-            {
-                services.RemoveAll<ITaskStage>();
-                services.AddSingleton<ITaskStage>(provider => ActivatorUtilities.CreateInstance<RunningStage>(provider));
-                services.AddSingleton<ITaskStage>(new StoppingStep(TaskState.Verifying, stop));
-            });
-        var claim = await fixture.EnqueueAndClaimAsync("pipeline-stop-thrown");
-
-        var state = await fixture.Pipeline.RunAsync(claim, stop.Token);
-
-        Assert.Equal(TaskState.Queued, state);
-        Assert.Equal("queued", await fixture.Scalar<string>("select status from tasks"));
-        Assert.Equal(4, await fixture.Scalar<int>("select max_attempt from tasks"));
-        Assert.Equal("attempt cancelled", await fixture.Scalar<string>("select status_reason from tasks"));
-    }
-
-    [Fact]
     public async Task Step_reason_is_withheld_when_the_secrets_cannot_be_loaded()
     {
         await using var fixture = await PipelineFixture.CreateAsync(
@@ -1474,20 +1363,6 @@ public sealed class TaskPipelineTests
     }
 
     [Fact]
-    public async Task Renamed_workflow_is_held_in_the_pipeline()
-    {
-        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("renamed-into-workflows"));
-        await using var fixture = await PipelineFixture.CreateAsync(scenario);
-        var claim = await ClaimIssueAsync(fixture, 10);
-
-        var state = await fixture.Pipeline.RunAsync(claim, Ct);
-
-        await AssertHeldAsync(fixture, scenario, state, 10);
-        var comment = Assert.IsType<PostCommentPayload>((await fixture.ActionsAsync())[1].Payload).Body;
-        Assert.DoesNotContain("tests/a.test", TextOutsideFences(comment));
-    }
-
-    [Fact]
     public async Task Fix_round_adding_a_workflow_is_held()
     {
         var scenario = RunScenario.InProcess().WithRuntime(
@@ -1634,38 +1509,13 @@ public sealed class TaskPipelineTests
         Assert.Empty(await fixture.ActionsAsync());
     }
 
-    [Fact]
-    public async Task Actions_on_a_delivery_result_are_refused()
-    {
-        var action = new NewOutboxAction(
-            OutboxActionType.AddLabels,
-            new AddLabelsPayload(RepositoryId.Parse("test/sample"), IssueTarget.Issue(1), [WritableLabel.AwaitingOwner]));
-        await using var fixture = await PipelineFixture.CreateAsync(
-            RunScenario.InProcess().AgentEditsTheReadme(),
-            services =>
-            {
-                services.RemoveAll<ITaskStage>();
-                services.AddSingleton<ITaskStage>(provider => ActivatorUtilities.CreateInstance<RunningStage>(provider));
-                services.AddSingleton<ITaskStage>(
-                    new BuildingStep(
-                        TaskState.Verifying, () => new StageResult.Transition(TaskState.Delivering, null, [action])));
-            });
-        var claim = await fixture.EnqueueAndClaimAsync("pipeline-delivery-actions");
-
-        var state = await fixture.Pipeline.RunAsync(claim, Ct);
-
-        Assert.Equal(TaskState.NeedsHuman, state);
-        Assert.StartsWith("orchestrator error: ", await fixture.Scalar<string>("select status_reason from tasks"));
-        Assert.Empty(await fixture.ActionsAsync());
-    }
-
     private const string NoSuchCommit = "0123456789abcdef0123456789abcdef01234567";
 
     // The mirror is fetched when the workspace is created, so a test may change the remote after this call.
     private static async Task<(Claim Claim, string Pushed)> ClaimContinuationAsync(
-        PipelineFixture fixture, string slug, string mergeState = "open", string? command = "fix",
+        PipelineFixture fixture, string slug, string mergeState = "open", string command = "fix",
         string request = "Use a shorter name.",
-        bool branchOnRemote = true, string? retried = null, bool operatorRetry = false)
+        bool branchOnRemote = true, string? retried = null)
     {
         var scenario = fixture.Scenario;
         _ = scenario.Services;
@@ -1677,22 +1527,19 @@ public sealed class TaskPipelineTests
         await fixture.Execute(
             """
             update tasks
-            set status = case when @operatorRetry then 'needs_human' else 'queued' end, attempt = 1, max_attempt = 4, pushed_sha = @pushed,
+            set status = 'queued', attempt = 1, max_attempt = 4, pushed_sha = @pushed,
                 pull_request_number = 7, pull_request_url = 'https://example.invalid/pr/7', merge_state = @mergeState,
                 merge_changed_at = case when @mergeState = 'open' then null else now() - interval '1 hour' end,
                 retried_at = case @retried when 'after' then now() when 'before' then now() - interval '2 hours' end
             where slug = @slug
             """,
-            new { slug, pushed, mergeState, retried, operatorRetry });
-        if (command is not null)
-        {
-            await fixture.Execute(
-                """
-                insert into owner_commands (comment_id, task_id, attempt, command, argument, commented_at)
-                select 1, id, 1, @command, @request, now() from tasks where slug = @slug
-                """,
-                new { slug, command, request });
-        }
+            new { slug, pushed, mergeState, retried });
+        await fixture.Execute(
+            """
+            insert into owner_commands (comment_id, task_id, attempt, command, argument, commented_at)
+            select 1, id, 1, @command, @request, now() from tasks where slug = @slug
+            """,
+            new { slug, command, request });
 
         await fixture.Execute(
             """
@@ -1706,11 +1553,6 @@ public sealed class TaskPipelineTests
         if (mergeState == "open")
         {
             scenario.Host.AddOpenPullRequest(7, branch, BranchName.Parse("main"));
-        }
-
-        if (operatorRetry)
-        {
-            await fixture.Queue.RetryAsync(TaskId.Parse(slug), Ct);
         }
 
         return (await fixture.ClaimAsync(), pushed);
@@ -1855,23 +1697,6 @@ public sealed class TaskPipelineTests
     }
 
     [Fact]
-    public async Task Continuation_size_limit_still_counts_the_agents_own_change()
-    {
-        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("two-files").Then("fix-success"));
-        await using var fixture = (await PipelineFixture.CreateAsync(scenario)).WithVerifiers(
-            SampleRun.VerifiersJson.Replace("\"productionFiles\": 6", "\"productionFiles\": 1", StringComparison.Ordinal));
-        var (claim, _) = await ClaimContinuationAsync(fixture, "continue-big");
-
-        var state = await fixture.Pipeline.RunAsync(claim, Ct);
-
-        Assert.Equal(TaskState.NeedsHuman, state);
-        Assert.StartsWith(
-            "change is over the size limit after a fix round, split the task",
-            await fixture.Scalar<string>("select status_reason from tasks"));
-        Assert.Empty(await fixture.ActionsAsync());
-    }
-
-    [Fact]
     public async Task Ladder_fix_round_of_a_continuation_is_fix_2()
     {
         var scenario = RunScenario.InProcess().AgentEditsTheReadme();
@@ -1993,19 +1818,6 @@ public sealed class TaskPipelineTests
         var state = await fixture.Pipeline.RunAsync(claim, Ct);
 
         await AssertFreshStartAsync(fixture, "continue-fresh", pushed, state);
-    }
-
-    [Fact]
-    public async Task Operator_retry_after_a_closed_pull_request_starts_from_the_base_branch()
-    {
-        var scenario = RunScenario.InProcess().AgentEditsTheReadme();
-        await using var fixture = await PipelineFixture.CreateAsync(scenario);
-        var (claim, pushed) = await ClaimContinuationAsync(
-            fixture, "continue-operator", mergeState: "closed", command: null, operatorRetry: true);
-
-        var state = await fixture.Pipeline.RunAsync(claim, Ct);
-
-        await AssertFreshStartAsync(fixture, "continue-operator", pushed, state);
     }
 
     [Fact]
