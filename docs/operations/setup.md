@@ -417,7 +417,7 @@ Five things have no switch, and each acts as soon as the update reaches it.
 
 ### Changes for older installations
 
-An installation made before this update has the sandbox image on an older base. The image now has tmux 3.8a, git 2.45
+A sandbox image without tmux 3.8a is on an older base. The image now has tmux 3.8a, git 2.45
 or later and the pager `less`, so rebuild it and the test images once.
 
 ```bash
