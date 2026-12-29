@@ -220,7 +220,7 @@ matches one of them picks its trace.
 The names that a reader needs are in `src/Cade.Application/Panel/Timelines/`. `SpanKinds.TryOf` splits the name of a
 span into its `SpanKind` and the word after it. It refuses a name of no kind, a `stage`, `run`, `step` or `delivery`
 without a word, and an `attempt` or `night` with one. `SpanAttributes` holds the names of the attributes and of the two
-events that a reader looks for. `Spans` writes the same names on its own, and `SpanKindsTests` keeps the two alike.
+events that a reader looks for. `Spans` writes the same names on its own, and a test keeps the two alike.
 
 ## Configuration
 
@@ -252,27 +252,10 @@ that CADE sets win over them.
 
 ## Tests
 
-`OutboxDispatcherTests.Delivery_continues_a_readable_trace_and_survives_another` listens to the source `Cade`. It checks
-that a delivery continues a readable stored trace, and that it still runs with a value that cannot be read.
-`SpanStoreExporterTests` checks the record of a span, a store that throws, never answers or blocks, and the pause.
-`RunScenarioTests.Spans_hold_no_token` checks that the records of the spans of two failing runs hold no made-up token,
-and `RunScenarioTests.A_failing_span_store_changes_no_outcome` that a run ends the same with a store that throws.
-`TaskPipelineTests`, `RunPipelineTests` and `AgentRunnerTests` run the instrumented code and register no listener. No
-test reads a measurement.
-
-`PostgresSpanStoreTests` checks that a batch becomes one row for each span and reads back as it was, that a span that
-comes twice stays one row, and that old rows go with the first batch of a day and not with the next one of that day.
-`WorkerHostTests.Worker_stores_the_spans_of_a_task` runs a task through the worker loops and finds the spans of its trace
-in the table, and `WorkerHostTests.A_worker_with_the_store_off_writes_no_span` checks that a worker without the export
-leaves the table empty.
-
-`PostgresSpanQueriesTests.Every_trace_the_search_picks_is_read_whole` checks that a search by a task, by a run and by a
-night reads each picked trace whole and by start, and that an empty search reads nothing.
-`SpanKindsTests.Every_span_the_worker_starts_has_a_kind` checks that `SpanKinds.TryOf` tells the kind of a span from each
-start method of `Spans`, that there are six such methods, and that those spans carry the names of `SpanAttributes`.
-
-`OpenTelemetryModuleTests.The_sdk_is_registered_for_an_endpoint_or_a_store` checks that the SDK is registered with an
-endpoint or with kept days, and the metrics only with an endpoint.
-`OpenTelemetryModuleTests.A_stop_waits_no_longer_than_the_grace` checks that a stop returns with a store that never
-answers. `OptionsValidationTests` has a row for an endpoint without a scheme and one for kept days below 0. No test
-sends anything over OTLP.
+The tests of the export are in `tests/Cade.Tests/Adapters/OpenTelemetry/`, those of the store in
+`tests/Cade.Tests/Adapters/Postgres/Telemetry/` and those of the search in
+`tests/Cade.Tests/Adapters/Postgres/Panel/Timelines/`, while the spans of runs, of deliveries and of the worker loops
+are tested under `tests/Cade.Tests/Application/` and `tests/Cade.Tests/Worker/Hosting/`. The tests of the store, of the
+search and of the worker loops run against `cade-postgres` and carry the `Postgres` trait. The tests of the task
+pipeline, of the run pipeline and of the agent runner run the instrumented code and register no listener. No test reads
+a measurement or sends anything over OTLP.
