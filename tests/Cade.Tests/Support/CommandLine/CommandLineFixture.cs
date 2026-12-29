@@ -162,8 +162,6 @@ internal sealed class CommandLineFixture : IDisposable
         Set("Cade:Postgres:ConnectionString", database.ConnectionString);
     }
 
-    public void DeletePromptTemplate() => File.Delete(Path.Combine(_harness.Path, "harness", "prompts", "task.md"));
-
     public void DeleteHarnessFile(string relativePath) => File.Delete(Path.Combine(_harness.Path, "harness", relativePath));
 
     public void WriteHarnessFile(string relativePath, string content) =>

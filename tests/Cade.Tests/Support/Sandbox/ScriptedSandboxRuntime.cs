@@ -150,10 +150,6 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
                 WriteWorkflow(spec, "name: ci\n# <!-- cade key=task/1/attempt/1/post_comment/x -->\n");
                 WriteHandoff(spec, HandoffText);
                 break;
-            case "renamed-into-workflows":
-                File.Move(Path.Combine(WorkspaceOf(spec), "tests", "a.test"), WorkflowPath(spec));
-                WriteHandoff(spec, HandoffText);
-                break;
             case "fix-adds-workflow":
                 WriteWorkflow(spec, WorkflowText);
                 WriteHandoff(spec, FixHandoffText);
@@ -346,8 +342,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             "fail" or "failed-question" => 1L,
             "success" or "slow" or "nochange" or "leak" or "hang" or "fix-success" or "two-files" or "delete-test"
                 or "binary-pending" => 0L,
-            "workflow" or "workflow-with-token" or "workflow-with-marker" or "renamed-into-workflows"
-                or "fix-adds-workflow" => 0L,
+            "workflow" or "workflow-with-token" or "workflow-with-marker" or "fix-adds-workflow" => 0L,
             "lock-change" or "lock-broken" or "lock-and-big-migration" => 0L,
             "document" or "document-hostile" or "document-token" or "document-large" or "document-other-kind" => 0L,
             "document-link" => 0L,
@@ -362,7 +357,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
         {
             "success" or "nochange" or "leak" or "fix-success" or "two-files" or "delete-test" or "binary-pending"
                 => Lines("success.jsonl"),
-            "workflow" or "workflow-with-token" or "workflow-with-marker" or "renamed-into-workflows" or "fix-adds-workflow"
+            "workflow" or "workflow-with-token" or "workflow-with-marker" or "fix-adds-workflow"
                 => Lines("success.jsonl"),
             "lock-change" or "lock-broken" or "lock-and-big-migration" => Lines("success.jsonl"),
             "document" or "document-hostile" or "document-token" or "document-large" or "document-other-kind" or "document-link"
