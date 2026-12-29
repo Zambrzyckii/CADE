@@ -2,7 +2,8 @@
 
 This page lists what the PC needs before the CADE worker can run, how the owner creates the two secrets and the
 database password, how to check everything with `scripts/preflight.sh`, and how to run the worker, enqueue a task,
-retry a task and stop the worker. It also shows how to build and start the panel.
+retry a task and stop the worker. It also shows how to build and start the panel, how to run the worker and the panel
+as services and how to open the panel of another machine.
 
 ## What the PC needs
 
@@ -566,6 +567,98 @@ shell starts such a command with both signals ignored, so stop it with SIGTERM (
 loss the sandbox keeps running and the task keeps its lease until it expires. The reaper of the next worker returns the
 task to the queue, and the startup sweep of that worker removes the orphan sandbox and archives the leftover workspace,
 see [Troubleshooting](troubleshooting.md#what-the-startup-sweep-cleans-up-after-a-crash).
+
+## Run the worker and the panel as services
+
+With systemd the worker and the panel can run as services, which start again when they end. The units below run
+published copies of both. Publish them from the checkout, which the units expect at `~/CADE`.
+
+```bash
+dotnet publish src/Cade.Worker -c Release -o ~/.local/share/cade/worker
+dotnet publish src/Cade.Panel -c Release -o ~/.local/share/cade/panel
+```
+
+The units are user units in `~/.config/systemd/user/`. They keep running after a logout and a reboot when lingering is on
+for your user. Save this one as `cade-worker.service`.
+
+```ini
+[Unit]
+Description=CADE worker
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=%h/CADE
+Environment=DOTNET_CLI_TELEMETRY_OPTOUT=1
+ExecStart=/usr/bin/dotnet %h/.local/share/cade/worker/Cade.Worker.dll worker
+KillSignal=SIGTERM
+TimeoutStopSec=90
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=default.target
+```
+
+Save this one as `cade-panel.service`.
+
+```ini
+[Unit]
+Description=CADE panel
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/cade/panel
+Environment=DOTNET_CLI_TELEMETRY_OPTOUT=1
+ExecStart=/usr/bin/dotnet %h/.local/share/cade/panel/Cade.Panel.dll
+KillSignal=SIGTERM
+Restart=always
+RestartSec=15
+MemoryMax=512M
+
+[Install]
+WantedBy=default.target
+```
+
+- The worker has the checkout as its working directory, because it reads `harness/` from there.
+- The panel finds its settings file and its client in its own folder.
+- A setting is one `Environment=` line under `[Service]`, with the `Cade__` name that
+  [Configuration](configuration.md#settings) gives.
+- No secret ever stands in a unit. The worker reads the secrets file and the database password file itself, and the panel
+  reads the database password file.
+- The worker gets 90 seconds to stop, because its loops, its last exports and its last run events take up to 72 seconds
+  together. The numbers are in [What a stop waits for](../architecture/worker.md#what-a-stop-waits-for).
+- `MemoryMax` is a ceiling for the panel. The kernel stops a panel that reaches it, and the restart rule starts it again.
+
+Stop a worker that runs in a terminal first, because a host runs one worker only. Then load the units, turn lingering on
+and start both now and at every boot.
+
+```bash
+systemctl --user daemon-reload
+loginctl enable-linger
+systemctl --user enable --now cade-worker cade-panel
+```
+
+Stop a unit, start it again and read its log with these. They take `cade-panel` in the same way.
+
+```bash
+systemctl --user stop cade-worker
+systemctl --user start cade-worker
+journalctl --user -u cade-worker
+```
+
+### Open the panel of another machine
+
+The panel listens on the loopback address of its own machine only. To open it from another PC, forward a port over SSH
+from that PC and leave the command running.
+
+```bash
+ssh -N -L 28080:127.0.0.1:18080 <user>@<machine>
+```
+
+Then open `http://localhost:28080` in a browser on that PC. The panel answers a loopback name with any port, so the
+forwarded port works. The panel has no sign-in, so whoever can open the port can use it.
 
 ## Go back to an older worker
 
