@@ -1,3 +1,16 @@
 .amount { display: inline-flex; align-items: center; gap: 10px; }
 .savebar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 24px; }
 .savebar .label { margin-right: auto; }
+.chooser { display: inline-block; anchor-scope: --choice; }
+.choice { display: inline-flex; align-items: center; gap: 14px; anchor-name: --choice; }
+.choice::after { content: ""; width: 7px; height: 7px; margin-top: -4px; border: solid var(--dust); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.choice[aria-expanded="true"] { border-color: var(--dust); }
+.choice[aria-expanded="true"]::after { margin-top: 4px; transform: rotate(225deg); }
+.choice .names { display: grid; }
+.choice .names > * { grid-area: 1 / 1; }
+.choice .spare { visibility: hidden; }
+.options { inset: auto; min-width: anchor-size(width); margin: 6px 0; padding: 6px; position-anchor: --choice; position-area: block-end span-inline-end; position-try-fallbacks: flip-block; border-radius: 12px; border: 1px solid var(--rule); background: var(--ash); color: var(--dust); box-shadow: 0 18px 44px rgb(0 0 0 / .55); }
+.option { display: flex; align-items: center; justify-content: space-between; gap: 22px; padding: 8px 10px; border-radius: 7px; font-size: 15px; line-height: 22px; white-space: nowrap; cursor: pointer; }
+.option.active { background: var(--rule); color: var(--paper); }
+.option[aria-selected="true"] { color: var(--paper); }
+.option[aria-selected="true"]::after { content: ""; width: 6px; height: 11px; margin: -3px 3px 0 0; border: solid; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }

@@ -6,6 +6,7 @@ import { polled } from '../api/polled';
 import { Avatar } from '../shared/avatar';
 import { noAnswerWords } from '../shared/command-words';
 import { moneyWord, roleWord } from '../shared/words';
+import { Choice } from './choice';
 import { Edits, SettingField, changedRoles, fieldText, liveEdits, saveBody, withEdit } from './settings-edits';
 import {
   barWords,
@@ -23,7 +24,7 @@ import {
 
 @Component({
   selector: 'cade-settings-page',
-  imports: [Avatar],
+  imports: [Avatar, Choice],
   templateUrl: './settings-page.html',
 })
 export class SettingsPage {
