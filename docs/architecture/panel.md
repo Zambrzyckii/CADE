@@ -600,8 +600,8 @@ until the first answer. Under the title "Settings" it says "The model and the li
 | Not recorded | While `recorded` is false, "The worker has not recorded its settings yet. Start the worker once, and this page shows them." The table, the outcome and the bar are then not drawn |
 | Table | One line for each of `roles`, with the columns "Agent", "Model", "Effort", "Turns in a run", "Budget for a run" and "Time limit" |
 | "Agent" | The role and a line about its stored row. "From the worker's file" without a row, and else when the newest row was stored, as "Changed today at 14:05", "Changed yesterday at 14:05" or "Changed 3 days ago". For a row that is not used it adds the `refusal` and "The worker runs this agent with its own file. Save to replace the stored settings." |
-| "Model" and "Effort" | A list each. The models are `models` and, when they do not hold it, `fileModel`. The efforts are `efforts` |
-| The numbers | A number field each for the turns, the budget in USD and the time limit in minutes, which are `timeoutSeconds` divided by 60 and rounded to two decimals |
+| "Model" and "Effort" | A `cade-choice` each. The models are `models` and, when they do not hold it, `fileModel`. The efforts are `efforts` |
+| The numbers | A `cade-amount` each for the turns, the budget in USD and the time limit in minutes, which are `timeoutSeconds` divided by 60 and rounded to two decimals |
 | Outcome | What became of the last save |
 | Bar | "An agent that works now keeps the settings it started with.", "Discard" and "Save changes" |
 | "Last changes" | One line for each of `changes`, the newest first, with when it was saved, such as "28 Dec, 14:05", the role, the model, the effort, the turns, the budget and the time limit in minutes. Without a change it says "No change yet. Every agent runs with the worker's own file." |
@@ -632,6 +632,21 @@ functions of `settings-edits.ts` keep the edits.
 Until the next answer after a taken save, the fields show the values of the last one. After a refusal for a change from
 another page, the next answer brings the values of that page, and the next save carries its `basis`. The words of the
 page stand in `settings-words.ts`.
+
+`cade-choice` in `choice.ts` is a button with a list, because a browser gives the list of a `select` no style that every
+browser follows.
+
+- The list lies above the page as a popover, under its button, or over it when there is no room below. The table does not
+  cut it.
+- It opens with a click, Enter, Space and the up and down arrows. A click, Enter and Space pick a name.
+- While it is open, the arrows, Home and End move the mark, and a letter moves it to the next name that starts with it.
+- Escape, Tab and a click elsewhere close it without a pick.
+- The focus stays on the button, which has the role `combobox` and names the marked option to a screen reader.
+- The button is as wide as its longest name, so a pick does not move the table.
+- A picked name stays until `value` changes, also when `names` no longer holds it.
+
+`cade-amount` in `amount.ts` is a number field with two arrows of its own in place of those of the browser. An arrow
+changes the number by one step, as the arrow keys do in the field.
 
 #### Shared by the pages
 
