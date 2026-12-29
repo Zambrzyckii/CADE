@@ -5,8 +5,9 @@
 Every run of an agent has five values, which are a model, an effort level, a number of turns, a budget and a time limit.
 They belong to the role of the run, and the file of the worker gives them for each of the five roles, see
 [Configuration](../operations/configuration.md#validation). CADE can also store them in its database through the port
-`IRoleSettingsStore` in `src/Cade.Application/Ports/Runs/IRoleSettingsStore.cs`. No part of the worker or of the panel
-calls the port yet, so every run takes its values from the file.
+`IRoleSettingsStore` in `src/Cade.Application/Ports/Runs/IRoleSettingsStore.cs`. The worker writes the values of its
+file there at every start. No run reads a stored row yet, so every run takes its values from the file. No part of the
+panel calls the port.
 
 ## How it works
 
@@ -51,8 +52,37 @@ compared letter for letter.
 The migration `0014_role_settings.sql` creates `role_settings` and `role_defaults`, whose columns are listed in
 [Database](database.md#role_settings). `role_settings` holds one row for each change of a role, and each row has all five
 values. The row of a role with the highest `id` is its newest. No statement updates or deletes a row of `role_settings`.
-`role_defaults` holds at most one row for a role, for the values that the role has without a change. Neither table nor
-the store checks a value against the rule.
+`role_defaults` holds at most one row for a role, for the values that the role has without a change. The worker writes
+it at every start. Neither table nor the store checks a value against the rule.
+
+### The values in force
+
+`ValuesInForce.Between` in `src/Cade.Application/Agents/RoleSettings/ValuesInForce.cs` takes the values that the file
+gives a role and the newest row of the role, and says which of them hold.
+
+| Case | When | The values that hold |
+|---|---|---|
+| `FromFile` | the role has no row | those of the file |
+| `FromRow` | `BrokenByRow` of the row, with the model of the file, finds nothing | those of the row |
+| `RowRefused` | otherwise. It also holds the row and what the row breaks | those of the file |
+
+A row may hold the model of the file although `OfferedModels` does not have it. Such a row is no longer used once the
+file names another model.
+
+### The reader
+
+`RoleProfiles` in `src/Cade.Application/Agents/RoleSettings/RoleProfiles.cs` reads the section of a role from the
+options, and `AddCadeApplication` registers it. `CurrentAsync` asks the store for the newest row of the role and returns
+the values that hold by `ValuesInForce.Between`. For a row that breaks the rule it first logs the warning
+`StoredRowRefused` with the id of the row, the word of the role and the key and the clause of the first broken value. It
+does not catch an exception of the store. No run calls `CurrentAsync` yet.
+
+### The start of the worker
+
+The command `worker` calls `RecordDefaultsAsync` of `RoleProfiles` after the migrations and before the host starts. It
+hands the values of all five sections to the store, which replaces the rows of `role_defaults`. So a changed file or
+environment variable reaches the table at the next start of the worker. The commands `enqueue` and `retry` record
+nothing.
 
 ### The store
 
@@ -99,6 +129,8 @@ wait, and lets a plain read pass.
 | Situation | What happens |
 |---|---|
 | No connection to the database can be opened | The store throws `TransientException`, see [Database](database.md#failure-modes) |
+| A stored row breaks the rule | `CurrentAsync` logs one warning and returns the values of the file |
+| The values of the file cannot be recorded at the start of the worker | The start fails as a failed migration does, so no loop and no sweep runs, see [Worker](worker.md#failure-modes) |
 | A stored row holds a word that `AgentRoleNames` does not know, which the `check` constraints of the two tables refuse | The read throws `StoredDataException` with the table and the key of the row |
 
 ## Tests
@@ -116,6 +148,12 @@ carries the Postgres trait.
 | `Every_row_of_one_save_has_one_time` | the rows of three roles share their time |
 | `Defaults_are_replaced_and_never_doubled` | a second record of five roles gives five roles with the second values |
 
+`QueueCommandLineTests` in `tests/Cade.Tests/Worker/Commands/` carries the Postgres trait too.
+
+| Test | What it proves |
+|---|---|
+| `Worker_records_the_values_of_its_file_before_its_loops_start` | the command `worker` on an empty database writes five rows of `role_defaults`, the reviewer's with the turns it was given, and no row of `role_settings` |
+
 The other tests of this page need no service.
 
 | Test | What it proves |
@@ -130,3 +168,7 @@ The other tests of this page need no service.
 | `RoleValueChecksTests.A_row_takes_at_most_six_decimals` | a row refuses a seventh decimal, which the file rule accepts |
 | `AgentProfileOptionsTests.A_value_above_its_ceiling_fails_validation` | the two messages of the file for a value above its ceiling |
 | `SharedValuesTests.Every_model_of_the_worker_file_is_offered` | every model of the worker file is in `OfferedModels` |
+| `ValuesInForceTests.Without_a_row_the_file_holds` | a role without a row takes the values of the file |
+| `ValuesInForceTests.A_row_that_passes_the_rule_holds` | a valid row gives its five values |
+| `ValuesInForceTests.A_row_that_breaks_the_rule_leaves_the_file` | a row with a budget of 5000 is refused with its broken key, and the values of the file hold |
+| `ValuesInForceTests.A_row_with_the_model_of_the_file_holds` | a row holds with a model that only the file names |

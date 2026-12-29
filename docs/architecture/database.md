@@ -20,7 +20,8 @@ command queries read `tasks`, `issues`, `outbox_actions` and `owner_commands` an
 `repository_labels` and `repository_items`, see [Repository copy](repository-copy.md). The repository copy queries read
 those three tables with `issues`, `tasks`, `findings`, `decisions` and `outbox_actions` and never write, see
 [The read port](repository-copy.md#the-read-port). The role settings store writes `role_settings` and `role_defaults`,
-see [Role settings](role-settings.md).
+see [Role settings](role-settings.md). At this commit its one caller is the start of the worker, which writes
+`role_defaults`.
 `PostgresOutboxStore` locks a row of `repository_items` when it stores an action of an item, see
 [Outbox](outbox.md#actions-of-an-item).
 The panel itself writes only through
@@ -598,7 +599,8 @@ The index `role_settings_newest` orders the rows by `role` and `id`, the highest
 
 #### `role_defaults`
 
-At most one row per role, for the values that the role has without a change.
+At most one row per role, for the values that the role has without a change. The worker writes the row of each of the
+five roles at every start, see [Role settings](role-settings.md#the-start-of-the-worker).
 
 | Column | Meaning |
 |---|---|

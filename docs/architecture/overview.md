@@ -62,7 +62,7 @@ through an outbox action that the worker carries out.
 
 | Command | What it does |
 |---|---|
-| `cade worker` | Applies the database migrations, starts the startup sweep, the queue slots, the reaper, the outbox dispatcher and the merge observer, and the issue poller and the night loop when `Cade:Intake:Repositories` lists a repository, with the repository copier beside them when `Cade:RepositoryCopy:PollSeconds` is above 0. It runs until Ctrl+C or SIGTERM |
+| `cade worker` | Applies the database migrations, records the values of the five agent roles, starts the startup sweep, the queue slots, the reaper, the outbox dispatcher and the merge observer, and the issue poller and the night loop when `Cade:Intake:Repositories` lists a repository, with the repository copier beside them when `Cade:RepositoryCopy:PollSeconds` is above 0. It runs until Ctrl+C or SIGTERM |
 | `cade enqueue --repo <owner/name> --task <file> --base <branch> [--priority <n>]` | Checks the task file, the repository, the base branch and the harness files, and inserts the task. It prints `task <id> (<row id>): queued`, or `task <id> (<row id>): already exists, <state>` when the id is known |
 | `cade retry <task>` | Moves a task from `needs_human` back to `queued` with three more attempts. It prints `task <id>: queued again`, `no task <id>` or `task <id> is <state>, only needs_human can be retried` |
 
@@ -304,8 +304,9 @@ steps in order.
 3. `IStartupValidator` validates the options before the host starts, so the host has nothing to log. A bad value prints
    its message and returns 3, and so does a value that cannot be converted to its type.
 4. For `worker`, `ISchemaMigrator.MigrateAsync` runs before `IHost.StartAsync`, so no hosted service sees a database
-   without its tables. Ctrl+C or SIGTERM during the migration returns 0. `IHost.StartAsync` then lets `ConsoleLifetime`
-   take Ctrl+C, SIGTERM and SIGQUIT.
+   without its tables. `RoleProfiles.RecordDefaultsAsync` follows it and writes the values that the file gives each
+   agent role, see [Role settings](role-settings.md#the-start-of-the-worker). Ctrl+C or SIGTERM during these two returns
+   0. `IHost.StartAsync` then lets `ConsoleLifetime` take Ctrl+C, SIGTERM and SIGQUIT.
 5. `WorkerCommand` waits until the host is stopping and returns 0. When `QueueWorkerService` recorded a failed startup
    sweep in `WorkerFailure`, the command throws it instead, see [Worker](worker.md#failure-modes).
 6. `EnqueueCommand` and `RetryCommand` check their input, apply the migrations and call `ITaskQueue`. They return 0, or

@@ -45,7 +45,8 @@ holds `PostCommandHandler` with its `PostCommandPayload`, and `CommandMarker`, t
 `AgentRoleNames` and `AgentRoles`. The folder `Agents/RoleSettings/` holds `RoleValues`, the five values of a role, and
 `RoleValueChecks`, their rule, with its `BrokenValue`, see [Configuration](../operations/configuration.md#validation).
 It also holds `StoredRoleValues`, `NewRoleValues` and `SettingsWriteResult`, which `IRoleSettingsStore` speaks in, and
-`NoRoleSettingsStore`, its default, see [Role settings](role-settings.md).
+`NoRoleSettingsStore`, its default, and `ValuesInForce`, which says whether the file or a row holds, and
+`RoleProfiles`, which reads the values of a role and records those of the file, see [Role settings](role-settings.md).
 It also holds the run flow,
 which is
 `RunService`, `RunPreparation`, `RunPipeline`, `RunFinalizer` and `ProvenanceFactory`, the types they pass around
@@ -89,8 +90,8 @@ definition that runs it. `AnswerStep` is the exception, because a kind builds it
 has no `AddSingleton` line. `AddRunFlow` registers each definition with one `AddRunKind<T>` line. The task pipeline is
 in `Tasks/`. It holds `TaskPipeline`, `ITaskStage` with the running, verifying, reviewing and fixing stages and the
 pass-through stage of the gate in `Tasks/Stages/`, `Attempt`, `FixPolicy`, `FixBriefs`, `LadderNotes` and
-`DeliveryActions`, see [Task pipeline](task-pipeline.md). `AddCadeApplication` also registers `TimeProvider.System`,
-`NoRunEvents` and `NoRoleSettingsStore` when nothing else is registered, `AddCadePanel` registers `RunEventLog`, and `TimeProvider.System` and
+`DeliveryActions`, see [Task pipeline](task-pipeline.md). `AddCadeApplication` also registers `RoleProfiles`. It registers
+`TimeProvider.System`, `NoRunEvents` and `NoRoleSettingsStore` when nothing else is registered, `AddCadePanel` registers `RunEventLog`, and `TimeProvider.System` and
 `NoRunEventSource` when nothing else is registered, and `AddRequiredSecret` registers the secret keys that the secrets
 file must hold. `SecretStores` holds the service key of the second `ISecretStore`, the one that reads the database
 password file. `DecorationExtensions.Decorate` wraps a registered service in a decorator, and `AddMirrorLock` uses it to
