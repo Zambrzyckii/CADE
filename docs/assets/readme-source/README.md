@@ -4,7 +4,7 @@ These scripts draw every SVG in `docs/assets/readme`. Change a script and run it
 
 ```bash
 cd docs/assets/readme-source
-python3 hero.py && python3 scenes.py && python3 phone.py && python3 safety.py
+python3 hero.py && python3 scenes.py && python3 phone.py && python3 safety.py && python3 panel.py
 ```
 
 They need Python with pycairo and PyGObject, Pango, ffmpeg, and the fonts Adwaita Sans and JetBrainsMono Nerd Font.
