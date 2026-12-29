@@ -11,7 +11,6 @@ namespace Cade.Application.Runs.Kinds.Plan;
 public sealed class PlanKind(CreateWorkspaceStep workspace, AgentRunner agents, IHarness harness)
     : RunKindDefinition(
         RunKind.Plan,
-        AgentProfileOptions.PlanSectionName,
         new RunKindShape(Workspace: true, Sidecars: false, Answer: AnswerKind.Split, Skill: SkillNeed.Required),
         [workspace, new AnswerStep(agents, RunOutcome.Planned, NoSplit)])
 {

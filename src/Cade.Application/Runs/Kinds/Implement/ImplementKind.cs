@@ -1,4 +1,3 @@
-using Cade.Application.Agents;
 using Cade.Application.Prompts;
 using Cade.Application.Runs.Steps;
 using Cade.Application.Verification;
@@ -12,7 +11,6 @@ public sealed class ImplementKind(
     FinishCommittedStep finish)
     : RunKindDefinition(
         RunKind.Implement,
-        AgentProfileOptions.AgentSectionName,
         new RunKindShape(Workspace: true, Sidecars: true, Answer: null, Skill: SkillNeed.None),
         [workspace, agent, document, commit, scan, finish])
 {

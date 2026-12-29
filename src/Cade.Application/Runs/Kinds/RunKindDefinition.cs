@@ -14,7 +14,7 @@ namespace Cade.Application.Runs.Kinds;
 /// A kind that has no step that commits, scans or pushes lets nothing it changes in the workspace leave the sandbox.
 /// Such a kind gets no sidecars, because it runs no checks.
 /// </summary>
-public abstract class RunKindDefinition(RunKind kind, string optionsName, RunKindShape shape, IReadOnlyList<IRunStep> steps)
+public abstract class RunKindDefinition(RunKind kind, RunKindShape shape, IReadOnlyList<IRunStep> steps)
 {
     public static RunKindDefinition For(IEnumerable<RunKindDefinition> definitions, RunRequest request) =>
         definitions.FirstOrDefault(definition => definition.Serves(request))
@@ -32,8 +32,6 @@ public abstract class RunKindDefinition(RunKind kind, string optionsName, RunKin
     public AgentRole Role => AgentRoles.Of(Kind);
 
     public IReadOnlyList<IRunStep> Steps { get; } = steps;
-
-    public string OptionsName { get; } = optionsName;
 
     public RunKindShape Shape { get; } = shape;
 

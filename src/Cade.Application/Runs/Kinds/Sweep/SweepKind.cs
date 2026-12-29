@@ -1,4 +1,3 @@
-using Cade.Application.Agents;
 using Cade.Application.Ports;
 using Cade.Application.Prompts;
 using Cade.Application.Runs.Steps;
@@ -16,7 +15,6 @@ namespace Cade.Application.Runs.Kinds.Sweep;
 public sealed class SweepKind(CreateWorkspaceStep workspace, RunAgentStep agent, FinishSweptStep finish, IHarness harness)
     : RunKindDefinition(
         RunKind.Sweep,
-        AgentProfileOptions.SweepSectionName,
         new RunKindShape(Workspace: true, Sidecars: false, Answer: null, Skill: SkillNeed.Optional),
         [workspace, agent, finish])
 {

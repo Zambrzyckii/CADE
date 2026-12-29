@@ -256,7 +256,7 @@ public sealed class RunPreparationTests
 
         Assert.IsType<ImplementKind>(implement);
         Assert.Equal(RunKind.Implement, implement.Kind);
-        Assert.Equal(AgentProfileOptions.AgentSectionName, implement.OptionsName);
+        Assert.Equal(AgentRole.Writer, implement.Role);
         Assert.Equal(
             new AgentProfile("claude-sonnet-5-5", "high", 30, 2m, TimeSpan.FromSeconds(60), null),
             implement.ProfileFrom(RoleValues.From(options)));
@@ -282,7 +282,7 @@ public sealed class RunPreparationTests
         Assert.IsType<FixKind>(definition);
         Assert.Same(definition, RunKindDefinition.For(kinds, continued));
         Assert.Equal(RunKind.Fix, definition.Kind);
-        Assert.Equal(AgentProfileOptions.AgentSectionName, definition.OptionsName);
+        Assert.Equal(AgentRole.Writer, definition.Role);
         Assert.Equal(
             new AgentProfile("claude-sonnet-5-5", "high", 30, 2m, TimeSpan.FromSeconds(60), null),
             definition.ProfileFrom(RoleValues.From(options)));
@@ -302,7 +302,7 @@ public sealed class RunPreparationTests
 
         Assert.IsType<ReviewKind>(review);
         Assert.Equal(RunKind.Review, review.Kind);
-        Assert.Equal(AgentProfileOptions.ReviewSectionName, review.OptionsName);
+        Assert.Equal(AgentRole.Reviewer, review.Role);
         Assert.Equal(
             new AgentProfile("claude-sonnet-5-5", "high", 15, 1m, TimeSpan.FromSeconds(600), AnswerKind.Verdict),
             review.ProfileFrom(RoleValues.From(options)));

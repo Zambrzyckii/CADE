@@ -16,7 +16,6 @@ namespace Cade.Application.Runs.Kinds.Review;
 public sealed class ReviewKind(AgentRunner agents, IHarness harness)
     : RunKindDefinition(
         RunKind.Review,
-        AgentProfileOptions.ReviewSectionName,
         new RunKindShape(Workspace: false, Sidecars: false, Answer: AnswerKind.Verdict, Skill: SkillNeed.Required),
         [new AnswerStep(agents, RunOutcome.Reviewed, NoVerdict)])
 {
