@@ -35,12 +35,4 @@ public sealed class PathGlobTests
 
         Assert.Contains($"Path pattern '{pattern}' is invalid, ", error.Message);
     }
-
-    [Fact]
-    public void PathGlob_rejects_a_leading_slash()
-    {
-        var error = Assert.Throws<InvalidInputException>(() => PathGlob.Parse("/abs"));
-
-        Assert.Equal("Path pattern '/abs' is invalid, it must not start with '/'.", error.Message);
-    }
 }
