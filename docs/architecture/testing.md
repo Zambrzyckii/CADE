@@ -590,42 +590,57 @@ types of its code and of its templates, see [CI](#ci). `dotnet build` and `dotne
 ### CI
 
 `.github/workflows/ci.yml` runs on every push to `main` and on every pull request, with the permission
-`contents: read`. The job `Tests` runs on `ubuntu-latest` with a limit of 40 minutes and does these steps in order.
+`contents: read`. Two jobs run at the same time on `ubuntu-latest`, each with a limit of 40 minutes. Every test has the
+trait `Docker` or does not have it, so together they run each test once. Both build the solution, because a job starts
+on an empty machine.
+
+The job `Tests` does these steps in order.
 
 | Step | Why |
 |---|---|
 | `actions/checkout` | the source |
 | `shellcheck -x` over `scripts/`, `scripts/lib/`, the push hook and `fake-claude.sh` | lints every shell script, and any finding fails the job |
-| `node --check` on `cade-check` and `read-command.js` | a syntax error in either fails before an image is built |
-| `jq empty` on the eight JSON files | a broken JSON file fails before an image is built |
+| `node --check` on `cade-check` and `read-command.js` | a syntax error in either fails the job before it builds anything |
+| `jq empty` on the eight JSON files | a broken JSON file fails the job before it builds anything |
 | `actions/setup-dotnet` for `10.0.x` | the SDK |
 | `actions/setup-node` for Node `26`, with the npm cache keyed by `src/Cade.Panel/Client/package-lock.json` | Node for the client of the panel |
 | `npm ci` and `npm run build` in `src/Cade.Panel/Client`, with `NG_CLI_ANALYTICS` set to `false` | installs what the lock file pins and builds the client, so a type error in a template fails the job |
 | three `git grep` searches of the client sources | the job fails when they set HTML, name an `http` or `https` address other than the namespace of SVG, or turn a text into markup or code through `DOMParser`, `createContextualFragment`, `srcdoc`, `document.write`, `new Function` or `eval` |
+| write `~/.config/cade/postgres.env` | a random `POSTGRES_PASSWORD` from `openssl rand -hex 24` with mode 600, which compose and the Postgres tests read |
+| `docker compose -f deploy/compose.yaml -f deploy/compose.ci.yaml up -d --wait cade-postgres` | starts the database and returns when it is healthy |
+| `dotnet restore` | downloads the packages |
+| `dotnet build --no-restore` | builds the solution, and any warning fails the job |
+| `dotnet test --no-build --filter-not-trait "Category=Docker"` | runs the tests that need no container of their own |
+
+The job `Sandbox tests` does these.
+
+| Step | Why |
+|---|---|
+| `actions/checkout`, `actions/setup-dotnet` | as in `Tests` |
 | `scripts/find-sandbox-tools.sh` | looks up the [published tools](sandbox-image.md#the-published-tools) of the sandbox image, so the next step does not compile tmux again |
 | `scripts/build-sandbox-image.sh` | builds `cade/sandbox:2.1.356`, on top of the published tools when they were found |
 | `scripts/verify-sandbox-image.sh` | runs the checks on the image, such as the managed settings and the push hook |
 | `scripts/build-test-images.sh` | pulls `alpine` and `curl`, then builds `cade/fake-claude:test` from the sandbox image |
-| write `~/.config/cade/postgres.env` | a random `POSTGRES_PASSWORD` from `openssl rand -hex 24` with mode 600, which compose and the Postgres tests read |
+| write `~/.config/cade/postgres.env` | as in `Tests` |
 | `docker compose -f deploy/compose.yaml -f deploy/compose.ci.yaml up -d --wait` | starts the proxy and the database and returns when both are healthy |
 | `scripts/check-egress.sh` | creates a probe run network and checks that it reaches only the allowlisted hosts |
-| `dotnet restore` | downloads the packages |
-| `dotnet build --no-restore` | builds the solution, and any warning fails the job |
-| `dotnet test --no-build` | runs every test, the Docker tests included |
+| `dotnet restore`, `dotnet build --no-restore` | as in `Tests` |
+| `dotnet test --no-build --filter-trait "Category=Docker"` | runs the Docker tests |
 
-The second job, `Publish the sandbox tools`, runs only on `main`, when `Tests` passed and found no published tools. It
-builds and pushes them with `scripts/publish-sandbox-tools.sh`. It is the only job with the permission `packages: write`,
-so the job that runs the tests cannot change a package. A pull request that changes the tools builds them in each of its
-runs until it is merged, and never pushes them. The same happens to every pull request after Microsoft refreshes the base
-image, until the next run on `main` publishes the tools again.
+The third job, `Publish the sandbox tools`, runs only on `main`, when both jobs passed and `Sandbox tests` found no
+published tools. It builds and pushes them with `scripts/publish-sandbox-tools.sh`. It is the only job with the
+permission `packages: write`, so a job that runs tests cannot change a package. A pull request that changes the tools
+builds them in each of its runs until it is merged, and never pushes them. The same happens to every pull request after
+Microsoft refreshes the base image, until the next run on `main` publishes the tools again.
 
 All three actions are pinned by commit SHA, with the tag in a trailing comment. A tag can be moved to other code, a SHA cannot.
 The workflow relies on `shellcheck`, `node` and `jq` being installed on the `ubuntu-latest` runner image.
 
 `deploy/compose.ci.yaml` changes only `cade-postgres`, and only CI uses it. The data of the database lies in memory on a
 `tmpfs` mount, and `fsync`, `synchronous_commit` and `full_page_writes` are off. Every Postgres test creates and drops a
-database of its own, which makes Postgres wait for the disk each time. Without these settings the same tests need almost
-twice as long. A crash of the server would lose the data, and the database of a job is thrown away anyway.
+database of its own, which makes Postgres wait for the disk each time. On the development PC the Postgres tests took
+82 seconds on disk and 45 seconds in memory. A crash of the server would lose the data, and the database of a job is
+thrown away anyway.
 
 CI has no secrets apart from the token that GitHub gives each job. Every test uses the fake Claude image, `FakeRepositoryHost` and local repositories, so no test talks
 to Anthropic or GitHub, and the secrets file of a test holds fake values. The database password of the job is random
