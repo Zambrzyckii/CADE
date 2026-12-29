@@ -202,6 +202,8 @@ These rules follow from the table.
 - Only an application that runs as a process of its own references adapters, which are `Cade.Worker` and `Cade.Panel`.
 - Docker.DotNet, LibGit2Sharp, Octokit, Npgsql, Dapper, OpenTelemetry and Confluent.Kafka each live in exactly one project.
 
+`Cade.slnx` lists every project of this table and `tests/Cade.Tests/Cade.Tests.csproj`.
+
 ### Package versions
 
 `Directory.Packages.props` turns on central package management, turns off `VersionOverride` and holds the version of
@@ -218,7 +220,7 @@ comment on every public member. Two rules are turned off in `.editorconfig`, eac
 
 | Rule | Scope | Reason |
 |---|---|---|
-| `CA1707` | the section `[tests/**.cs]`, so only files under `tests/` | Test method names keep their underscores, because the docs and the tests name a test by its method, for example `Mode_700_is_accepted`. `src` keeps the rule |
+| `CA1707` | the section `[tests/**.cs]`, so only files under `tests/` | The names of test methods are sentences with underscores between the words. `src` keeps the rule |
 | `CA1716` | the section `[*.cs]`, so the whole code base | The rule guards names that clash with keywords of other .NET languages, mostly Visual Basic. CADE is written in C# and has no Visual Basic callers. Its fixes would rename the `when` parameter of `IWorkspaceGit` and the `Shared` test folder |
 
 ### InternalsVisibleTo
@@ -231,13 +233,8 @@ class and use the module extensions instead.
 
 `tests/Cade.Tests/Architecture` checks the rules above on every test run, and it is part of the fast set that needs no
 Docker. `ProjectRules.All` is the single table. It has one `ProjectRule` per project under `src/`, in the order of
-the table above, and each rule lists three things.
-
-| Field | Meaning |
-|---|---|
-| `Projects` | The project references the project file may declare |
-| `Packages` | The package references the project file may declare |
-| `Assemblies` | The assemblies the compiled project may reference besides the shared framework |
+the table above. Each rule lists the project references and the package references that the project file may
+declare, and the assemblies that the compiled project may reference besides the shared framework.
 
 `ProjectRules.Allows` accepts an assembly that equals an allowed name or starts with it followed by a dot. That is how
 `Docker.DotNet` covers `Docker.DotNet.Handler.Abstractions` and the Worker's `Microsoft.Extensions` covers every
@@ -247,26 +244,17 @@ two packages. The row of `Cade.Panel` allows `Microsoft.AspNetCore`, `Microsoft.
 `Microsoft.Net.Http.Headers` is an assembly of the ASP.NET Core shared framework whose name neither prefix covers, and
 `Results.Bytes` has a parameter of one of its types.
 
-| Test class | Test | What it checks |
-|---|---|---|
-| `DependencyRulesTests` | `Every_source_project_has_a_rule` | the project files under `src/` and the rows of `ProjectRules.All` are the same set, and the message names each extra or missing one |
-| `DependencyRulesTests` | `Project_file_declares_only_allowed_references` | every `ProjectReference` and `PackageReference` of the project file is in its rule |
-| `DependencyRulesTests` | `Compiled_assembly_references_only_allowed_assemblies` | every assembly the compiled project references is in the shared framework or in its rule |
-| `DependencyRulesTests` | `Technology_package_is_declared_by_exactly_one_project` | `Docker.DotNet.Enhanced`, `LibGit2Sharp`, `Octokit`, `Npgsql`, `Dapper`, `OpenTelemetry.Extensions.Hosting`, `OpenTelemetry.Exporter.OpenTelemetryProtocol` and `Confluent.Kafka` are declared by their one owning adapter and by no other project under `src/` |
-| `SolutionStructureTests` | `No_project_sets_a_package_version` | `Directory.Packages.props` sets `ManagePackageVersionsCentrally` to `true` and `CentralPackageVersionOverrideEnabled` to `false`, and no project under `src/` or `tests/` sets a `Version` or `VersionOverride` on a `PackageReference` |
-| `SolutionStructureTests` | `Shared_build_files_declare_no_references` | no `Directory.Build.props`, `Directory.Build.targets` or `Directory.Packages.props` in the repository, outside `bin`, `obj`, `internal`, `node_modules`, `.angular` and `dist`, declares a `PackageReference`, `GlobalPackageReference` or `ProjectReference` |
-| `SolutionStructureTests` | `Solution_lists_every_ruled_project_and_the_tests` | `Cade.slnx` lists every project of `ProjectRules.All` and `tests/Cade.Tests/Cade.Tests.csproj` |
-
-The project file level reads only the project files, and `Shared_build_files_declare_no_references` closes the other way a reference could reach a project. The two levels catch different mistakes. The project file shows what a project declares. The compiled assembly shows
+The project file level reads only the project files, and the rule that the
+[shared build files](#package-versions) declare no references closes the other way a reference could reach a project.
+The two levels catch different mistakes. The project file shows what a project declares. The compiled assembly shows
 what its code uses, including a package that reaches it transitively through a project reference. An assembly
 belongs to the shared framework when its `.dll` is in the folder of the `Microsoft.NETCore.App` runtime that runs the
 tests, so every package assembly stays visible to the check. The compiled check can only see code that exists, so a
 project with no code references nothing.
 
-A new project under `src/` needs its row in `ProjectRules.All` in the same commit, or `Every_source_project_has_a_rule`
-fails. A new technology package needs an owning adapter row and one `InlineData` line of
-`Technology_package_is_declared_by_exactly_one_project`. A row changes only when the design of the dependency rules
-changes, never to make a build pass.
+A new project under `src/` needs its row in `ProjectRules.All` in the same commit, or a test fails. A new technology
+package needs an owning adapter row and one `InlineData` line in the test of the technology packages. A row changes
+only when the design of the dependency rules changes, never to make a build pass.
 
 The compiled `Cade.Worker` may not reference `Docker.DotNet`, `LibGit2Sharp`, `Octokit`, `Npgsql`, `Dapper`,
 `OpenTelemetry` or `Confluent.Kafka`, so the Worker cannot reach past the adapters. The compiled `Cade.Panel` may
