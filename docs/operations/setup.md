@@ -296,6 +296,12 @@ step gives both, the one for [a unit](#run-the-worker-and-the-panel-as-services)
    cp -a ~/.local/share/cade/panel ~/.local/share/cade/panel-before-update
    ```
 
+   Then list what the dump holds. Go on only when the list shows the tables, which are its `TABLE DATA` lines.
+
+   ```bash
+   docker exec -i cade-postgres pg_restore --list < ~/.local/share/cade/cade-before-update.dump
+   ```
+
 3. Update the checkout. This comes after the stop, because a running worker reads its prompts from there.
 
    ```bash
@@ -800,8 +806,15 @@ repository root.
    action. A worker that knows the commands of the panel loses the pending ones too. An action that the worker already
    tried may have reached GitHub, so check its issue or pull request.
 
-   When a migration harmed data, also put back the dump of [the update](#the-order-of-an-update) with these commands.
-   Every task since the dump is lost with it.
+   When a migration harmed data, also put back the dump of [the update](#the-order-of-an-update). Every task since the
+   dump is lost with it. Check the dump again right before that.
+
+   ```bash
+   docker exec -i cade-postgres pg_restore --list < ~/.local/share/cade/cade-before-update.dump
+   ```
+
+   Never drop the database when this command fails or lists no `TABLE DATA` line. When it lists the tables, put the dump
+   back with these commands.
 
    ```bash
    cd ~/.local/share/cade
