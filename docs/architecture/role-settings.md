@@ -48,7 +48,7 @@ the file gives the role.
 | `TimeoutSeconds` | above `TimeLimitCeilingSeconds` | `must be at most 86400` | the file and a row |
 
 `OfferedModels` holds `claude-fable-5-2`, `claude-opus-5-6`, `claude-sonnet-5-6` and `claude-haiku-5-5`. Words are
-compared letter for letter. Every model of the file of the worker must be in `OfferedModels`, which a test checks.
+compared letter for letter. A test keeps every model of `src/Cade.Worker/appsettings.json` in `OfferedModels`.
 
 ### The two tables
 
