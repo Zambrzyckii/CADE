@@ -10,6 +10,7 @@ using Cade.Adapters.OpenTelemetry;
 using Cade.Adapters.Postgres;
 using Cade.Application;
 using Cade.Application.Agents;
+using Cade.Application.Agents.RoleSettings;
 using Cade.Application.Policy;
 using Cade.Application.Secrets;
 using Cade.Domain.Errors;
@@ -261,6 +262,17 @@ public sealed class SharedValuesTests
         var limit = ReadPanelSetting("Panel", "NightRunLimitSeconds").GetInt32();
 
         Assert.True(limit == longest, $"panelsettings.json has {limit}, appsettings.json has {longest}");
+    }
+
+    [Fact]
+    public void Every_model_of_the_worker_file_is_offered()
+    {
+        Assert.All(AgentProfileOptions.SectionNames, section =>
+        {
+            var model = ReadCadeSetting(section.Split(':')[1], "Model");
+
+            Assert.Contains(model, RoleValueChecks.OfferedModels);
+        });
     }
 
     [Fact]

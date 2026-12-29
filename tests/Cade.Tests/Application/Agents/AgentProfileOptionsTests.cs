@@ -20,4 +20,23 @@ public sealed class AgentProfileOptionsTests
             ],
             result.Failures);
     }
+
+    [Theory]
+    [InlineData(1001, 600, "Cade:Agent:MaxBudgetUsd must be at most 1000.")]
+    [InlineData(2, 86_401, "Cade:Agent:TimeoutSeconds must be at most 86400.")]
+    public void A_value_above_its_ceiling_fails_validation(int budgetUsd, int timeoutSeconds, string failure)
+    {
+        var options = new AgentProfileOptions
+        {
+            Model = "claude-sonnet-5-6",
+            Effort = "high",
+            MaxTurns = 30,
+            MaxBudgetUsd = budgetUsd,
+            TimeoutSeconds = timeoutSeconds,
+        };
+
+        var result = new AgentProfileOptionsValidator().Validate(AgentProfileOptions.AgentSectionName, options);
+
+        Assert.Equal([failure], result.Failures);
+    }
 }
