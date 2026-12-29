@@ -15,10 +15,10 @@ internal static class SettingsWords
     public static string Refusal(AgentRole role, BrokenValue broken) =>
         $"The {AgentRoleNames.Name(role)}'s {NounOf(broken.Key)} {broken.Rule}.";
 
-    public static string Missing(AgentRole role, string key) => Refusal(role, new BrokenValue(key, "is missing"));
+    public static string Missing(AgentRole role, string key) => Refusal(role, new BrokenValue(Key: key, Rule: "is missing"));
 
     public static string NotWhole(AgentRole role, string key) =>
-        Refusal(role, new BrokenValue(key, $"must be a whole number of at most {int.MaxValue}"));
+        Refusal(role, new BrokenValue(Key: key, Rule: $"must be a whole number of at most {int.MaxValue}"));
 
     public static string Outdated(AgentRole role) =>
         $"The {AgentRoleNames.Name(role)}'s settings changed after this page read them. Check them and save again.";
