@@ -1,4 +1,5 @@
 using Cade.Application.Agents;
+using Cade.Application.Agents.RoleSettings;
 using Cade.Application.Composition;
 using Cade.Application.Delivery;
 using Cade.Application.Delivery.Epics;
@@ -70,6 +71,7 @@ public static class ApplicationServiceCollectionExtensions
 
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IRunEvents, NoRunEvents>();
+        services.TryAddSingleton<IRoleSettingsStore, NoRoleSettingsStore>();
         services.AddRunFlow();
         services.AddVerification();
         services.AddOutboxHandlers();
