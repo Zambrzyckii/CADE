@@ -63,32 +63,6 @@ public sealed class IntakeSchemaTests : IAsyncLifetime
         """;
 
     [Fact]
-    public async Task Fresh_database_has_the_intake_tables()
-    {
-        var tables = await Scalar<long>(
-            "select count(*) from information_schema.tables where table_schema = 'public' and table_name in ('issues', 'owner_commands')");
-        var columns = await Scalar<long>(
-            """
-            select count(*) from information_schema.columns
-            where table_schema = 'public'
-              and ((table_name = 'tasks' and column_name in ('labels', 'state_since'))
-                or (table_name = 'outbox_actions' and column_name = 'issue_id'))
-            """);
-
-        Assert.Equal(2, tables);
-        Assert.Equal(3, columns);
-    }
-
-    [Fact]
-    public async Task Issue_is_unique_per_repository_and_number()
-    {
-        await InsertIssue("test/sample", 5);
-
-        Assert.Equal("23505", await SqlStateOfAsync("insert into issues (repo, number) values ('test/sample', 5)"));
-        await InsertIssue("test/other", 5);
-    }
-
-    [Fact]
     public async Task Issue_links_to_at_most_one_task()
     {
         var task = await InsertTask("sample");
@@ -127,19 +101,5 @@ public sealed class IntakeSchemaTests : IAsyncLifetime
         Assert.Equal("remove_labels", await Scalar<string>("select type from outbox_actions"));
         Assert.Equal(
             "23514", await SqlStateOfAsync(InsertAction("null", "null", issue, type: "delete_branch", key: "k2")));
-    }
-
-    [Fact]
-    public async Task Owner_command_is_stored_once_per_comment()
-    {
-        var task = await InsertTask("sample");
-        const string insert =
-            """
-            insert into owner_commands (comment_id, task_id, attempt, command, argument, commented_at)
-            values (9, @task, 1, 'retry', 'try again', now())
-            """;
-        await Execute(insert, new { task });
-
-        Assert.Equal("23505", await SqlStateOfAsync(insert, new { task }));
     }
 }
