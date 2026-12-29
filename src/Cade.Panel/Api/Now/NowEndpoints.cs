@@ -1,7 +1,9 @@
 using Cade.Application.Panel.LiveView;
 using Cade.Application.Ports.Panel;
+using Cade.Application.Ports.Runs;
 using Cade.Panel.Api.Nights;
 using Cade.Panel.Api.Runs;
+using Cade.Panel.Api.Settings;
 using Cade.Panel.Hosting;
 using Microsoft.Extensions.Options;
 
@@ -10,9 +12,11 @@ namespace Cade.Panel.Api.Now;
 internal static class NowEndpoints
 {
     public static async Task<NowResponseDto> NowAsync(
-        IPanelQueries queries, RunEventLog log, IRunEventSource source, IOptions<PanelOptions> options, CancellationToken ct)
+        IPanelQueries queries, RunEventLog log, IRunEventSource source, IOptions<PanelOptions> options,
+        IRoleSettingsStore store, CancellationToken ct)
     {
-        var held = await HeldRuns.ReadAsync(queries, log, HeldRuns.RunLimitOf(options), nightsListed: 1, ct);
+        var runLimit = await NightRunLimit.ReadAsync(options, store, ct);
+        var held = await HeldRuns.ReadAsync(queries, log, runLimit, nightsListed: 1, ct);
         var waiting = await queries.ListWaitingAsync(ct);
         return new NowResponseDto(
             LiveEvents: source.IsReachable,

@@ -6,8 +6,6 @@ using Cade.Domain.Jobs;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 using Cade.Panel.Api.Tasks;
-using Cade.Panel.Hosting;
-using Microsoft.Extensions.Options;
 
 namespace Cade.Panel.Api.Runs;
 
@@ -32,9 +30,6 @@ internal sealed class HeldRuns(
         var ended = await queries.EndedAmongAsync([.. runs.Select(run => run.Run)], ct);
         return new HeldRuns(log, runs, active, nights, ended);
     }
-
-    public static TimeSpan RunLimitOf(IOptions<PanelOptions> options) =>
-        TimeSpan.FromSeconds(options.Value.NightRunLimitSeconds);
 
     public RunSummary? Find(RunId run) => runs.FirstOrDefault(summary => summary.Run == run);
 

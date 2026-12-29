@@ -247,6 +247,26 @@ public sealed class SettingsEndpointTests : IAsyncLifetime
         Assert.Equal([stored], await RowsAsync());
     }
 
+    [Fact]
+    public async Task A_raised_time_limit_keeps_a_night_from_reading_as_interrupted()
+    {
+        await RecordDefaultsAsync();
+        await RecordNightAsync(windowEnd: DateTimeOffset.UtcNow.AddHours(-1));
+
+        var before = await IsNightInterruptedAsync();
+        var sweep = DefaultOf(AgentRole.Sweep) with { TimeoutSeconds = 7200 };
+        await RecordRowAsync(AgentRole.Sweep, sweep, Noon);
+        var after = await IsNightInterruptedAsync();
+
+        Assert.True(before);
+        Assert.False(after);
+        foreach (var route in (string[])["/api/now", "/api/agents", "/api/tasks"])
+        {
+            using var response = await _panel.Client.GetAsync(route, Ct);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+    }
+
     private static RoleValues DefaultOf(AgentRole role) => new(
         Model: $"claude-file-{AgentRoleNames.Name(role)}",
         Effort: "high",
@@ -327,6 +347,25 @@ public sealed class SettingsEndpointTests : IAsyncLifetime
 
     private async Task<SettingsResponseDto> ReadAsync() =>
         (await _panel.Client.GetFromJsonAsync<SettingsResponseDto>("/api/settings", Ct))!;
+
+    private async Task<bool> IsNightInterruptedAsync()
+    {
+        var answer = await _panel.Client.GetFromJsonAsync<JsonElement>("/api/nights", Ct);
+        var night = Assert.Single(answer.GetProperty("nights").EnumerateArray());
+
+        return night.GetProperty("line").GetProperty("interrupted").GetBoolean();
+    }
+
+    private async Task RecordNightAsync(DateTimeOffset windowEnd)
+    {
+        await using var connection = await _panel.Database.DataSource.OpenConnectionAsync(Ct);
+        await connection.ExecuteAsync(
+            """
+            insert into jobs (kind, repo, night, window_start, window_end)
+            values ('night', 'test/sample', '2026-12-28', @windowStart, @windowEnd)
+            """,
+            new { windowStart = windowEnd.AddHours(-1).UtcDateTime, windowEnd = windowEnd.UtcDateTime });
+    }
 
     private Task RecordDefaultsAsync(RoleValues? writer = null)
     {

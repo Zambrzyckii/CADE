@@ -1,9 +1,11 @@
 using Cade.Application.Panel.LiveView;
 using Cade.Application.Panel.Timelines;
 using Cade.Application.Ports.Panel;
+using Cade.Application.Ports.Runs;
 using Cade.Domain.Tasks;
 using Cade.Panel.Api.Commands;
 using Cade.Panel.Api.Runs;
+using Cade.Panel.Api.Settings;
 using Cade.Panel.Hosting;
 using Microsoft.Extensions.Options;
 
@@ -21,9 +23,10 @@ internal static class TasksEndpoints
 
     public static async Task<IResult> TaskAsync(
         long key, IPanelQueries queries, ISpanQueries spanQueries, ICommandQueries commandQueries, RunEventLog log,
-        IOptions<PanelOptions> options, TimeProvider time, CancellationToken ct)
+        IOptions<PanelOptions> options, IRoleSettingsStore store, TimeProvider time, CancellationToken ct)
     {
-        var held = await HeldRuns.ReadAsync(queries, log, HeldRuns.RunLimitOf(options), nightsListed: 1, ct);
+        var runLimit = await NightRunLimit.ReadAsync(options, store, ct);
+        var held = await HeldRuns.ReadAsync(queries, log, runLimit, nightsListed: 1, ct);
 
         if (await queries.FindTaskAsync(new TaskKey(key), ct) is not { } detail)
         {

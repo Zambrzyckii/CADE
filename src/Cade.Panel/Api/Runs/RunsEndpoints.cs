@@ -1,11 +1,13 @@
 using Cade.Application.Panel;
 using Cade.Application.Panel.LiveView;
 using Cade.Application.Ports.Panel;
+using Cade.Application.Ports.Runs;
 using Cade.Application.Runs.Events;
 using Cade.Domain.Errors;
 using Cade.Domain.Runs;
 using Cade.Domain.Tasks;
 using Cade.Panel.Api.Nights;
+using Cade.Panel.Api.Settings;
 using Cade.Panel.Api.Tasks;
 using Cade.Panel.Hosting;
 using Microsoft.Extensions.Options;
@@ -37,14 +39,16 @@ internal static class RunsEndpoints
     /// The log is read again for a run with a row, because the last event of a run that has just ended can arrive late.
     /// </summary>
     public static async Task<IResult> RunAsync(
-        string id, IPanelQueries queries, RunEventLog log, IOptions<PanelOptions> options, CancellationToken ct)
+        string id, IPanelQueries queries, RunEventLog log, IOptions<PanelOptions> options, IRoleSettingsStore store,
+        CancellationToken ct)
     {
         if (RunIdOf(id) is not { } run)
         {
             return Results.NotFound();
         }
 
-        var held = await HeldRuns.ReadAsync(queries, log, HeldRuns.RunLimitOf(options), NightsEndpoints.NightsListed, ct);
+        var runLimit = await NightRunLimit.ReadAsync(options, store, ct);
+        var held = await HeldRuns.ReadAsync(queries, log, runLimit, NightsEndpoints.NightsListed, ct);
         if (await queries.FindRunAsync(run, ct) is { } row)
         {
             var summary = log.Runs().FirstOrDefault(newer => newer.Run == run);
