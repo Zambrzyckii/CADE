@@ -296,10 +296,11 @@ step gives both, the one for [a unit](#run-the-worker-and-the-panel-as-services)
    cp -a ~/.local/share/cade/panel ~/.local/share/cade/panel-before-update
    ```
 
-   Then list what the dump holds. Go on only when the list shows the tables, which are its `TABLE DATA` lines.
+   Then read the whole dump once, which changes nothing. Go on only when the command prints nothing and ends with 0. A dump
+   that was cut short or is empty gives an error here, and `pg_restore --list` would not notice a cut one.
 
    ```bash
-   docker exec -i cade-postgres pg_restore --list < ~/.local/share/cade/cade-before-update.dump
+   docker exec -i cade-postgres pg_restore --file=/dev/null < ~/.local/share/cade/cade-before-update.dump
    ```
 
 3. Update the checkout. This comes after the stop, because a running worker reads its prompts from there.
@@ -842,11 +843,11 @@ repository root.
    dump is lost with it. Check the dump again right before that.
 
    ```bash
-   docker exec -i cade-postgres pg_restore --list < ~/.local/share/cade/cade-before-update.dump
+   docker exec -i cade-postgres pg_restore --file=/dev/null < ~/.local/share/cade/cade-before-update.dump
    ```
 
-   Never drop the database when this command fails or lists no `TABLE DATA` line. When it lists the tables, put the dump
-   back with these commands.
+   Never drop the database when this command prints an error. When it prints nothing and ends with 0, put the dump back
+   with these commands.
 
    ```bash
    cd ~/.local/share/cade
