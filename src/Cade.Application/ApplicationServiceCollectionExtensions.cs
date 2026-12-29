@@ -72,6 +72,7 @@ public static class ApplicationServiceCollectionExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IRunEvents, NoRunEvents>();
         services.TryAddSingleton<IRoleSettingsStore, NoRoleSettingsStore>();
+        services.AddSingleton<RoleProfiles>();
         services.AddRunFlow();
         services.AddVerification();
         services.AddOutboxHandlers();
