@@ -815,11 +815,11 @@ and pushes the branch again in its `PushMode`.
 
 ## Tests
 
-The tests of the local git pieces are in `tests/Cade.Tests/Adapters/Local/`, and the one for the rule about `Repository`
+The tests of the local git pieces are in `tests/Cade.Tests/Adapters/Local/`, and those for the rule about `Repository`
 in `tests/Cade.Tests/Architecture/`. They need no Docker and no network, and they build their repositories with
 `TempRepo` in `tests/Cade.Tests/Support/Workspaces/`. The tests of the GitHub adapter in
 `tests/Cade.Tests/Adapters/GitHub/` need no network either, because they answer from a `StubGitHubServer` on the
 loopback address or fake the Octokit exceptions, see [Testing](testing.md#support-classes). Under
 `tests/Cade.Tests/Application/`, the choice between creating and updating a pull request is tested against
-`FakeRepositoryHost`, and the push handler through the real local adapter, see [Outbox](outbox.md#tests). The Octokit
-calls that create and update a pull request have no automated test of their own.
+`FakeRepositoryHost`, and the push handler through the real local adapter, see [Outbox](outbox.md#tests).
+`CreatePullRequestAsync` and `UpdatePullRequestBodyAsync` of the GitHub adapter have no automated test of their own.
