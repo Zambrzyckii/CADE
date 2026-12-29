@@ -614,8 +614,9 @@ functions of `settings-edits.ts` keep the edits.
 - A field whose edit reads as the value of the answer has no edit.
 - A poll that brings another value for an edited field shows that value and drops the edit. The other edits stay. A
   dropped edit does not come back when the value returns.
-- "Discard" is enabled while there is an edit. It removes every edit and builds the lines again, so every field shows
-  the answer.
+- "Discard" is enabled while there is an edit and no save is on its way. It removes every edit and builds the lines
+  again, so every field shows the answer.
+- While a save is on its way, the lists and the number fields are disabled.
 - "Save changes" is enabled while a role has an edit or a row that is not used, and no save is on its way.
 - A save holds one entry for each of these roles, with its `basis` of the answer. A field without an edit goes as the
   answer holds it, and edited minutes go as the nearest whole number of seconds. An empty number field goes as null.
@@ -624,7 +625,7 @@ functions of `settings-edits.ts` keep the edits.
 
 | What comes back for a save | What the page does |
 |---|---|
-| The save is taken | It removes every edit, also one that was made while the save was on its way, builds the lines again, asks for the answer again and says "Saved. Runs that start later use these settings." |
+| The save is taken | It removes every edit, builds the lines again, asks for the answer again and says "Saved. Runs that start later use these settings." |
 | A refusal with a text in `error` | It keeps the edits, asks for the answer again and shows the text |
 | No answer, or a failed one without `error` | It keeps the edits and says "The panel did not answer. Try again." |
 

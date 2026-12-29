@@ -34,6 +34,7 @@
                   #model
                   class="field"
                   [attr.aria-label]="row.labels.model"
+                  [disabled]="sending()"
                   (change)="type(row.settings, 'model', model.value)">
                   @for (name of row.models; track name) {
                     <option [selected]="name === row.model">{{ name }}</option>
@@ -45,6 +46,7 @@
                   #effort
                   class="field"
                   [attr.aria-label]="row.labels.effort"
+                  [disabled]="sending()"
                   (change)="type(row.settings, 'effort', effort.value)">
                   @for (name of settings.efforts; track name) {
                     <option [selected]="name === row.effort">{{ name }}</option>
@@ -61,6 +63,7 @@
                     step="1"
                     [attr.aria-label]="row.labels.turns"
                     [value]="row.turns"
+                    [disabled]="sending()"
                     (input)="type(row.settings, 'maxTurns', turns.value)" />
                 </span>
               </td>
@@ -74,6 +77,7 @@
                     step="0.5"
                     [attr.aria-label]="row.labels.budget"
                     [value]="row.budget"
+                    [disabled]="sending()"
                     (input)="type(row.settings, 'maxBudgetUsd', budget.value)" />
                   <span class="label">{{ units.money }}</span>
                 </span>
@@ -88,6 +92,7 @@
                     step="1"
                     [attr.aria-label]="row.labels.timeLimit"
                     [value]="row.minutes"
+                    [disabled]="sending()"
                     (input)="type(row.settings, 'minutes', minutes.value)" />
                   <span class="label">{{ units.time }}</span>
                 </span>
@@ -101,7 +106,9 @@
     <p class="mt20" role="status" [class]="said?.tone" [hidden]="said === null">{{ said?.words }}</p>
     <div class="savebar">
       <p class="label">{{ barWords.note }}</p>
-      <button class="btn dark small" type="button" [disabled]="!edited()" (click)="discard()">{{ barWords.discard }}</button>
+      <button class="btn dark small" type="button" [disabled]="!edited() || sending()" (click)="discard()">
+        {{ barWords.discard }}
+      </button>
       <button class="btn main small" type="button" [disabled]="!savable()" (click)="save()">{{ barWords.save }}</button>
     </div>
   }

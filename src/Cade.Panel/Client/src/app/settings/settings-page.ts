@@ -35,7 +35,7 @@ export class SettingsPage {
     computation: (roles, previous) => liveEdits(previous?.value ?? {}, roles),
   });
   private readonly builds = signal(0);
-  private readonly sending = signal(false);
+  protected readonly sending = signal(false);
 
   protected readonly words = frameWords;
   protected readonly columns = columnWords;
