@@ -276,8 +276,8 @@ already says everything.
 The worker refuses the document as a whole when one of its files breaks a rule, and then nothing of it is copied. The
 rules and the outcome of each are on [The document of an agent](run-records.md#the-document-of-an-agent).
 
-The three limits are typed into the templates and not filled in. `HarnessTemplatesTests` checks that each of the three
-templates holds the numbers of `AgentDocumentLimits`.
+The three limits are typed into the templates and not filled in, and a test keeps those numbers equal to
+`AgentDocumentLimits` in each of the three templates.
 
 ### Templates
 
@@ -551,7 +551,7 @@ before it inserts a task. It also reads `policy.json`, the template of each `Pro
 review skill, the plan skill and, when the file exists, the sweep skill, so a missing or broken file is found there, and the
 command exits with 3. A repository without a project
 fails there with the message of the router, and a task id of the form `<project>-issue-<number>` is refused before any
-harness file is read. It does not render a template, so a template with an
+harness file is read. Both exit with 3 too. It does not render a template, so a template with an
 unknown placeholder is found when the run is prepared.
 
 `HarnessPath` is also the host folder that is mounted at `/harness` in the sandbox, read-only.
@@ -586,14 +586,8 @@ All three are `InvalidInputException`, because each one describes a harness that
 
 ## Tests
 
-| Class | Covers |
-|---|---|
-| `ProjectRouterTests` | The lookup, its case rule, an unlisted repository, every rule of `projects.json` and a missing file |
-| `PolicyFilesTests` | A full policy, a policy with empty lists left out, the rules of the never-alone and routine categories and of `defaultCategory`, including the routine category without a condition, and a missing file. No test covers the rules of `selfStart` |
-| `HarnessAutonomyPolicyTests` | One row for each never-alone category and for `docs` and `code`, each answered with `Ask` |
-| `NeverAloneCategoryTests` | The order of the eight names and the six that take paths |
-| `GitHarnessTests` | The version stamp, the files of a project found through the router, the case rule of the project folder and the message of an unrouted repository |
-| `SharedValuesTests` | The router line and the policy of Claushh are valid |
-| `HarnessTemplatesTests` | The templates render with their values, the task and fix templates name the handoff file and `cade-check`, only the task template names the question file and holds its paragraph, the task, fix and continuation templates name the document file and the pictures folder with the limits of a document, the review, plan, sweep and triage templates never name the document file, and the review template offers no workspace |
-| `IssueTemplateTests` | The form fields, the kind options, the required fields, the missing label, the quoted `#` values, a rendered form parsed by `TaskSpec` and the sections of the pull request template |
-| `QueueCommandLineTests` | `cade enqueue` exits with 3 for an unrouted repository, a reserved issue task id and an invalid `policy.json` |
+The tests of the router, the policy file, the autonomy policy and `GitHarness` are in
+`tests/Cade.Tests/Adapters/Local/Harness/`, and the never-alone names are tested in
+`tests/Cade.Tests/Application/Policy/`. The tests in `tests/Cade.Tests/Shared/` check the templates and the files of the
+real projects. The exit codes of `cade enqueue` are tested in `tests/Cade.Tests/Worker/Commands/`, which needs a
+database. No test covers the rules of `selfStart` in the policy file.
