@@ -432,54 +432,11 @@ What a clock change does to the window is in [Configuration](../operations/confi
 
 ## Tests
 
-`LeaseKeeperTests`, `StartupSweepTests`, `MergeObserverTests`, `WorkerHostTests` and `QueueCommandLineTests` need `cade-postgres` and carry the Postgres trait. The
-others need nothing. [Testing](testing.md) says how to run them.
-
-| Test | What it proves |
-|---|---|
-| `Keeper_keeps_the_lease_alive` | with a lease of 2 seconds and a renewal every 200 milliseconds, the lease is still valid after 3 seconds and the token is not cancelled |
-| `Keeper_cancels_its_token_when_the_lease_is_taken` | after another claim raised the attempt, the token is cancelled within 2 seconds and `Lost` is true |
-| `Stopping_cancels_the_token_without_marking_the_lease_lost` | cancelling the stop token cancels the keeper token and `Lost` stays false |
-| `Keeper_renews_after_stopping_until_it_is_disposed` | after the stop token is cancelled the lease still moves forward, and it stops moving once the keeper is disposed |
-| `Startup_sweep_removes_orphan_sandboxes` | the count of `RemoveAllAsync` is the count in the report, and the networks are removed after the sandboxes |
-| `Startup_sweep_removes_leftover_run_networks` | the count of `RemoveAllNetworksAsync` is `NetworksRemoved` in the report |
-| `Startup_sweep_archives_leftover_workspaces` | a leftover folder becomes `kept/r1.tar` and the folder is gone |
-| `Git_directory_of_a_task_waiting_for_delivery_is_kept` | the git directory named by a pending push of a delivering task stays and an unnamed one is removed |
-| `QueueOptionsTests` | the defaults pass, a renewal interval that is not below the lease fails, and each value below 1 fails with its own message |
-| `Loops_are_registered_with_a_sixty_second_shutdown_timeout` | `AddWorkerLoops` registers the four services in order, when no repository is configured, and sets the shutdown timeout |
-| `Intake_and_night_loops_follow_the_four_loops_when_a_repository_is_configured` | with one entry under `Cade:Intake:Repositories`, `AddWorkerLoops` adds `IssuePollerService` and `NightLoopService` after the four services |
-| `The_copier_loop_needs_a_repository_and_a_poll_time` | `AddWorkerLoops` adds `RepositoryCopierService` as the last loop with a repository and a `PollSeconds` of 60, and not with 0 or without a repository |
-| `Worker_loops_are_registered_only_for_the_worker_command` | `AddCommand` registers the four services for `worker` and none for `enqueue` and `retry` |
-| `Intake_and_night_loops_are_registered_only_with_repositories` | `AddCommand` registers `IssuePollerService` and `NightLoopService` for `worker` only when a repository is configured |
-| `Failure_waits_before_the_next_tick` | a `PollingService` whose tick throws logs `The test loop failed and goes on`, asks `WaitAfter` with `failed` true, gets the wait of an hour it was built with and ticks no second time within 200 milliseconds. A stop during that wait ends `ExecuteAsync` without an error |
-| `Reaper_waits_less_after_a_failure` | with `ReaperPollSeconds` at an hour and `PollSeconds` at 0, a reap that throws is logged as `The reaper loop failed and goes on` and the next reap follows at once. After that good reap no third reap comes within 200 milliseconds |
-| `Dispatcher_drains_before_waiting` | with `PollSeconds` at an hour, one tick dispatches three due actions and claims once more to find the outbox empty, and no fifth claim comes within 200 milliseconds |
-| `Worker_migrates_a_fresh_database_before_its_loops_start` | the command `worker` on an empty database applies every migration, logs the startup sweep, stops when the test asks it to and exits with 0 |
-| `Worker_records_the_values_of_its_file_before_its_loops_start` | the command `worker` on an empty database writes five rows of `role_defaults`, the reviewer's with the turns it was given, and no row of `role_settings` |
-| `Failed_startup_sweep_prints_one_line_and_exits_3` | a sweep that throws `InvalidInputException` prints its message as the only stderr line and exits with 3 |
-| `Cancelled_call_that_is_not_a_stop_fails_the_worker` | a `TaskCanceledException` from the sweep exits with 3 and does not read as a stop |
-| `Worker_delivers_an_enqueued_task` | with real loops over a scripted sandbox, the task is delivered. The remote has one commit on `agent/<id>` by the configured author, one draft pull request exists, all five actions are done, the git directory is gone and the run row is `committed`. The test waits up to 30 seconds |
-| `Worker_stores_the_spans_of_a_task` | with one kept day, the `spans` table gets the trace of the delivered task, with its `attempt`, `stage running`, `run implement`, step and `delivery open_pull_request` spans |
-| `A_worker_with_the_store_off_writes_no_span` | without the export, a delivered task leaves `spans` empty |
-| `Stopping_the_worker_returns_a_running_task_to_queued` | stopping the host during a hanging run leaves the task `queued` on attempt 1 and removes every sandbox it started |
-| `A_stopped_task_ends_its_run_and_stays_stopped` | with a lease of 6 seconds and a renewal every 2, a stop of a task with a hanging run ends the run as `cancelled` and removes its sandbox within 15 seconds, and the task keeps `needs_human`, the reason of the stop and its `state_since` |
-| `Reaper_requeues_a_task_whose_worker_died` | a task claimed by `dead-worker` with an expired lease is reaped, run again and delivered on attempt 2 |
-| `Two_slots_deliver_two_tasks_of_one_repository` | with two slots, two tasks of one repository are both delivered and the remote has both branches |
-| `Observer_records_every_finished_pull_request` | with two merged or closed pull requests and one open one, the pass returns 2 and the open one stays `open` |
-| `Failure_for_one_delivery_does_not_stop_the_others` | a failing read for one delivery leaves it `open`, records the other, and logs a warning that names the task and shows the token as `***` |
-| `Unreachable_pull_request_logs_the_cade_message_and_is_observed_again` | with the real GitHub adapter on a `StubGitHubServer` that answers 404, the pass records nothing, the task stays `open` and the warning holds `GitHub answered 404 for test/sample#1, which does not exist or is gone.` and not `Not Found`. After the stub answers the pull request as merged, the next pass records it |
-| `Delivered_pull_request_gets_the_awaiting_label_back` | an open pull request of a `delivered` task without the label gets one `add_labels` with the key `restore-pr-<epoch>`, and a second pass adds none |
-| `Delivered_pull_request_with_the_label_gets_no_action` | a delivered task whose pull request carries the label gets no action |
-| `Pull_request_of_a_task_that_does_not_wait_loses_the_label` | a `queued` task whose open pull request carries the label gets one `remove_labels` with the key `clear-pr-<epoch>` |
-| `Pull_request_of_a_task_in_a_leased_state_or_delivering_is_left_alone` | the five leased states and `delivering` get no action |
-| `Restore_follows_a_new_waiting_period` | a new `state_since` gives a second restore |
-| `Unlisted_or_late_review_text_starts_no_round` | a comment, a review with changes requested and a review comment on a pull request delivered 20 minutes ago, with a window of 15 minutes. Written inside the window by an account the policy does not list, or by a listed account after the window, they give a round that did not start and holds no text, the task stays `delivered` and no action is written |
-| `A_typed_fix_holds_the_window` | a `/fix` of the owner on the pull request of a delivered issue task whose window ended gives no round and one line that a `/fix` waits |
-| `A_fix_of_the_panel_holds_the_window` | the same `/fix` with the marker of a `post_command` key of the task and its attempt does the same |
-| `A_command_that_is_not_posted_yet_holds_the_window` | without a comment, a `pending` `post_command` of the attempt gives no round, and once the action is `failed` the next pass records it |
-| `A_fix_written_after_the_comments_were_listed_holds_the_window` | a fix of the page that is written while the comments are listed, `pending` for a round that would start and `done` for one that would only be recorded, leaves no `review_rounds` row and the task `delivered`, with the line that a `/fix` waits |
-| `A_round_waits_for_a_fix_that_is_being_written` | a record that meets an open transaction which holds the row of the task and writes a fix waits for it and answers `FixWaits` |
-
-`WorkerHostTests` builds a host on the services of `PipelineFixture` and adds `AddCadeQueue`, `AddWorkerLoops` and
-`AddMirrorLock` through its configure hook, with a configuration that lists no intake repository. No test calls `RemoveAllAsync` of `DockerSandboxRuntime`, because it would
-remove the sandboxes of tests that run in parallel. The tests use `SpyRuntime` and `ScriptedSandboxRuntime`.
+The tests of the queue are in `tests/Cade.Tests/Application/Queue/`, those of the merge observer in
+`tests/Cade.Tests/Application/Delivery/`, and those of the hosted services and the commands in
+`tests/Cade.Tests/Worker/`. The tests of the keeper, the startup sweep, the merge observer, the worker host and the
+commands need `cade-postgres` and carry the trait `Postgres`. The tests of the loop registration and of the polling
+services need no database. The worker host tests build a host on the services of `PipelineFixture` with no intake
+repository, and the sandbox runtime is faked by `SpyRuntime` or `ScriptedSandboxRuntime`. No test calls
+`RemoveAllAsync` of `DockerSandboxRuntime`, because it would remove the sandboxes of tests that run in parallel.
+[Testing](testing.md) says how to run them.
