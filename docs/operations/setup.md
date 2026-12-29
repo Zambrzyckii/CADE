@@ -3,7 +3,8 @@
 This page lists what the PC needs before the CADE worker can run, how the owner creates the two secrets and the
 database password, how to check everything with `scripts/preflight.sh`, and how to run the worker, enqueue a task,
 retry a task and stop the worker. It also shows how to build and start the panel, how to run the worker and the panel
-as services, how to open the panel of another machine and how to upgrade an installation.
+as services, how to open the panel of another machine, how to upgrade an installation and how to go back to an older
+worker.
 
 ## What the PC needs
 
@@ -283,7 +284,10 @@ step gives both, the one for [a unit](#run-the-worker-and-the-panel-as-services)
    ```
 
 2. Keep a dump of the database and a copy of the published folders, and note the commit of the checkout, which
-   [the way back](#go-back-to-an-older-worker) needs.
+   [the way back](#go-back-to-an-older-worker) needs. The names `cade-before-update.dump`, `worker-before-update` and
+   `panel-before-update` must be free, so move those of an earlier update away first. The dump would replace an older one,
+   and `cp -a` copies into a folder that exists. Leave out the `cp` line of a process that has no published folder, such as
+   one that runs in a terminal.
 
    ```bash
    git rev-parse HEAD
@@ -291,9 +295,6 @@ step gives both, the one for [a unit](#run-the-worker-and-the-panel-as-services)
    cp -a ~/.local/share/cade/worker ~/.local/share/cade/worker-before-update
    cp -a ~/.local/share/cade/panel ~/.local/share/cade/panel-before-update
    ```
-
-   A worker or a panel that runs in a terminal has no published folder, so leave out its `cp` line. Move the copies of an
-   earlier update away first, because `cp -a` copies into a folder that exists and does not replace it.
 
 3. Update the checkout. This comes after the stop, because a running worker reads its prompts from there.
 
@@ -771,16 +772,79 @@ forwarded port works. The panel has no sign-in, so whoever can open the port can
 
 ## Go back to an older worker
 
-A worker from before the actions on issues and pull requests does not know their types. Its outbox stops at the first
-pending action of an item, and no action behind it runs. Stop the worker and the panel. Then fail every pending action
-of an item with this statement, and only then start the older worker.
+An older worker does not know the types of actions that came after it. A worker from before the commands of the panel
+does not know `post_command`. A worker from before the actions on issues and pull requests does not know the six types of
+an item, which are `merge_pull_request`, `close_pull_request`, `close_issue_silently`, `post_owner_comment`,
+`change_labels` and `start_issue`. The outbox of such a worker stops at the first pending action of a type that it does
+not know, and no action behind it runs.
 
-```bash
-docker exec cade-postgres psql -U cade -d cade -c "update outbox_actions set status = 'failed', last_error = 'CADE went back to an older worker, which cannot carry out this action.', updated_at = now() where status = 'pending' and item_repo is not null"
-```
+The database stays. An older worker ignores the migrations that it does not know. Go back in this order, from the
+repository root.
 
-The statement changes no action of a task, of an issue of CADE or of a finding. An action that the worker already tried
-may have reached GitHub, so check its item there.
+1. Stop the worker and the panel. In a terminal, press Ctrl+C. For units, run these, and leave out the second one when the
+   panel has no unit. `disable` also keeps the newer panel from starting at the next boot, so that it writes no action
+   that the older worker does not know.
+
+   ```bash
+   systemctl --user stop cade-worker
+   systemctl --user disable --now cade-panel
+   ```
+
+2. Fail the pending actions.
+
+   ```bash
+   docker exec cade-postgres psql -U cade -d cade -c "update outbox_actions set status = 'failed', last_error = 'CADE went back to an older worker, which cannot carry out this action.', updated_at = now() where status = 'pending' and (item_repo is not null or type = 'post_command')"
+   ```
+
+   The statement fails every pending action of an item and every pending command of the panel, and it changes no other
+   action. A worker that knows the commands of the panel loses the pending ones too. An action that the worker already
+   tried may have reached GitHub, so check its issue or pull request.
+
+   When a migration harmed data, also put back the dump of [the update](#the-order-of-an-update) with these commands.
+   Every task since the dump is lost with it.
+
+   ```bash
+   cd ~/.local/share/cade
+   docker exec cade-postgres psql -U cade -d postgres -c "drop database cade" -c "create database cade owner cade"
+   docker exec -i cade-postgres pg_restore -U cade -d cade --no-owner --exit-on-error < cade-before-update.dump
+   cd -
+   ```
+
+3. For units, put the copies of the published folders back. Leave out the two lines of the panel when it had no published
+   folder before the update. The names `worker-failed` and `panel-failed` must be free.
+
+   ```bash
+   mv ~/.local/share/cade/worker ~/.local/share/cade/worker-failed
+   cp -a ~/.local/share/cade/worker-before-update ~/.local/share/cade/worker
+   mv ~/.local/share/cade/panel ~/.local/share/cade/panel-failed
+   cp -a ~/.local/share/cade/panel-before-update ~/.local/share/cade/panel
+   ```
+
+4. Check out the commit that you noted before the update, which the older version was built from.
+
+   ```bash
+   git switch --detach <commit>
+   ```
+
+5. Start the worker. For a unit, run this.
+
+   ```bash
+   systemctl --user start cade-worker
+   ```
+
+   In a terminal, set the same variables as before and run this.
+
+   ```bash
+   dotnet run --project src/Cade.Worker -- worker
+   ```
+
+   Start the panel again only when you put its older folder back, or when it runs in a terminal and the older version has
+   one. A unit starts with `systemctl --user enable --now cade-panel`, and a terminal as in [The panel](#the-panel).
+
+A worker from before the commands of the panel also skips a command that the panel has posted as a comment and that no
+worker has read yet, because that comment carries the mark of CADE. Write such a command again by hand, as a comment on
+the issue, or on the pull request for `/fix`. [Answer, retry and ask for a fix](#answer-retry-and-ask-for-a-fix) says
+what to write. Write a command that the statement failed by hand too.
 
 ## Exit codes
 
