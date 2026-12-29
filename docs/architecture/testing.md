@@ -612,7 +612,8 @@ types of its code and of its templates, see [CI](#ci). `dotnet build` and `dotne
 The second job, `Publish the sandbox tools`, runs only on `main`, when `Tests` passed and found no published tools. It
 builds and pushes them with `scripts/publish-sandbox-tools.sh`. It is the only job with the permission `packages: write`,
 so the job that runs the tests cannot change a package. A pull request that changes the tools builds them in each of its
-runs until it is merged, and never pushes them.
+runs until it is merged, and never pushes them. The same happens to every pull request after Microsoft refreshes the base
+image, until the next run on `main` publishes the tools again.
 
 All three actions are pinned by commit SHA, with the tag in a trailing comment. A tag can be moved to other code, a SHA cannot.
 The workflow relies on `shellcheck`, `node` and `jq` being installed on the `ubuntu-latest` runner image.

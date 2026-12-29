@@ -13,9 +13,9 @@ tmux 3.7 or later. Ubuntu 26.04 ships git 2.53 and tmux 3.6a, so git comes from 
 ## How it works
 
 `harness/image/Dockerfile` has three stages. `tmux` and `tools` start from `mcr.microsoft.com/dotnet/sdk:10.0-resolute`,
-and the final stage starts from `tools`. It is built
-with `harness/` as the build context. `harness/.dockerignore` excludes everything except `managed/`, so the context holds
-only the files the Dockerfile copies. The `tmux` stage builds tmux and the stage `tools` copies the binary. The steps run in this order.
+and the final stage starts from `tools`. It is built with `harness/` as the build context. `harness/.dockerignore`
+excludes everything except `managed/`, so the context holds only the files the Dockerfile copies. The `tmux` stage builds
+tmux and the stage `tools` copies the binary. The steps run in this order.
 
 ```mermaid
 flowchart TD
