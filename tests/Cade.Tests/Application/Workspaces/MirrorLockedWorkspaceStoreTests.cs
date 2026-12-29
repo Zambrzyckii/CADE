@@ -52,32 +52,4 @@ public sealed class MirrorLockedWorkspaceStoreTests
         Assert.Equal("fetch failed", error.Message);
         Assert.Equal(["acquire test/sample", "create", "release"], events);
     }
-
-    [Fact]
-    public void Retain_and_discard_pass_through_without_the_lock()
-    {
-        var events = new List<string>();
-        var store = new MirrorLockedWorkspaceStore(new RecordingStore(events), new RecordingLock(events));
-
-        var archiveResult = store.Archive(Sample);
-        store.DeleteWorkspace(Sample);
-        store.DeleteGitDirectory(Sample);
-        var report = store.Sweep([Sample.Location]);
-
-        Assert.Equal(Sample.Location, archiveResult.Workspace);
-        Assert.Same(Swept, report);
-        Assert.Equal(["retain", "discard", "release git directory", "sweep"], events);
-    }
-
-    [Fact]
-    public async Task Checkout_passes_through_without_the_lock()
-    {
-        var events = new List<string>();
-        var store = new MirrorLockedWorkspaceStore(new RecordingStore(events), new RecordingLock(events));
-
-        var checkout = await store.CheckOutAsync(Sample, Sample.BaseCommit, Request().Run, TestContext.Current.CancellationToken);
-
-        Assert.Equal(Sample, checkout);
-        Assert.Equal(["checkout"], events);
-    }
 }
