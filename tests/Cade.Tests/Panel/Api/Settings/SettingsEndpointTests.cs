@@ -1,4 +1,8 @@
+using System.Net;
 using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Cade.Adapters.Postgres.RoleSettings;
 using Cade.Application.Agents;
 using Cade.Application.Agents.RoleSettings;
@@ -95,6 +99,77 @@ public sealed class SettingsEndpointTests : IAsyncLifetime
         Assert.Equal(reviewer, RoleOf(answer, AgentRole.Reviewer));
     }
 
+    [Theory]
+    [InlineData("maxBudgetUsd", "0", "The writer's budget in USD must be above 0.")]
+    [InlineData("maxBudgetUsd", "1000.5", "The writer's budget in USD must be at most 1000.")]
+    [InlineData("model", "\"made-up\"", "The writer's model must be one of the offered models.")]
+    [InlineData("effort", "\"extreme\"", "The writer's effort must be one of low, medium, high, xhigh, max.")]
+    [InlineData("maxTurns", "1.5", "The writer's number of turns must be a whole number of at most 2147483647.")]
+    [InlineData("timeoutSeconds", "0", "The writer's time limit in seconds must be at least 1.")]
+    [InlineData("timeoutSeconds", "86401", "The writer's time limit in seconds must be at most 86400.")]
+    [InlineData("maxBudgetUsd", "null", "The writer's budget in USD is missing.")]
+    public async Task A_refused_value_stores_nothing(string member, string value, string sentence)
+    {
+        await RecordDefaultsAsync();
+        var reviewer = ChangeOf(AgentRole.Reviewer, DefaultOf(AgentRole.Reviewer) with { MaxBudgetUsd = 9 });
+        var writer = ChangeOf(AgentRole.Writer, DefaultOf(AgentRole.Writer));
+        writer[member] = JsonNode.Parse(value);
+
+        using var response = await PostAsync(BodyOf(reviewer, writer));
+
+        await AssertRefusedAsync(response, HttpStatusCode.BadRequest, sentence);
+        Assert.Empty(await RowsAsync());
+    }
+
+    [Theory]
+    [InlineData("""{}""")]
+    [InlineData("""{ "roles": [] }""")]
+    [InlineData("""{ "roles": [{ "role": "checks" }] }""")]
+    [InlineData("""{ "roles": [{ "role": "writer" }, { "role": "writer" }] }""")]
+    public async Task A_body_that_no_page_sends_is_refused(string body)
+    {
+        await RecordDefaultsAsync();
+
+        using var response = await PostAsync(body);
+
+        await AssertRefusedAsync(response, HttpStatusCode.BadRequest, "This request did not come from a page of the panel.");
+        Assert.Empty(await RowsAsync());
+    }
+
+    [Fact]
+    public async Task A_save_before_the_worker_recorded_its_values_is_refused()
+    {
+        var writer = ChangeOf(AgentRole.Writer, DefaultOf(AgentRole.Writer) with { MaxBudgetUsd = 7.5m });
+
+        using var response = await PostAsync(BodyOf(writer));
+
+        await AssertRefusedAsync(
+            response, HttpStatusCode.Conflict,
+            "The worker has not recorded its settings yet. Start the worker once, then save again.");
+        Assert.Empty(await RowsAsync());
+    }
+
+    [Fact]
+    public async Task The_origin_rule_holds_for_the_settings_route()
+    {
+        await RecordDefaultsAsync();
+        var first = DefaultOf(AgentRole.Writer) with { MaxBudgetUsd = 7.5m };
+
+        using var taken = await PostAsync(BodyOf(ChangeOf(AgentRole.Writer, first)));
+
+        Assert.Equal(HttpStatusCode.NoContent, taken.StatusCode);
+        var stored = ("writer", first.Model, first.MaxBudgetUsd);
+        Assert.Equal([stored], await RowsAsync());
+
+        var basis = RoleOf(await ReadAsync(), AgentRole.Writer).Basis;
+        var second = ChangeOf(AgentRole.Writer, first with { MaxBudgetUsd = 8 }, basis);
+
+        using var refused = await PostAsync(BodyOf(second), origin: "http://example.test");
+
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.Equal([stored], await RowsAsync());
+    }
+
     private static RoleValues DefaultOf(AgentRole role) => new(
         Model: $"claude-file-{AgentRoleNames.Name(role)}",
         Effort: "high",
@@ -131,6 +206,47 @@ public sealed class SettingsEndpointTests : IAsyncLifetime
 
     private static RoleSettingsDto RoleOf(SettingsResponseDto answer, AgentRole role) =>
         Assert.Single(answer.Roles, line => line.Role == AgentRoleNames.Name(role));
+
+    private static JsonObject ChangeOf(AgentRole role, RoleValues values, long? basis = null) => new()
+    {
+        ["role"] = AgentRoleNames.Name(role),
+        ["basis"] = basis,
+        ["model"] = values.Model,
+        ["effort"] = values.Effort,
+        ["maxTurns"] = values.MaxTurns,
+        ["maxBudgetUsd"] = values.MaxBudgetUsd,
+        ["timeoutSeconds"] = values.TimeoutSeconds,
+    };
+
+    private static string BodyOf(params JsonNode[] changes) =>
+        new JsonObject { ["roles"] = new JsonArray(changes) }.ToJsonString();
+
+    private static async Task AssertRefusedAsync(HttpResponseMessage response, HttpStatusCode status, string error)
+    {
+        Assert.Equal(status, response.StatusCode);
+        var answer = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal(error, answer.GetProperty("error").GetString());
+    }
+
+    private async Task<HttpResponseMessage> PostAsync(string body, string? origin = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/settings")
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Add("Origin", origin ?? _panel.Client.BaseAddress!.GetLeftPart(UriPartial.Authority));
+
+        return await _panel.Client.SendAsync(request, Ct);
+    }
+
+    private async Task<IReadOnlyList<(string Role, string Model, decimal Budget)>> RowsAsync()
+    {
+        await using var connection = await _panel.Database.DataSource.OpenConnectionAsync(Ct);
+        var rows = await connection.QueryAsync<(string Role, string Model, decimal Budget)>(
+            "select role, model, max_budget_usd from role_settings order by id");
+
+        return [.. rows];
+    }
 
     private async Task<SettingsResponseDto> ReadAsync() =>
         (await _panel.Client.GetFromJsonAsync<SettingsResponseDto>("/api/settings", Ct))!;
