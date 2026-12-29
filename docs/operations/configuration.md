@@ -369,7 +369,7 @@ A missing file makes every `docker compose up` fail with `env file ... not found
 
 The tests of the options and of their rules are in `tests/Cade.Tests/Adapters/`, `tests/Cade.Tests/Application/` and
 `tests/Cade.Tests/Worker/Hosting/`, and those of the paths and of the secrets file are in
-`tests/Cade.Tests/Adapters/Local/`. They need neither a database nor Docker, except one test that starts a worker with a
+`tests/Cade.Tests/Adapters/Local/`. They need neither a database nor Docker, except one test that runs `enqueue` with a
 valid configuration and carries the `Postgres` trait. The tests of the paths pass a fake environment dictionary, and
 those of the secrets file write files under a temporary directory. A test of a format rule of that file names in its
 failure message the step of `read_secret` that mirrors the rule. The test that compares the parser of the worker with
