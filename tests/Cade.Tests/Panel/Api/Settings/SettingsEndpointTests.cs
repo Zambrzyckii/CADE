@@ -260,10 +260,12 @@ public sealed class SettingsEndpointTests : IAsyncLifetime
 
         Assert.True(before);
         Assert.False(after);
-        foreach (var route in (string[])["/api/now", "/api/agents", "/api/tasks"])
+        const string run = "sample-20261228120000";
+        var task = await RecordTaskWithRunAsync(run);
+        foreach (var route in (string[])["/api/now", "/api/agents", $"/api/tasks/{task}", $"/api/runs/{run}"])
         {
             using var response = await _panel.Client.GetAsync(route, Ct);
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal((route, HttpStatusCode.OK), (route, response.StatusCode));
         }
     }
 
@@ -365,6 +367,27 @@ public sealed class SettingsEndpointTests : IAsyncLifetime
             values ('night', 'test/sample', '2026-12-28', @windowStart, @windowEnd)
             """,
             new { windowStart = windowEnd.AddHours(-1).UtcDateTime, windowEnd = windowEnd.UtcDateTime });
+    }
+
+    private async Task<long> RecordTaskWithRunAsync(string run)
+    {
+        await using var connection = await _panel.Database.DataSource.OpenConnectionAsync(Ct);
+
+        return await connection.ExecuteScalarAsync<long>(
+            """
+            with task as (
+                insert into tasks (source, external_id, slug, kind, repo, base_branch, title, spec, status, attempt)
+                values ('file', 'sample', 'sample', 'chore', 'test/sample', 'main', 'sample', 'spec', 'gated', 1)
+                returning id
+            )
+            insert into runs (id, task_id, attempt, kind, base_branch, repo_commit, repo_dirty, harness_tree, harness_dirty,
+                agent_cli, agent_version, model, image_id, runtime, tool_calls, started_at, duration_ms, outcome, record_path)
+            select @run, id, 1, 'implement', 'main', 'a', false, 'b', false, 'cli', '1', 'model', 'image', 'runc', 0,
+                now(), 1, 'no_changes', '/records/a'
+            from task
+            returning task_id
+            """,
+            new { run });
     }
 
     private Task RecordDefaultsAsync(RoleValues? writer = null)
