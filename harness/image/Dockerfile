@@ -66,3 +66,4 @@ ENV PATH=/home/agent/.local/bin:$PATH \
     DOTNET_NOLOGO=1
 WORKDIR /workspace
 LABEL cade.role=sandbox-image
+RUN false
