@@ -1,0 +1,3 @@
+.amount { display: inline-flex; align-items: center; gap: 10px; }
+.savebar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 24px; }
+.savebar .label { margin-right: auto; }

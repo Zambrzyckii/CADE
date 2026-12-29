@@ -1,5 +1,6 @@
 .field { height: 38px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--rule); background: var(--ash); color: var(--paper); font: inherit; font-size: 15px; transition: border-color .2s; }
 .field:hover { border-color: var(--dust); }
+.field.num { width: 96px; text-align: right; font: 15px var(--mono); }
 .doc { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 28px; }
 .doc + .doc { margin-top: 20px; }
 .doc .sender { display: flex; align-items: center; gap: 12px; align-self: start; }
