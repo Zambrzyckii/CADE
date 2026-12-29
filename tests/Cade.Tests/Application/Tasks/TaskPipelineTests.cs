@@ -1697,6 +1697,23 @@ public sealed class TaskPipelineTests
     }
 
     [Fact]
+    public async Task Continuation_size_limit_still_counts_the_agents_own_change()
+    {
+        var scenario = RunScenario.InProcess().WithRuntime(new ScriptedSandboxRuntime("two-files").Then("fix-success"));
+        await using var fixture = (await PipelineFixture.CreateAsync(scenario)).WithVerifiers(
+            SampleRun.VerifiersJson.Replace("\"productionFiles\": 6", "\"productionFiles\": 1", StringComparison.Ordinal));
+        var (claim, _) = await ClaimContinuationAsync(fixture, "continue-big");
+
+        var state = await fixture.Pipeline.RunAsync(claim, Ct);
+
+        Assert.Equal(TaskState.NeedsHuman, state);
+        Assert.StartsWith(
+            "change is over the size limit after a fix round, split the task",
+            await fixture.Scalar<string>("select status_reason from tasks"));
+        Assert.Empty(await fixture.ActionsAsync());
+    }
+
+    [Fact]
     public async Task Ladder_fix_round_of_a_continuation_is_fix_2()
     {
         var scenario = RunScenario.InProcess().AgentEditsTheReadme();

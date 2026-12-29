@@ -932,6 +932,20 @@ public sealed class IssuePollerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Retry_on_the_pull_request_gets_one_reply_there()
+    {
+        await DeliveredAsync(pullRequest: 7);
+        _fixture.Scenario.Host.AddComment(7, Comment(15, "/retry"));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal("delivered", await _fixture.Scalar<string>("select status from tasks"));
+        var reply = Assert.IsType<PostCommentPayload>(Assert.Single(await CommandActionsAsync()).Payload);
+        Assert.Equal(IssueTarget.Issue(7), reply.Target);
+        Assert.Equal(CommandReplies.Ignored("/retry works on the issue of a task that needs you"), reply.Body);
+    }
+
+    [Fact]
     public async Task Retry_while_waiting_for_an_answer_gets_one_reply()
     {
         await WaitingAsync("awaiting_answer");
@@ -1052,6 +1066,18 @@ public sealed class IssuePollerTests : IAsyncLifetime
         await PollerFor(Sample).PollOnceAsync(Ct);
 
         Assert.Equal("needs_human", await _fixture.Scalar<string>("select status from tasks"));
+        Assert.Empty(await CommandKeysAsync());
+    }
+
+    [Fact]
+    public async Task Plain_comment_on_the_pull_request_gets_no_reply()
+    {
+        await DeliveredAsync(pullRequest: 7);
+        _fixture.Scenario.Host.AddComment(7, Comment(19, "Looks fine so far."));
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Equal("delivered", await _fixture.Scalar<string>("select status from tasks"));
         Assert.Empty(await CommandKeysAsync());
     }
 
