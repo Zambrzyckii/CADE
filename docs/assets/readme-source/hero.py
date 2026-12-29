@@ -174,22 +174,13 @@ def hero(name="hero", wide=W, high=600, radius=226, cy=304, word=60, line=36, ro
 
 
 def logo():
-    # The mark is the light of the page as a plain shape: a ring, and one long point to each side.
-    ring = (
-        '<path d="M-200 0C-138-6-104-20-86-51A100 100 0 0 1 86-51C104-20 138-6 200 0C138 6 104 20 86 51A100 100 0 0 1-86 51C-104 20-138 6-200 0Z'
-        'M71 0A71 71 0 1 0-71 0A71 71 0 1 0 71 0Z" fill-rule="evenodd"'
-    )
-    hole = 71
-    hue = f'<linearGradient id="hue" gradientUnits="userSpaceOnUse" x1="-170" x2="170" y1="0" y2="0"><stop stop-color="{RED}"/><stop offset=".5" stop-color="{VIOLET}"/><stop offset="1" stop-color="{BLUE}"/></linearGradient>'
-    orbit = n(hole - 20)
-    spark = f'<g class="orbit"><circle r="8" cx="{orbit}" fill="{PAPER}"/></g>'
-    css = "@keyframes orbit{to{transform:rotate(360deg)}}.orbit{animation:orbit 7s linear infinite}"
-    write("mark", 280, "CADE", f'<g transform="translate(210 140)">{ring} fill="url(#hue)"/>{spark}</g>', css, hue, wide=420, plate=False)
-    write("mark-white", 280, "CADE", f'<g transform="translate(210 140)">{ring} fill="{PAPER}"/><circle r="8" cx="{orbit}" fill="{PAPER}" transform="rotate(-38)"/></g>', "", "", wide=420, plate=False)
+    spark = f'<g class="orbit"><circle r="8" cx="{ORBIT}" fill="{PAPER}"/></g>'
+    write("mark", 280, "CADE", f'<g transform="translate(210 140)">{RING} fill="url(#hue)"/>{spark}</g>', ORBIT_CSS, RING_HUE, wide=420, plate=False)
+    write("mark-white", 280, "CADE", f'<g transform="translate(210 140)">{RING} fill="{PAPER}"/><circle r="8" cx="{ORBIT}" fill="{PAPER}" transform="rotate(-38)"/></g>', "", "", wide=420, plate=False)
     for suffix, ink in (("", INK), ("-dark", PAPER)):
         type_ = Type()
-        body = f'<g transform="translate(70 38) scale(.335)">{ring} fill="url(#hue)"/>{spark.replace(PAPER, ink)}</g>' + type_.text("CADE", 156, 55, 46, 600, ink, spacing=0.02)
-        write(f"logo{suffix}", 76, "CADE", body, css, hue, type_, wide=284, plate=False)
+        body = f'<g transform="translate(70 38) scale(.335)">{RING} fill="url(#hue)"/>{spark.replace(PAPER, ink)}</g>' + type_.text("CADE", 156, 55, 46, 600, ink, spacing=0.02)
+        write(f"logo{suffix}", 76, "CADE", body, ORBIT_CSS, RING_HUE, type_, wide=284, plate=False)
 
     # The foot of the page: the light seen from far away, with the name under it.
     dice, type_, high = seeded(5), Type(), 250
