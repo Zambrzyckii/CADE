@@ -113,9 +113,9 @@ The version arguments have no default in the Dockerfile. A build without them st
 only that the values are not empty, so the build script is what takes them from `deploy/cade.env`.
 
 Changing a shared value, such as the Claude Code version, means changing it in `deploy/cade.env` and in the copies
-below. `SharedValuesTests` fails when a copy it checks drifts from the file.
+below. A test in `tests/Cade.Tests/Shared/` fails when a copy it checks drifts from the file.
 
-| Copy | Checked by `SharedValuesTests` |
+| Copy | Checked by that test |
 |---|---|
 | `src/Cade.Worker/appsettings.json`, `Cade:Sandbox:Image` | yes, it must equal `SANDBOX_IMAGE_NAME:CLAUDE_CODE_VERSION` |
 | `src/Cade.Worker/appsettings.json`, `Cade:Docker:ProxyUrl` | yes, against `PROXY_URL` |
