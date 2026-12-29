@@ -18,7 +18,8 @@ Angular application in `src/Cade.Panel/Client`.
 Its pages [Now](#the-page-now), [Decisions](#the-page-decisions), [Agents](#the-page-agents), [Night](#the-page-night),
 [Tasks](#the-page-tasks), [Repositories](#the-page-repositories) and [Statistics](#the-page-statistics) show what happens,
 what waits and how it went. The owner opens [a task](#the-page-of-a-task) and [a run](#the-page-of-a-run) from the first
-five, and a task also from Repositories.
+five, and a task also from Repositories. The gear of the top bar opens [Settings](#the-page-settings), which shows the
+last changes of the settings of the agent roles.
 
 ## How it works
 
@@ -130,7 +131,7 @@ installed ones, so the client loads nothing from another host.
 | `api/` | the types of the answers, the read and write requests, the poll, the reader that asks once and the feed |
 | `shared/` | the words, the colours of the pills, the roles, the turns, the link back, the rule of a stopped run, the small components, the [command box](#the-command-box), the [stop bar](#the-stop-bar) and the [buttons of an item](#the-buttons-of-an-item) |
 | `markdown/` | the components and functions that show a text as [Markdown](#markdown) |
-| `now/`, `decisions/`, `agents/`, `night/`, `tasks/`, `task/`, `run/`, `repositories/`, `statistics/` | the page and its parts |
+| `now/`, `decisions/`, `agents/`, `night/`, `tasks/`, `task/`, `run/`, `repositories/`, `statistics/`, `settings/` | the page and its parts |
 
 #### Routes
 
@@ -146,6 +147,7 @@ installed ones, so the client loads nothing from another host.
 | `/repositories` | Repositories, with what is picked in [its query](#the-page-repositories) |
 | `/statistics/:period` | Statistics |
 | `/statistics` | redirects to `/statistics/week` |
+| `/settings` | Settings |
 | `/` and every other path | redirects to `/now` |
 
 The routes use the view transitions of the router. The first page gets none. For a visitor who asked the system for less
@@ -155,12 +157,15 @@ The router of Angular keeps a component while only a part of its address changes
 run to another. `PagePerAddress` in `src/app/page-per-address.ts` turns that off, so another task, run or period gets a new
 page with a new poll and, for a run, a new follow.
 
-The shell in `src/app/app.ts` is the top bar with seven tabs and the page below it. The tab Now carries the number of
-[working agents](#the-page-now) and the tab Decisions the number `waiting` of `/api/now`. A number of 0 is not drawn.
+The shell in `src/app/app.ts` is the top bar with seven tabs and a gear, and the page below it. The tab Now carries the
+number of [working agents](#the-page-now) and the tab Decisions the number `waiting` of `/api/now`. A number of 0 is not
+drawn. The gear is a link to `/settings` and no tab. On the page Settings it is marked as the current page, and no tab has
+the line under it. The gear is the icon of Font Awesome Free under the licence CC BY 4.0.
 
 A page with a tab stands under its own tab. A task or a run that was opened from such a page stands under that tab, also
 after a reload. One that was opened from another task or run leaves the marked tab as it is, whichever it is, also when
-the browser goes back to it after a click on a tab. In every other case a task stands under Tasks and a run under Now.
+the browser goes back to it after a click on a tab. After a click on the gear it leaves the gear marked in the same way.
+In every other case a task stands under Tasks and a run under Now.
 That covers an address that is opened directly, and a reload of a page that was opened from a task or a run. Every address
 below `/statistics` stands under the tab Statistics, which opens the week.
 
@@ -583,6 +588,19 @@ window in front holds nothing and this one does, it says so without a number, su
 the name and the numbers of the slot. An hour of today is named by the clock of the browser at the start of the slot, and a
 day by the calendar of the browser. "Show the table" shows the numbers as a table in place of the chart, and the choice
 stays over the polls.
+
+#### The page Settings
+
+`SettingsPage` in `src/app/settings/` shows [`/api/settings`](#the-route-of-the-settings), which it asks with
+[the poll](#the-poll). It draws nothing until the first answer. Under the title "Settings" it says "The model and the
+limits of each agent."
+
+| Part | What it shows |
+|---|---|
+| Not recorded | While `recorded` is false, "The worker has not recorded its settings yet. Start the worker once, and this page shows them." |
+| "Last changes" | One line for each of `changes`, the newest first, with when it was saved, such as "28 Dec, 14:05", the role, the model, the effort, the turns, the budget and the time limit in minutes. Without a change it says "No change yet. Every agent runs with the worker's own file." |
+
+The page shows no values of a role in force and changes none. The words of the page stand in `settings-words.ts`.
 
 #### Shared by the pages
 
@@ -1027,9 +1045,9 @@ The handler of a `GET` route only reads. It is in the folder of its page
 under `src/Cade.Panel/Api/`, for example `NowEndpoints` in `Now/`. The two [routes of a document](#the-routes-of-a-document)
 and the three [routes of the repositories](#the-routes-of-the-repositories) belong to no page. `AgentDocumentEndpoints`
 in `AgentDocuments/` handles the first two and `RepositoriesEndpoints` in `Repositories/` the other three.
-`SettingsEndpoints` in `Settings/` handles the [route of the settings](#the-route-of-the-settings) and the
-[save of the settings](#the-save-of-the-settings), which no page of the client asks for yet. The log in the table is the
-`RunEventLog`.
+`SettingsEndpoints` in `Settings/` handles the [route of the settings](#the-route-of-the-settings), which
+[the page Settings](#the-page-settings) asks for, and the [save of the settings](#the-save-of-the-settings), which no page
+of the client asks for yet. The log in the table is the `RunEventLog`.
 
 | Route | Answers | Built from |
 |---|---|---|

@@ -9,7 +9,8 @@ They belong to the role of the run, and the file of the worker gives them for ea
 file there at every start. A run takes the newest row of its role when the row passes the rule, and else the values of
 the file. The panel reads through the port what it answers on
 [its route of the settings](panel.md#the-route-of-the-settings), and it stores a change through the port, see
-[The save](#the-save).
+[The save](#the-save). [The page Settings](panel.md#the-page-settings) of its client asks for that route and shows the
+last changes.
 
 ## How it works
 
