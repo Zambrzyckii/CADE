@@ -11,6 +11,7 @@ using Cade.Adapters.Postgres.Panel.Statistics;
 using Cade.Adapters.Postgres.Panel.Timelines;
 using Cade.Adapters.Postgres.Queue;
 using Cade.Adapters.Postgres.RepositoryCopy;
+using Cade.Adapters.Postgres.RoleSettings;
 using Cade.Adapters.Postgres.Runs;
 using Cade.Adapters.Postgres.Schema;
 using Cade.Adapters.Postgres.Telemetry;
@@ -26,6 +27,7 @@ using Cade.Application.Ports.Tasks;
 using Cade.Application.Secrets;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Npgsql;
 
@@ -54,6 +56,7 @@ public static class PostgresServiceCollectionExtensions
         services.AddSingleton<IRepositoryLock, PostgresRepositoryLock>();
         services.AddSingleton<IRepositoryCopyStore, PostgresRepositoryCopyStore>();
         services.AddSingleton<IRunEvidenceStore, PostgresRunEvidenceStore>();
+        services.Replace(ServiceDescriptor.Singleton<IRoleSettingsStore, PostgresRoleSettingsStore>());
         services.AddSingleton<IFindingStore, PostgresFindingStore>();
         services.AddSingleton<IJobLedger, PostgresJobLedger>();
         services.AddSingleton<IPanelQueries, PostgresPanelQueries>();

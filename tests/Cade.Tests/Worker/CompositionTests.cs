@@ -6,6 +6,7 @@ using Cade.Adapters.Kafka;
 using Cade.Adapters.Local;
 using Cade.Adapters.OpenTelemetry;
 using Cade.Adapters.Postgres;
+using Cade.Adapters.Postgres.RoleSettings;
 using Cade.Application;
 using Cade.Application.Delivery;
 using Cade.Application.Intake;
@@ -102,6 +103,7 @@ public sealed class CompositionTests
         Assert.NotNull(provider.GetRequiredService<IRepositoryCopyStore>());
         Assert.NotNull(provider.GetRequiredService<IRunOutputStore>());
         Assert.NotNull(provider.GetRequiredService<IRunRecordStore>());
+        Assert.IsType<PostgresRoleSettingsStore>(provider.GetRequiredService<IRoleSettingsStore>());
         Assert.NotNull(provider.GetRequiredService<ISandboxRuntime>());
         Assert.NotNull(provider.GetRequiredService<ISecretStore>());
         Assert.NotNull(provider.GetRequiredService<IWorkspaceGit>());
