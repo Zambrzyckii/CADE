@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This page lists the problems met while building and running stage 0, and the risks found in code review, each with its
+This page lists the problems met while building and running CADE, and the risks found in code review, each with its
 symptom and its fix. Most entries were met in real runs. A symptom that says "found in review" came from a code
 review, and a symptom that says "none yet" marks a risk that has not happened. The fix is in the code or the scripts
 at this commit unless the entry says otherwise. The entries are grouped by area.
@@ -168,8 +168,8 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 - Symptom: during a restore the log gets about 950 `TCP_DENIED/403` lines for plain HTTP requests to hosts such as
   `ocsp.digicert.com` and `crl3.digicert.com`, and the run still succeeds.
 - Cause: NuGet checks the revocation status of package signatures and the proxy allows only the hosts on the list.
-- Fix: none yet. Stage 0 left `deploy/squid.conf` unchanged because nothing failed. The two options for stage 1 are to allow
-  the revocation hosts in `deploy/squid.conf` or to set `NUGET_CERT_REVOCATION_MODE=offline` in the sandbox.
+- Fix: none, because the run still succeeds. To silence the lines, allow the revocation hosts in `deploy/squid.conf` or
+  set `NUGET_CERT_REVOCATION_MODE=offline` in the sandbox.
 
 ## Git and delivery
 
@@ -585,8 +585,7 @@ at this commit unless the entry says otherwise. The entries are grouped by area.
 
 - Symptom: `npm warn install-scripts   msgpackr-extract@3.0.4 (install: node-gyp-build-optional-packages)` and a hint
   to run `npm install-scripts approve <pkg>`.
-- Fix: none needed so far, because `npm ci` and `npm run build` completed. Stage 1 decides the policy for install
-  scripts of target projects.
+- Fix: none needed so far, because `npm ci` and `npm run build` completed.
 
 ### Restore prints `An issue was encountered verifying workloads`
 

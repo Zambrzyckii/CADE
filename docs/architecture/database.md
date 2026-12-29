@@ -128,8 +128,8 @@ panel writes.
 an item of a watched repository, two unique indexes for such actions and six values of `type`, see
 [`outbox_actions`](#outbox_actions).
 `0014_role_settings.sql` adds the tables `role_settings` and `role_defaults`, see [`role_settings`](#role_settings).
-Table and column names are snake_case. Every enumeration is a `text` column with a `check` constraint that lists its values. A column that a later
-stage of CADE fills is named as such in the tables below.
+Table and column names are snake_case. Every enumeration is a `text` column with a `check` constraint that lists its
+values.
 
 #### `tasks`
 
@@ -147,7 +147,7 @@ One row per task, with its state, its lease and its pull request.
 | `base_branch` | The branch the pull request targets |
 | `title` | The title of the task |
 | `spec` | The full text of the task |
-| `status` | One of `queued`, `running`, `verifying`, `reviewing`, `fixing`, `gated`, `awaiting_decision`, `awaiting_answer`, `delivering`, `delivered`, `needs_human` and `closed`. A later stage uses `fixing`, `awaiting_decision` and `awaiting_answer` |
+| `status` | One of `queued`, `running`, `verifying`, `reviewing`, `fixing`, `gated`, `awaiting_decision`, `awaiting_answer`, `delivering`, `delivered`, `needs_human` and `closed` |
 | `status_reason` | Why the task needs attention, or null |
 | `priority` | A higher number is claimed first |
 | `attempt` | How many times the task was claimed. It only grows, and idempotency keys use it |

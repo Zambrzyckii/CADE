@@ -30,8 +30,8 @@ The port has a name and ten methods. A container is addressed by its `SandboxNam
 | `RemoveAllNetworksAsync()` | Removes every run network the runtime created and returns how many it removed. |
 
 An `OutputLine` is an `OutputChannel` (`StdOut` or `StdErr`) and the text of one line. The runtime does not parse
-or filter the lines. What a line means is the business of the caller, so another adapter, such as a planned
-Kubernetes one, only has to produce the same lines.
+or filter the lines. What a line means is the business of the caller, so another adapter only has to produce the same
+lines.
 
 ### Failures of Docker
 
