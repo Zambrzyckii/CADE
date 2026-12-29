@@ -100,8 +100,8 @@ ends. When the password file does not exist it throws an `InvalidOperationExcept
 `docker compose -f deploy/compose.yaml up -d --wait`. A wrong password is not turned into either message, and the
 `PostgresException` with state `28P01` reaches the test.
 
-The run network tests use the curl image for their probes, and `scripts/check-egress.sh` needs it too. That script pulls the
-image when it is missing, and `scripts/build-test-images.sh` also pulls it.
+The run network tests use the curl image for their probes, and `scripts/check-egress.sh` needs it too. That script
+pulls the image when it is missing, and `scripts/build-test-images.sh` also pulls it.
 
 ### Support classes
 
@@ -177,8 +177,9 @@ Each row changes the agent's `.git` of a workspace that has a pending file and e
 compares a snapshot of `HEAD`, `packed-refs` and `refs/` of the agent's git directory and of the repositories the
 violation points at with the snapshot from before the call.
 
-The second, in `tests/Cade.Tests/Architecture`, reads the compiled IL of `Cade.Adapters.Local` with framework reflection. For every type
-(nested and compiler generated types included) and every method and constructor declared on it, it walks the bytes
+The second, in `tests/Cade.Tests/Architecture`, reads the compiled IL of `Cade.Adapters.Local` with framework
+reflection. For every type (nested and compiler generated types included) and every method and constructor declared on
+it, it walks the bytes
 with a table built from `System.Reflection.Emit.OpCodes`, skips each operand by its type and resolves each method token
 with `Module.ResolveMethod`. A `LibGit2Sharp.Repository` constructor adds the outermost declaring type, so a lambda or
 an async method counts for the type that wrote it. The test fails and names each type that is not one of the five
@@ -223,7 +224,8 @@ from the database never connect. `UseDatabase` points it at a `PostgresTestDatab
 key of the settings file and `WriteAppsettings` replaces the whole file, so a test never sets an environment variable.
 The console logger is switched off in that file, so the test output stays clean. `RunAsync(args, replace)` builds the
 host the way `Program.cs` does, from `Host.CreateEmptyApplicationBuilder`, with the same list of modules. Copies of that
-list live in the fixture, in the composition test in `tests/Cade.Tests/Worker/` and in the test of the secret keys in `tests/Cade.Tests/Shared/`, so a new module needs a line in each. It then replaces the sandbox runtime with a
+list live in the fixture, in the composition test in `tests/Cade.Tests/Worker/` and in the test of the secret keys in
+`tests/Cade.Tests/Shared/`, so a new module needs a line in each. It then replaces the sandbox runtime with a
 `ScriptedSandboxRuntime`, the repository host with a `FakeRepositoryHost`, the commit author with a `FixedCommitAuthor`
 and the `CommandOutput` with two `StringWriter`s. The `replace` action runs last and can swap any of them. The result is
 the exit code and the text of stdout and stderr.
