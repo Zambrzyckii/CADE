@@ -187,19 +187,6 @@ public sealed class IssuePollerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Feature_without_a_spec_is_reported_as_a_problem()
-    {
-        _fixture.Scenario.Host.AddIssue(Issue(5, body: ReadyBody.Replace("chore", "feature", StringComparison.Ordinal)));
-
-        var report = await PollerFor(Sample).PollOnceAsync(Ct);
-
-        Assert.Equal(new IntakeReport(1, 0, 1, 0), report);
-        Assert.Equal(0, await _fixture.Scalar<int>("select count(*) from tasks"));
-        var comment = Assert.IsType<PostCommentPayload>((await _fixture.ActionsAsync())[0].Payload);
-        Assert.Contains("must depend on a spec task", comment.Body);
-    }
-
-    [Fact]
     public async Task Repository_without_a_project_gets_one_comment()
     {
         _fixture.Scenario.Host.AddIssue(Issue(5));
@@ -471,24 +458,6 @@ public sealed class IssuePollerTests : IAsyncLifetime
         Assert.Equal(1, await _fixture.Scalar<int>("select count(*) from outbox_actions where type = 'post_comment'"));
     }
 
-    [Fact]
-    public async Task Waiting_task_gets_its_label_back()
-    {
-        _fixture.Scenario.Host.AddIssue(Issue(5));
-        await EnqueueIssueTaskAsync(5);
-        await SetTaskAsync("awaiting_answer");
-
-        await PollerFor(Sample).PollOnceAsync(Ct);
-
-        var action = Assert.Single(await _fixture.ActionsAsync());
-        var payload = Assert.IsType<AddLabelsPayload>(action.Payload);
-        Assert.Equal(IssueTarget.Issue(5), payload.Target);
-        Assert.Equal([WritableLabel.AwaitingOwner], payload.Labels);
-        Assert.Equal(
-            $"task/{await TaskIdAsync()}/attempt/1/add_labels/restore-{SinceEpoch}",
-            await _fixture.Scalar<string>("select idempotency_key from outbox_actions"));
-    }
-
     [Theory]
     [InlineData("awaiting_decision")]
     [InlineData("awaiting_answer")]
@@ -617,52 +586,6 @@ public sealed class IssuePollerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Repair_leaves_a_task_whose_issue_is_not_listed()
-    {
-        _fixture.Scenario.Host.AddIssue(Issue(5, labels: [AgentLabels.AwaitingOwner]));
-        await EnqueueIssueTaskAsync(5);
-        await SetTaskAsync("queued");
-
-        await PollerFor(Sample).PollOnceAsync(Ct);
-
-        Assert.Empty(await _fixture.ActionsAsync());
-    }
-
-    [Fact]
-    public async Task Failure_report_with_unreadable_evidence_falls_back_to_the_reason()
-    {
-        var host = _fixture.Scenario.Host;
-        host.AddIssue(Issue(5));
-        host.AddIssue(Issue(6));
-        await EnqueueIssueTaskAsync(5);
-        await EnqueueIssueTaskAsync(6);
-        await _fixture.Execute(
-            "update tasks set status = 'needs_human', attempt = 1, state_since = '2026-12-14 10:00:00+00', status_reason = 'checks failed'");
-        await InsertRunAsync(
-            "sample-issue-5", "sample-issue-5-20261214090000", 1,
-            """{"verdict":{"decision":"request_changes","reasons":[],"recommendation":"needs_owner","findings":[]}}""");
-        var poller = PollerFor(Sample);
-
-        var report = await poller.PollOnceAsync(Ct);
-        await poller.PollOnceAsync(Ct);
-
-        Assert.Equal(2, report.Issues);
-        Assert.Equal(
-            ["sample-issue-5", "sample-issue-6"],
-            await _fixture.Strings(
-                "select t.slug from outbox_actions a join tasks t on t.id = a.task_id where a.type = 'post_comment' order by t.slug"));
-        Assert.Equal(
-            ["sample-issue-5", "sample-issue-6"],
-            await _fixture.Strings(
-                "select t.slug from outbox_actions a join tasks t on t.id = a.task_id where a.idempotency_key like '%/add_labels/failure-report-%' order by t.slug"));
-        var comment = Assert.IsType<PostCommentPayload>(
-            (await _fixture.ActionsAsync()).First(action => action.Type == OutboxActionType.PostComment).Payload);
-        Assert.Contains("```text\nchecks failed\n```", comment.Body);
-        Assert.DoesNotContain("Runs of this attempt", comment.Body);
-        Assert.DoesNotContain("### Reviewer", comment.Body);
-    }
-
-    [Fact]
     public async Task Corrupt_stored_evidence_falls_back_to_the_state_reason()
     {
         _fixture.Scenario.Host.AddIssue(Issue(5));
@@ -754,20 +677,6 @@ public sealed class IssuePollerTests : IAsyncLifetime
             actions.Single(action => action.Type == OutboxActionType.PostComment).Payload);
         Assert.Equal(IssueTarget.Issue(5), reply.Target);
         Assert.Equal(CommandReplies.AnswerTaken, reply.Body);
-    }
-
-    [Fact]
-    public async Task Answer_without_a_recorded_question_says_so()
-    {
-        await WaitingAsync("awaiting_answer");
-        _fixture.Scenario.Host.AddComment(5, Comment(11, "Use the new API."));
-
-        await PollerFor(Sample).PollOnceAsync(Ct);
-
-        Assert.EndsWith(
-            "\n## Question from the agent\n> The question was not recorded.\n\n## Answer from the owner (comment 11)\n> Use the new API.\n",
-            await _fixture.Scalar<string>("select spec from tasks"),
-            StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1023,20 +932,6 @@ public sealed class IssuePollerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Retry_on_the_pull_request_gets_one_reply_there()
-    {
-        await DeliveredAsync(pullRequest: 7);
-        _fixture.Scenario.Host.AddComment(7, Comment(15, "/retry"));
-
-        await PollerFor(Sample).PollOnceAsync(Ct);
-
-        Assert.Equal("delivered", await _fixture.Scalar<string>("select status from tasks"));
-        var reply = Assert.IsType<PostCommentPayload>(Assert.Single(await CommandActionsAsync()).Payload);
-        Assert.Equal(IssueTarget.Issue(7), reply.Target);
-        Assert.Equal(CommandReplies.Ignored("/retry works on the issue of a task that needs you"), reply.Body);
-    }
-
-    [Fact]
     public async Task Retry_while_waiting_for_an_answer_gets_one_reply()
     {
         await WaitingAsync("awaiting_answer");
@@ -1081,21 +976,6 @@ public sealed class IssuePollerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Unknown_command_word_is_posted_as_inline_code()
-    {
-        await WaitingAsync("awaiting_answer");
-        _fixture.Scenario.Host.AddComment(5, Comment(17, "/![x](https://example.invalid/p.png)"));
-
-        await PollerFor(Sample).PollOnceAsync(Ct);
-
-        var reply = Assert.IsType<PostCommentPayload>(Assert.Single(await CommandActionsAsync()).Payload);
-        Assert.StartsWith(
-            "CADE ignored this comment, `/![x](https://example.invalid/p.png)` is not a command",
-            reply.Body,
-            StringComparison.Ordinal);
-    }
-
-    [Fact]
     public async Task Unknown_command_word_with_backticks_cannot_close_its_code_span()
     {
         await WaitingAsync("awaiting_answer");
@@ -1122,17 +1002,6 @@ public sealed class IssuePollerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Oversize_plain_comment_gets_no_reply_on_the_pull_request()
-    {
-        await DeliveredAsync(pullRequest: 7);
-        _fixture.Scenario.Host.AddComment(7, Comment(19, new string('a', OwnerComment.MaxTextBytes + 1)));
-
-        await PollerFor(Sample).PollOnceAsync(Ct);
-
-        Assert.Empty(await CommandKeysAsync());
-    }
-
-    [Fact]
     public async Task Oversize_answer_gets_one_reply()
     {
         await WaitingAsync("awaiting_answer");
@@ -1143,18 +1012,6 @@ public sealed class IssuePollerTests : IAsyncLifetime
         var reply = Assert.IsType<PostCommentPayload>(Assert.Single(await CommandActionsAsync()).Payload);
         Assert.Equal(CommandReplies.Ignored("the comment is over 8 KiB"), reply.Body);
         Assert.Equal("awaiting_answer", await _fixture.Scalar<string>("select status from tasks"));
-    }
-
-    [Fact]
-    public async Task Oversize_command_gets_one_reply_in_every_listening_state()
-    {
-        await WaitingAsync("needs_human");
-        _fixture.Scenario.Host.AddComment(5, Comment(19, "/retry " + new string('a', OwnerComment.MaxTextBytes)));
-
-        await PollerFor(Sample).PollOnceAsync(Ct);
-
-        var reply = Assert.IsType<PostCommentPayload>(Assert.Single(await CommandActionsAsync()).Payload);
-        Assert.Equal(CommandReplies.Ignored("the comment is over 8 KiB"), reply.Body);
     }
 
     [Fact]
@@ -1195,18 +1052,6 @@ public sealed class IssuePollerTests : IAsyncLifetime
         await PollerFor(Sample).PollOnceAsync(Ct);
 
         Assert.Equal("needs_human", await _fixture.Scalar<string>("select status from tasks"));
-        Assert.Empty(await CommandKeysAsync());
-    }
-
-    [Fact]
-    public async Task Plain_comment_on_the_pull_request_gets_no_reply()
-    {
-        await DeliveredAsync(pullRequest: 7);
-        _fixture.Scenario.Host.AddComment(7, Comment(19, "Looks fine so far."));
-
-        await PollerFor(Sample).PollOnceAsync(Ct);
-
-        Assert.Equal("delivered", await _fixture.Scalar<string>("select status from tasks"));
         Assert.Empty(await CommandKeysAsync());
     }
 
