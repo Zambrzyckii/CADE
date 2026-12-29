@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Cade.Adapters.ClaudeCode.Answers.Verdict;
+using Cade.Application.Agents;
 using Cade.Application.Intake.Commands;
 using Cade.Application.Outbox;
 using Cade.Application.Queue;
@@ -294,6 +295,21 @@ public sealed class EnumNamesTests
     {
         Assert.All(Enum.GetValues<CommitChecksStatus>(), status => Assert.Equal(
             status, CommitChecksStatusNames.Parse(CommitChecksStatusNames.Name(status))));
+    }
+
+    [Fact]
+    public void Agent_role_names_round_trip()
+    {
+        Assert.All(Enum.GetValues<AgentRole>(), role => Assert.Equal(role, AgentRoleNames.Parse(AgentRoleNames.Name(role))));
+    }
+
+    [Fact]
+    public void Agent_role_names_are_lowercase()
+    {
+        string[] words = ["writer", "reviewer", "planner", "sweep", "triage"];
+
+        Assert.Equal(words, Enum.GetValues<AgentRole>().Select(AgentRoleNames.Name));
+        Assert.False(AgentRoleNames.TryParse("checks", out _));
     }
 
     [Fact]
