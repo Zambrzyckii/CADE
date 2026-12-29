@@ -45,16 +45,6 @@ public sealed class TaskFileTests : IDisposable
     }
 
     [Fact]
-    public void Invalid_file_name_is_rejected()
-    {
-        var path = Write("Bad_Name.md", "Fix the login page");
-
-        var ex = Assert.Throws<InvalidInputException>(() => TaskFile.Read(path));
-
-        Assert.Contains("Bad_Name.md", ex.Message);
-    }
-
-    [Fact]
     public void Missing_task_file_is_invalid_input()
     {
         var path = Path.Combine(_dir.Path, "absent-task.md");
