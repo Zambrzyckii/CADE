@@ -3,9 +3,9 @@
 ## Purpose
 
 CADE is one worker process in front of a Postgres queue, and a [panel](panel.md), a second process that shows the work
-and takes commands, stops and [actions on an issue or a pull request](panel.md#actions-of-an-item) of the owner. The
-operator enqueues task files, or opens issues in a
-repository that intake reads, see [Intake](intake.md). The worker claims the tasks, runs each one in a Docker sandbox
+and takes commands, stops, [actions on an issue or a pull request](panel.md#actions-of-an-item) and
+[changes of the settings of the agent roles](panel.md#the-save-of-the-settings) of the owner. The operator enqueues task
+files, or opens issues in a repository that intake reads, see [Intake](intake.md). The worker claims the tasks, runs each one in a Docker sandbox
 through the task pipeline and delivers the result as a pull request. This page shows
 the process, the three commands, the task file and the exit codes, and then follows one run through `RunService` in
 `src/Cade.Application/Runs/RunService.cs`, which runs one task from a prepared input to a saved record. The command line
@@ -54,9 +54,10 @@ exit. The state of the queue lives in Postgres, so a worker that stops or dies l
 
 The panel is not part of the diagram. It is the process of `src/Cade.Panel`, started on its own, and a second reader of
 `Cade:Postgres` and of `Cade:Kafka`. It reads the database and the run events that the worker sends to Kafka. It writes
-to the database for a command, for a stop and for an action on an item, see [Panel](panel.md#commands-and-the-stop) and
-[Actions of an item](panel.md#actions-of-an-item). It holds no token and never calls GitHub. It changes GitHub only
-through an outbox action that the worker carries out.
+to the database in four places, which are a command, a stop, an action on an item and the rows of `role_settings`, see
+[Commands and the stop](panel.md#commands-and-the-stop), [Actions of an item](panel.md#actions-of-an-item) and
+[The save of the settings](panel.md#the-save-of-the-settings). It holds no token and never calls GitHub. It changes
+GitHub only through an outbox action that the worker carries out.
 
 ### The commands
 

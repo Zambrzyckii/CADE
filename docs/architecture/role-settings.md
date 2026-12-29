@@ -8,7 +8,8 @@ They belong to the role of the run, and the file of the worker gives them for ea
 `IRoleSettingsStore` in `src/Cade.Application/Ports/Runs/IRoleSettingsStore.cs`. The worker writes the values of its
 file there at every start. A run takes the newest row of its role when the row passes the rule, and else the values of
 the file. The panel reads through the port what it answers on
-[its route of the settings](panel.md#the-route-of-the-settings). Nothing in CADE stores a row yet.
+[its route of the settings](panel.md#the-route-of-the-settings), and it stores a change through the port, see
+[The save](#the-save).
 
 ## How it works
 
@@ -102,6 +103,20 @@ The command `worker` calls `RecordDefaultsAsync` of `RoleProfiles` after the mig
 hands the values of all five sections to the store, which replaces the rows of `role_defaults`. So a changed file or
 environment variable reaches the table at the next start of the worker. The commands `enqueue` and `retry` record
 nothing.
+
+### The save
+
+[The save of the settings](panel.md#the-save-of-the-settings) in the panel is the only caller of `RecordAsync`, and it
+lists what a save is refused for. No page of the client asks for that route yet. The panel checks every role of a save
+with `BrokenByRow` and the model of the default of the role before it stores one.
+
+Each role of a save carries its basis, which is the id of the newest row that the sender read. So a sender that read an
+old row cannot put its values over a newer one.
+
+A save whose answer was lost can be sent again, and a save that is sent twice stores one row. At the second send the
+values of the first are in force, so the panel drops the role and stores nothing. Two equal saves that run at the same
+time can both reach `RecordAsync`. The second one finds its own values in the newest row, which counts as stored,
+whatever its basis says.
 
 ### The store
 

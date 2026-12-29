@@ -2,15 +2,17 @@
 
 ## Purpose
 
-The panel is where the owner sees what CADE does. It also takes three writes of his, a command for a task and a stop, see
-[Commands and the stop](#commands-and-the-stop), and an action of an issue or a pull request, see
-[Actions of an item](#actions-of-an-item). `Cade.Panel` in `src/Cade.Panel` is its application, a second process
-beside the worker that listens on the loopback address only. It guards itself against foreign pages in the browser of the
-owner, reads the run events into memory and serves a JSON API and a SignalR hub. Behind what it shows is the read side
+The panel is where the owner sees what CADE does. It also takes four writes of his, which are a command for a task and a
+stop, see [Commands and the stop](#commands-and-the-stop), an action of an issue or a pull request, see
+[Actions of an item](#actions-of-an-item), and a change of the settings of the agent roles, which is stored as rows of
+`role_settings`, see [The save of the settings](#the-save-of-the-settings). `Cade.Panel` in `src/Cade.Panel` is its
+application, a second process beside the worker that listens on the loopback address only. It guards itself against
+foreign pages in the browser of the owner, reads the run events into memory and serves a JSON API and a SignalR hub.
+Behind what it shows is the read side
 of CADE, which is the port `IPanelQueries` in `src/Cade.Application/Ports/Panel/IPanelQueries.cs` and the ports
 `ISpanQueries`, `IStatisticsQueries`, `ICommandQueries` and `IRepositoryCopyQueries` beside it, what the five return,
 the queries in Postgres behind them and the rule that says which run is live. The document of an agent and its pictures
-are files of a run, which the panel reads through the port `IAgentDocumentStore`. The settings of the agent roles come
+are files of a run, which the panel reads through the port `IAgentDocumentStore`. The settings of the agent roles go
 through the port `IRoleSettingsStore`, see [The route of the settings](#the-route-of-the-settings). Its client is an
 Angular application in `src/Cade.Panel/Client`.
 Its pages [Now](#the-page-now), [Decisions](#the-page-decisions), [Agents](#the-page-agents), [Night](#the-page-night),
@@ -40,9 +42,10 @@ address. A `Kestrel` section of the settings is not read.
 The host also adds
 routing and SignalR, and maps the routes of the [API](#the-api) and the [hub](#the-hub). The panel never resolves the store
 of `secrets.env`, so it starts without that file. It holds no token and never calls GitHub, so it changes GitHub only
-through an outbox action that the worker carries out. It writes to Postgres only for a command and a stop, on the two
-routes of [Commands and the stop](#commands-and-the-stop), and for an action on an item, on the route of
-[Actions of an item](#actions-of-an-item). It applies no migration. `AddPanel` also sets
+through an outbox action that the worker carries out. It writes to Postgres in four places alone, which are a command and
+a stop on the two routes of [Commands and the stop](#commands-and-the-stop), an action on an item on the route of
+[Actions of an item](#actions-of-an-item) and the rows of `role_settings` on the route of
+[The save of the settings](#the-save-of-the-settings). It applies no migration. `AddPanel` also sets
 `ThrowOnBadRequest` of `RouteHandlerOptions` to false, so that a body that cannot be read answers 400 in every environment.
 
 `RunEventReaderService` in `src/Cade.Panel/Hosting/RunEventReaderService.cs` appends every event of
@@ -1004,14 +1007,16 @@ died leaves the task in a leased state, and only the time of the lease tells.
 
 ### The API
 
-`PanelEndpoints` in `src/Cade.Panel/Api/PanelEndpoints.cs` maps these fourteen `GET` routes and three `POST` routes, which
-are the two of [Commands and the stop](#commands-and-the-stop) and the one of [Actions of an item](#actions-of-an-item).
+`PanelEndpoints` in `src/Cade.Panel/Api/PanelEndpoints.cs` maps these fourteen `GET` routes and four `POST` routes, which
+are the two of [Commands and the stop](#commands-and-the-stop), the one of [Actions of an item](#actions-of-an-item) and
+the one of [The save of the settings](#the-save-of-the-settings).
 The handler of a `GET` route only reads. It is in the folder of its page
 under `src/Cade.Panel/Api/`, for example `NowEndpoints` in `Now/`. The two [routes of a document](#the-routes-of-a-document)
 and the three [routes of the repositories](#the-routes-of-the-repositories) belong to no page. `AgentDocumentEndpoints`
 in `AgentDocuments/` handles the first two and `RepositoriesEndpoints` in `Repositories/` the other three.
-`SettingsEndpoints` in `Settings/` handles the [route of the settings](#the-route-of-the-settings), which no page of the
-client asks for yet. The log in the table is the `RunEventLog`.
+`SettingsEndpoints` in `Settings/` handles the [route of the settings](#the-route-of-the-settings) and the
+[save of the settings](#the-save-of-the-settings), which no page of the client asks for yet. The log in the table is the
+`RunEventLog`.
 
 | Route | Answers | Built from |
 |---|---|---|
@@ -1115,7 +1120,8 @@ such item.
 ### The route of the settings
 
 `/api/settings` answers the values that each agent role runs with, see [Role settings](role-settings.md), and
-`SettingsEndpoints` in `src/Cade.Panel/Api/Settings/` handles it. The route only reads.
+`SettingsEndpoints` in `src/Cade.Panel/Api/Settings/` handles it. This route only reads, and
+[The save of the settings](#the-save-of-the-settings) has the route that stores a change.
 
 | Member | Meaning |
 |---|---|
@@ -1139,6 +1145,46 @@ The sentence of `refusal` reads `The {role}'s {noun} {rule}.`, such as
 
 An entry of `changes` is one stored row with `id`, `role`, the five values and `changedAt`. It holds the values as they
 are stored, also when the rule refuses them.
+
+### The save of the settings
+
+`POST /api/settings` stores new values for one or more agent roles, and `SettingsEndpoints` handles it too. It writes
+rows of `role_settings`, see [Role settings](role-settings.md#the-save). The panel has no sign-in, so every program of
+the machine that reaches the port can send it. The route needs the own origin and host, see [A request](#a-request). A
+refusal of the route has the body `{"error": "<words>"}`.
+
+The body is `{"roles": [...]}` with one entry for each role that the sender saves.
+
+| Member of an entry | Meaning |
+|---|---|
+| `role` | The stored word of the role |
+| `basis` | The id of the newest row of the role that the sender read, which is the `basis` of the [route of the settings](#the-route-of-the-settings). Null or absent for a role without a row |
+| `model`, `effort` | The model and the effort level |
+| `maxTurns`, `maxBudgetUsd`, `timeoutSeconds` | The turns, the budget and the time limit as numbers |
+
+The route gives the first of these eight answers that fits. A refusal stores nothing, whatever the other roles of the
+body hold.
+
+| Step | Case | Status | `error` |
+|---|---|---|---|
+| 1 | no body, no `roles`, an empty list, an entry that is null, a `role` that is no stored word or a role twice | 400 | `This request did not come from a page of the panel.` |
+| 2 | one of the five values of a role is null or absent | 400 | such as `The writer's budget in USD is missing.` |
+| 3 | `maxTurns` or `timeoutSeconds` is no whole number or does not fit an `int` | 400 | such as `The writer's number of turns must be a whole number of at most 2147483647.` |
+| 4 | the database does not hold the defaults of all five roles | 409 | `The worker has not recorded its settings yet. Start the worker once, then save again.` |
+| 5 | a value breaks [the rule](role-settings.md#the-rule) of a row, with the model of the default of its role | 400 | such as `The writer's budget in USD must be above 0.` |
+| 6 | every role of the body holds its values in force already and none has a row that is not used | 204 | none, and nothing is stored |
+| 7 | `RecordAsync` returns `Outdated` | 409 | `The writer's settings changed after this page read them. Check them and save again.` |
+| 8 | `RecordAsync` returns `Written` | 204 | none |
+
+`SettingsDrafts` holds steps 1 to 3 and reads no database. Each of the steps 2, 3 and 5 goes through the roles in the
+order of the body, and inside a role through the values in the order of the rule. A step goes through every role before
+the next step starts. The sentences of these three steps have the form of `refusal`.
+
+Step 6 drops each role whose values equal its values in force, unless its newest row is not used. `RecordAsync` gets the
+other roles, each with the `basis` of the body. So the `basis` of a dropped role is not compared with anything.
+
+A body that is not empty and is no JSON, or that holds a word where a number belongs, gets 400 without an `error`. A
+content type that is not JSON gets 415. The framework gives both answers.
 
 ### Runs without a row
 
@@ -1584,8 +1630,8 @@ and the section `Logging`, which mean what they mean for the worker, see
 | The reading of the run events ends with an exception | `RunEventReaderService` logs what `FailureText` returns and reads again after five seconds |
 | The copy of a kept document is gone from the folder of its run or cannot be read | The [route of the file](#the-routes-of-a-document) answers 404, and the [note of the agent](#the-note-of-an-agent) says that the document is no longer in the record |
 | A read of a document fails with another status than 404 or gets no answer within ten seconds | The note says "Reading the document." and the client [asks again](#the-reader-that-asks-once) five seconds later |
-| A write is refused | The status and the `error` of [Commands and the stop](#commands-and-the-stop) or of [Actions of an item](#actions-of-an-item), and nothing is written |
-| No worker runs | A command is written and stays `waiting` until a worker runs its action or a stop skips it. A stop changes the task at once. An [action of an item](#actions-of-an-item) is written and waits too, and a worker that takes it after more than ten minutes refuses it |
+| A write is refused | The status and the `error` of [Commands and the stop](#commands-and-the-stop), of [Actions of an item](#actions-of-an-item) or of [The save of the settings](#the-save-of-the-settings), and nothing is written |
+| No worker runs | A command is written and stays `waiting` until a worker runs its action or a stop skips it. A stop changes the task at once. An [action of an item](#actions-of-an-item) is written and waits too, and a worker that takes it after more than ten minutes refuses it. A [save of the settings](#the-save-of-the-settings) is stored for the runs that a worker starts later, and on a database where no worker recorded its values it gets 409 |
 | A request throws, such as one for a file of the client folder that cannot be read | 500 with the headers of the panel, or a closed connection when the answer has started, see [A request that fails](#a-request-that-fails) |
 | No broker is named | `brokerConfigured` and `liveEvents` of `/api/now` are false, no event ever comes and the page Now shows no notice |
 | The named broker does not answer | `liveEvents` of `/api/now` is false and `brokerConfigured` true, the page Now shows its notice and the log stays without new events, see [Run events](run-events.md#failure-modes) |
@@ -1686,6 +1732,15 @@ row of the decision, because the payload is the split that the run recorded.
 | `SettingsEndpointTests.The_answer_shows_the_file_until_a_row_exists` | five roles come in their order, each with the values and the model of its default and no `basis`, `changedAt` or `refusal` |
 | `SettingsEndpointTests.The_answer_shows_the_newest_row_of_a_role` | the planner has the values, the id and the time of its second row and keeps the model of its default as `fileModel`, and `changes` holds both rows, the newest first |
 | `SettingsEndpointTests.A_row_that_breaks_the_rule_is_shown_as_not_used` | a row with a model that is not offered leaves the reviewer the values of its default, with the id and the time of the row and the sentence of the refusal |
+| `SettingsEndpointTests.A_save_stores_one_row_for_each_changed_role` | a save of the writer with another budget and of the sweep with its values in force answers 204 and stores one row, of the writer, which the route of the settings shows with its id as `basis` |
+| `SettingsEndpointTests.A_refused_value_stores_nothing` | a broken or missing value of the writer gets 400 with its sentence, and the valid change of the reviewer before it is not stored either |
+| `SettingsEndpointTests.A_body_that_no_page_sends_is_refused` | `{}`, an empty list, the role `checks` and the writer twice get 400 and write nothing |
+| `SettingsEndpointTests.A_save_before_the_worker_recorded_its_values_is_refused` | on a database without defaults a save gets 409 and writes nothing |
+| `SettingsEndpointTests.A_save_from_an_old_page_is_refused` | a save with a null `basis` for a role that has a row gets 409, and that row stays the only one |
+| `SettingsEndpointTests.The_same_save_sent_twice_stores_one_row` | both sends answer 204, and one row is stored |
+| `SettingsEndpointTests.The_model_of_the_file_is_taken_though_no_list_offers_it` | a model that only the default of the writer names is stored |
+| `SettingsEndpointTests.A_save_replaces_a_row_that_is_not_used` | a save of the values in force over a row that breaks the rule stores a second row, and the route of the settings shows no refusal |
+| `SettingsEndpointTests.The_origin_rule_holds_for_the_settings_route` | a save with the origin of the panel stores a row, and one with a foreign origin gets 403 and stores none |
 | `RoleWordsTests.Every_run_kind_has_the_role_word_of_its_agent_role` | the word that the pages give a run kind is the stored word of its agent role |
 | `AgentDocumentEndpointTests.A_kept_document_is_served_with_its_pictures` | the document route answers the text and the name of the picture, and the picture route the bytes as `image/png` with `nosniff` and `Cross-Origin-Resource-Policy: same-origin` |
 | `AgentDocumentEndpointTests.A_document_that_was_not_kept_is_not_served` | both routes answer 404 for a run whose `document` is null or `linked`, although the copy is there, and the 404 of the picture route carries the resource policy |

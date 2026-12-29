@@ -22,13 +22,14 @@ those three tables with `issues`, `tasks`, `findings`, `decisions` and `outbox_a
 [The read port](repository-copy.md#the-read-port). The role settings store writes `role_settings` and `role_defaults`,
 see [Role settings](role-settings.md). The start of the worker writes `role_defaults`, and the values of a run are read
 from `role_settings` through `FindNewestAsync`. The panel reads both tables through `ListDefaultsAsync`,
-`ListNewestAsync` and `ListChangesAsync`, see [Panel](panel.md#the-route-of-the-settings). No part of CADE calls
-`RecordAsync` yet.
+`ListNewestAsync` and `ListChangesAsync`, see [Panel](panel.md#the-route-of-the-settings), and writes `role_settings`
+through `RecordAsync`.
 `PostgresOutboxStore` locks a row of `repository_items` when it stores an action of an item, see
 [Outbox](outbox.md#actions-of-an-item).
-The panel itself writes only through
-`IOutboxStore.EnqueueForTaskAsync`, `IOutboxStore.EnqueueForItemAsync` and `ITaskQueue.StopAsync`, see
-[Commands and the stop](panel.md#commands-and-the-stop) and [Actions of an item](panel.md#actions-of-an-item).
+The panel itself writes in four places alone, which are `IOutboxStore.EnqueueForTaskAsync`,
+`IOutboxStore.EnqueueForItemAsync`, `ITaskQueue.StopAsync` and `IRoleSettingsStore.RecordAsync`, see
+[Commands and the stop](panel.md#commands-and-the-stop), [Actions of an item](panel.md#actions-of-an-item) and
+[The save of the settings](panel.md#the-save-of-the-settings).
 
 ## How it works
 
@@ -584,8 +585,10 @@ The index `repository_items_list` orders the items by `repo`, `kind`, `state` an
 #### `role_settings`
 
 One row per change of the settings of an agent role. `PostgresRoleSettingsStore` writes this table and the one below,
-see [Role settings](role-settings.md). The table only grows, and the row of a role with the highest `id` is its newest.
-No check compares a value with the rule of [Role settings](role-settings.md#the-rule).
+see [Role settings](role-settings.md). The rows of this table come from the
+[save of the settings](panel.md#the-save-of-the-settings) in the panel. The table only grows, and the row of a role with
+the highest `id` is its newest. No check of the table compares a value with the rule of
+[Role settings](role-settings.md#the-rule).
 
 | Column | Meaning |
 |---|---|
