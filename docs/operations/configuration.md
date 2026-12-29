@@ -165,33 +165,36 @@ options are first read and turns the binder's `InvalidOperationException` into a
 command host prints it like any other input error. `Unconvertible_value_prints_one_line_and_exits_3` pins the start of
 the line and `Unconvertible_value_names_its_section` the whole line.
 
+The rule of the five role sections lives in `RoleValueChecks` in `src/Cade.Application/Agents/RoleSettings/`. A budget is
+at most 1000 US dollars and a time limit at most 86400 seconds, which is 24 hours.
+
 | Key | Rule |
 |---|---|
 | `Cade:Agent:Model` | not empty |
 | `Cade:Agent:Effort` | one of `low`, `medium`, `high`, `xhigh`, `max`, in lower case |
 | `Cade:Agent:MaxTurns` | at least 1 |
-| `Cade:Agent:MaxBudgetUsd` | above 0 |
-| `Cade:Agent:TimeoutSeconds` | at least 1 |
+| `Cade:Agent:MaxBudgetUsd` | above 0 and at most 1000 |
+| `Cade:Agent:TimeoutSeconds` | at least 1 and at most 86400 |
 | `Cade:Review:Model` | not empty |
 | `Cade:Review:Effort` | one of `low`, `medium`, `high`, `xhigh`, `max`, in lower case |
 | `Cade:Review:MaxTurns` | at least 1 |
-| `Cade:Review:MaxBudgetUsd` | above 0 |
-| `Cade:Review:TimeoutSeconds` | at least 1 |
+| `Cade:Review:MaxBudgetUsd` | above 0 and at most 1000 |
+| `Cade:Review:TimeoutSeconds` | at least 1 and at most 86400 |
 | `Cade:Plan:Model` | not empty |
 | `Cade:Plan:Effort` | one of `low`, `medium`, `high`, `xhigh`, `max`, in lower case |
 | `Cade:Plan:MaxTurns` | at least 1 |
-| `Cade:Plan:MaxBudgetUsd` | above 0 |
-| `Cade:Plan:TimeoutSeconds` | at least 1 |
+| `Cade:Plan:MaxBudgetUsd` | above 0 and at most 1000 |
+| `Cade:Plan:TimeoutSeconds` | at least 1 and at most 86400 |
 | `Cade:Sweep:Model` | not empty |
 | `Cade:Sweep:Effort` | one of `low`, `medium`, `high`, `xhigh`, `max`, in lower case |
 | `Cade:Sweep:MaxTurns` | at least 1 |
-| `Cade:Sweep:MaxBudgetUsd` | above 0 |
-| `Cade:Sweep:TimeoutSeconds` | at least 1 |
+| `Cade:Sweep:MaxBudgetUsd` | above 0 and at most 1000 |
+| `Cade:Sweep:TimeoutSeconds` | at least 1 and at most 86400 |
 | `Cade:Triage:Model` | not empty |
 | `Cade:Triage:Effort` | one of `low`, `medium`, `high`, `xhigh`, `max`, in lower case |
 | `Cade:Triage:MaxTurns` | at least 1 |
-| `Cade:Triage:MaxBudgetUsd` | above 0 |
-| `Cade:Triage:TimeoutSeconds` | at least 1 |
+| `Cade:Triage:MaxBudgetUsd` | above 0 and at most 1000 |
+| `Cade:Triage:TimeoutSeconds` | at least 1 and at most 86400 |
 | `Cade:Sandbox:Image` | an image reference without whitespace |
 | `Cade:Sandbox:MemoryBytes` | above 0 |
 | `Cade:Sandbox:Cpus` | above 0 |
@@ -364,8 +367,10 @@ A missing file makes every `docker compose up` fail with `env file ... not found
 | `HarnessOptionsTests` | the relative harness path made absolute against a given current directory, and the rule of `Cade:Harness:Path`, which refuses an empty path and accepts a relative one |
 | `StorageOptionsTests` | the rule of `Cade:Storage`, a set path that is not absolute fails, and an empty or absolute one passes |
 | `AgentProfileOptionsTests`, `SandboxOptionsTests`, `PostgresOptionsTests`, `GitHubOptionsTests`, `DockerSandboxOptionsTests` | each validator class alone, with the exact messages of its broken rules. The messages of a profile start with its section, which is also its options name |
+| `AgentRolesTests` | the role of each run kind and the section of each role |
+| `RoleValueChecksTests` | the values of `appsettings.json`, each value that `RoleValueChecks.BrokenBy` refuses, the two ceilings, and the offered models and the six decimals that `BrokenByRow` adds |
 | `SecretsFileStoreTests` | the file format, the failing checks, the registered keys and the mode `700`, all with files written under a temporary directory. The tests of the format rules name the step of `read_secret` that mirrors the rule in their failure message |
-| `OptionsValidationTests` | a table of bad values, which covers every rule of `Cade:Agent`, `Cade:Review`, `Cade:Sandbox`, `Cade:Docker`, `Cade:Harness` and `Cade:GitHub`, two `Cade:Queue` values below 1, an empty `Cade:Postgres:ConnectionString`, a `Cade:Telemetry:OtlpEndpoint` without a scheme, a `Cade:Kafka:BootstrapServers` without a port and a `Cade:Spans:RetentionDays` below 0, each of which must exit with code 3 and name the key, the case of several bad values, and a value that cannot be converted, whose line names its section |
+| `OptionsValidationTests` | a table of bad values, which covers every rule of `Cade:Agent`, `Cade:Review`, `Cade:Sandbox`, `Cade:Docker`, `Cade:Harness` and `Cade:GitHub` except the ceilings of the role sections, two `Cade:Queue` values below 1, an empty `Cade:Postgres:ConnectionString`, a `Cade:Telemetry:OtlpEndpoint` without a scheme, a `Cade:Kafka:BootstrapServers` without a port and a `Cade:Spans:RetentionDays` below 0, each of which must exit with code 3 and name the key, the case of several bad values, and a value that cannot be converted, whose line names its section |
 | `RepositoryCopyOptionsTests` | the rule of `Cade:RepositoryCopy:PollSeconds`, 0 or from 30 to 3600 |
 | `IntakeOptionsTests` | the three rules of `Cade:Intake`, a poll interval below 30, a repository that is not `<owner>/<name>` and a repository listed twice, each with exit code 3 |
 | `CommandLineTests` | the retired-key checks, a value that cannot be converted, a malformed or unreadable `appsettings.json`, the console scopes, printed by the real console logger under the shipped `appsettings.json`, and the two configuration sources |

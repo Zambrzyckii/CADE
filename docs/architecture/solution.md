@@ -40,7 +40,10 @@ holds `PostCommandHandler` with its `PostCommandPayload`, and `CommandMarker`, t
 [Outbox](outbox.md#idempotency-keys). The folder `Outbox/Items/` holds `ItemActionRunner`, `ItemActionLimits`,
 `ItemRefusals` and `ItemWriteResult`, see [Outbox](outbox.md#actions-of-an-item). The folder `RepositoryCopy/` holds `WatchedRepository`, `RepositoryReading`,
 `CopyState`, `ChecksDue`, `CopyIntervals`, `RepositoryCopyOptions`, `RepositoryCopier` and `CopyReport`, see
-[Repository copy](repository-copy.md). It also holds the run flow,
+[Repository copy](repository-copy.md). The folder `Agents/` holds `AgentRole`, the five roles of an agent, with
+`AgentRoleNames` and `AgentRoles`. The folder `Agents/RoleSettings/` holds `RoleValues`, the five values of a role, and
+`RoleValueChecks`, their rule, with its `BrokenValue`, see [Configuration](../operations/configuration.md#validation).
+It also holds the run flow,
 which is
 `RunService`, `RunPreparation`, `RunPipeline`, `RunFinalizer` and `ProvenanceFactory`, the types they pass around
 (`RunRequest` with its cases `ImplementRequest`, `FixRequest`, `ContinueRequest`, `ReviewRequest`, `PlanRequest`,
