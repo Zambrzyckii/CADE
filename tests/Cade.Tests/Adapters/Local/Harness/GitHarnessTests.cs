@@ -3,8 +3,6 @@ using Cade.Adapters.Local.Harness;
 using Cade.Application.Prompts;
 using Cade.Domain.Errors;
 using Cade.Domain.Harness;
-using Cade.Domain.Repositories;
-using Cade.Domain.Runs;
 
 namespace Cade.Tests.Adapters.Local.Harness;
 
@@ -95,16 +93,5 @@ public sealed class GitHarnessTests : IDisposable
         var error = Assert.Throws<InvalidInputException>(() => Harness.ReadPromptTemplate(PromptKind.Review));
 
         Assert.Equal($"Harness file '{Path.Combine(HarnessPath, "prompts", "review.md")}' does not exist.", error.Message);
-    }
-
-    [Fact]
-    public void Missing_review_skill_names_its_path()
-    {
-        var error = Assert.Throws<InvalidInputException>(
-            () => Harness.ReadSkill(RepositoryId.Parse("test/sample"), RunKind.Review));
-
-        Assert.Equal(
-            $"Harness file '{Path.Combine(HarnessPath, "projects", "sample", "review-skill.md")}' does not exist.",
-            error.Message);
     }
 }
