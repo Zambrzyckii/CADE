@@ -23,6 +23,14 @@ PLANNER, SWEEP, TRIAGE = "#ff9f5a", "#56d4e8", "#ff8fab"
 
 SANS, MONO = "Adwaita Sans", "JetBrainsMono Nerd Font"
 
+# The mark is the light of the page as a plain shape: a ring, and one long point to each side. A small dot circles inside.
+RING = (
+    '<path d="M-200 0C-138-6-104-20-86-51A100 100 0 0 1 86-51C104-20 138-6 200 0C138 6 104 20 86 51A100 100 0 0 1-86 51C-104 20-138 6-200 0Z'
+    'M71 0A71 71 0 1 0-71 0A71 71 0 1 0 71 0Z" fill-rule="evenodd"'
+)
+RING_HUE = f'<linearGradient id="hue" gradientUnits="userSpaceOnUse" x1="-170" x2="170" y1="0" y2="0"><stop stop-color="{RED}"/><stop offset=".5" stop-color="{VIOLET}"/><stop offset="1" stop-color="{BLUE}"/></linearGradient>'
+ORBIT, ORBIT_CSS = 51, "@keyframes orbit{to{transform:rotate(360deg)}}.orbit{animation:orbit 7s linear infinite}"
+
 
 def n(value, digits=1):
     text = f"{value:.{digits}f}".rstrip("0").rstrip(".") if digits else str(round(value))

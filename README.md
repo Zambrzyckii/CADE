@@ -35,7 +35,19 @@
 
 No agent does everything. Each one gets a narrow job and its own limits, and hands its result to the next.
 
-The model of each role is one line of [configuration](docs/operations/configuration.md).
+The model of each role is one setting, in the [configuration](docs/operations/configuration.md) or on the Settings page of the panel.
+
+<br>
+
+<h2 align="center">One panel to watch and steer</h2>
+
+<p align="center">
+<picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/readme/panel-phone-dark.svg"><source media="(max-width: 600px)" srcset="docs/assets/readme/panel-phone.svg"><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/panel-dark.svg"><img src="docs/assets/readme/panel.svg" alt="The panel shows a task that is ready for your merge, with a timeline of its stages, runs and steps and the runs under it" width="100%"></picture>
+</p>
+
+The panel lists your tasks, your recent runs and nights, and what waits for you. You answer an agent, stop a task and set the model of a role there.
+
+Three settings of the [setup guide](docs/operations/setup.md) add a run shown while it happens, the timeline of each attempt, and your issues and pull requests with a button to merge.
 
 <br>
 
@@ -58,6 +70,7 @@ CADE stands for Controlled Agent Development Engine. The technical side lives in
 |---|---|
 | **[Setup guide](docs/operations/setup.md)** | How to get from a Linux machine to the first pull request |
 | **[Architecture](docs/architecture/overview.md)** | How a task moves through the worker, the sandbox and GitHub |
+| **[Panel](docs/architecture/panel.md)** | What the panel shows and what it can change |
 | **[Configuration](docs/operations/configuration.md)** | Where models, limits and the night window are set |
 | **[Troubleshooting](docs/operations/troubleshooting.md)** | What a failure looks like and how to fix it |
 | **[All documentation](docs/README.md)** | Every other page, with the glossary |

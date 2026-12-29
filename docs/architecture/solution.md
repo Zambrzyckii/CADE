@@ -23,8 +23,8 @@ describes an issue or a pull request of a repository, which is `RepositoryItemId
 `PullRequestDetail` and the enums `RepositoryItemKind`, `RepositoryItemState` and `CommitChecksStatus` with their name
 tables. `Cade.Application` holds the ports
 `IAgentCli`, `IRunEvents`, `IRunEventSource`, `IRunOutput`,
-`IRunOutputStore`, `IRunRecordStore`, `IRunEvidenceStore`, `IRoleSettingsStore`, `IFindingStore`, `IPanelQueries`,
-`ISpanQueries`,
+`IRunOutputStore`, `IRunRecordStore`, `IRunEvidenceStore`, `IRoleSettingsStore`, `IFindingStore`, `IJobLedger`,
+`IPanelQueries`, `ISpanQueries`,
 `IStatisticsQueries`, `ICommandQueries`, `ISandboxRuntime`, `ISecretStore`, `IWorkspaceStore`, `IWorkspaceGit`, `IPackageLockReader`,
 `IHarness`, `ICommitAuthorSource`, `IRepositoryHost`, `IItemHost`, `IRepositoryCopyStore`, `IRepositoryCopyQueries`,
 `ISchemaMigrator`,

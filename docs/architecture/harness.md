@@ -525,9 +525,8 @@ The project folder is the one that `projects.json` names for the repository, so 
 
 `IAutonomyPolicy` in `src/Cade.Application/Ports/IAutonomyPolicy.cs` answers `LevelFor(repository, action, category)`
 with an `AutonomyLevel`. `HarnessAutonomyPolicy` in `src/Cade.Adapters.Local/Harness/` implements it, and `AddGitHarness`
-registers it as a singleton. It answers `Ask` for every repository, action and category, because no category is promoted
-before stage 4. A later milestone reads the levels from the harness files in this class. `GatedStage` asks it once for each
-delivery, see [Trust ladder](trust-ladder.md#autonomy-levels).
+registers it as a singleton. It answers `Ask` for every repository, action and category. `GatedStage` asks it once for
+each delivery, see [Trust ladder](trust-ladder.md#autonomy-levels).
 
 ### How the pipeline uses the harness
 

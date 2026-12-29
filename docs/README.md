@@ -1,7 +1,7 @@
 # CADE documentation
 
 CADE (Controlled Agent Development Engine) is a self-hosted harness that runs Claude Code in Docker sandboxes and
-turns tasks into pull requests.
+turns tasks into pull requests. The owner watches the work and steers it in the panel.
 
 ## Architecture
 
