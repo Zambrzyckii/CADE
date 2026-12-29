@@ -95,7 +95,8 @@ and the actions of an issue and the type `remove_labels` in `outbox_actions`.
 `0004_retried_at.sql` adds the column `tasks.retried_at`, the time of the last explicit retry, `/retry` of the owner or
 `cade retry` of the operator. A closed pull request is started afresh only when it is later than `tasks.merge_changed_at`. The two sides come from the same clock for the owner's command, which is GitHub's. `merge_changed_at` falls back to the database's `now()` when GitHub reports no merge or close time.
 `0005_names_and_outcomes.sql` adds `branch_moved` to `runs_outcome_check`, renames `runs.claude_version` to
-`agent_version`, adds `runs.agent_cli` and changes `decisions` as the table below shows, see also [Migrations](#migrations).
+`agent_version`, adds `runs.agent_cli`, which it fills with `Claude Code` for every row, and changes `decisions` as the
+table below shows, see also [Migrations](#migrations).
 `0006_stage_2_day.sql` adds the words of stage 2 to the checks of `tasks`, `runs`, `decisions`, `owner_commands` and
 `outbox_actions`, the column `tasks.continuation_source`, the columns of a decision owned by a finding or carrying a
 payload, the columns of an issue that CADE created, and the table `review_rounds`. The tables below show each change.
@@ -183,9 +184,9 @@ sends it to `needs_human`. `FailAsync` without a retry delay and the store that 
 
 There is no trigger. A trigger would set the column whatever statement ran, but the rule of this adapter is that the SQL
 that changes a row stays in a raw string beside the method that runs it, so a reader sees the whole effect there.
-The price is that a new statement that sets `status` must set `state_since` too. `StateSinceTests` drives nine of the
-twelve to catch one that does not, and `IssueTaskQueueTests` checks the time that `CloseAsync` and `ApplyCommandAsync` set.
-No test checks the one in `RecordReviewRoundAsync`.
+The price is that a new statement that sets `status` must set `state_since` too. Tests in
+`tests/Cade.Tests/Adapters/Postgres/` drive eleven of the twelve methods to catch one that does not. No test checks the
+one in `RecordReviewRoundAsync`.
 
 #### `task_dependencies`
 
@@ -746,7 +747,8 @@ the value.
 `IRepositoryLock`, `IRunEvidenceStore`, `IFindingStore`, `IJobLedger`, `IPanelQueries`, `ISpanStore`, `ISpanQueries`,
 `IStatisticsQueries`, `ICommandQueries`, `IRepositoryCopyStore`, `IRepositoryCopyQueries`, `IRoleSettingsStore` and the
 data source. For `IRoleSettingsStore` it replaces the default of `AddCadeApplication`, see
-[Role settings](role-settings.md#the-store).
+[Role settings](role-settings.md#the-store). It also decorates `IRunRecordStore`, so it needs `AddFileStorage` first and
+otherwise throws `AddPostgres needs AddFileStorage first.`.
 `Program.cs` of the Worker calls it after the other modules, and `AddPanel` of the [panel](panel.md#the-host) calls it too.
 
 The compose service reads its password file from `$XDG_CONFIG_HOME/cade/postgres.env` or
@@ -798,31 +800,9 @@ JSON `null` throws `its <what> is empty`.
 
 ## Tests
 
-| Class | What it covers |
-|---|---|
-| `PostgresModuleTests` | the validation of the connection string, the keyed database store and its separation from the run store, the decoration of `IRunRecordStore` and the error without `AddFileStorage`. It needs no database |
-| `EnumNamesTests` | the round trip of every name table but `MergeDecisionNames` and `StatisticsPeriodNames`, the snake_case spelling of the task state, task source, continuation source, owner command, pull request state, merge recommendation, run kind, run outcome, finding source, finding verdict, job outcome and job progress names, and the error and the `false` of `TryParse` for an unknown name. It lives in `tests/Cade.Tests/Domain` and needs no database |
-| `OutboxPayloadCodecTests` | the round trip of the payloads, a tampered branch, a missing field, a `null` document, an unknown payload type, a push payload without `fastForwardOnly`, a stored `fastForwardOnly` read as its `PushMode`, an update pull request payload, both pull request payloads with their stored JSON, a pull request payload without `updateOnly`, the refusal of a label CADE does not write and a NUL character in a payload written as U+FFFD. It needs no database |
-| `RunEvidenceCodecTests` | the snake_case spellings of the rung status, the decision and the recommendation, the `null` of a report without a verifier run and of a finding without a path, the replacement of a NUL character in every string of both documents as written and as read back, the round trip of both documents, the refusal of a verdict that requests changes without a reason and of a malformed document. It needs no database |
-| `PostgresConnectionsTests` | a transient `NpgsqlException` and a `PostgresException` for too many connections become a `TransientException` with the message and the Npgsql exception inside, and a wrong password passes unchanged. It fakes each exception and needs no database |
-| `IntakeSchemaTests` | the tables and columns of `0003_intake.sql`, the unique issue per repository and number, the unique task of an issue, the one owner of an action, an item included, the type `remove_labels` and the unique command per comment |
-| `StateSinceTests` | each of nine statements sets `state_since`, with the requeue driven once with a spent and once with an unspent attempt, and the renewal of a lease keeps it |
-| `PostgresSpanStoreTests` | a batch becomes one row for each span that `SpanJson.Read` reads back, a number is a JSON number, a span that comes twice stays one row, and old rows go with the first batch of a day and not with the next one of that day |
-| `PostgresSpanQueriesTests` | a search by a task, by a run and by a night reads each picked trace whole and ordered by start, and an empty search reads nothing |
-| `PostgresStatisticsQueriesTests` | a pull request with several done actions is one fact at the earliest and a pending action is none, an answer is paired with the question of its own attempt and left out when that question has no `askedAt` or one later than the comment, a decided merge and a decided split are waits and an open merge and a filing are not, a decided pull request keeps the number of its own delivery, and a stage span is a fact while an `attempt` span and an unknown stage word are not |
-| `PostgresCommandQueriesTests` | the newest sent command of the attempt and the waiting period, no entry for a task without one, each status as its case, and the notes of a task in the order of the database clock, see [Panel](panel.md#tests) |
-| `PostgresSchemaMigratorTests` | a fresh database gets every migration, a second run applies nothing, two concurrent runs apply each migration once, and the `check` constraints reject an unknown status, a half-set lease, a task that depends on itself and a decision before its proposal. On a database at `0004_retried_at.sql`, `0005_names_and_outcomes.sql`, `0006_stage_2_day.sql`, `0007_stage_2_night.sql`, `0008_outbox_traceparent.sql`, `0009_spans.sql`, `0010_post_command.sql`, `0011_agent_document.sql`, `0012_repository_copy.sql`, `0013_item_actions.sql` and `0014_role_settings.sql` apply in this order, and the first fills `agent_cli`, `agent_version` and the `reviewed_sha` of the open decision only, keeps the decided one and makes a second open `merge` decision violate `decisions_open`, and its guard refuses an `approve_split` decision and leaves the database at `0004_retried_at.sql` |
-| `PostgresRepositoryCopyStoreTests` | the writes of the repository copy and which checks are due, see [Repository copy](repository-copy.md#tests) |
-| `PostgresRepositoryCopyQueriesTests` | what the panel reads of the repository copy, see [Repository copy](repository-copy.md#tests) |
-| `PostgresRoleSettingsStoreTests` | the rules of a save of role settings and what the store reads back, see [Role settings](role-settings.md#tests) |
-| `PostgresConnectionTests` | the data source connects with the password file, and the error for a wrong password does not contain it |
-
-`IntakeSchemaTests`, `StateSinceTests`, `PostgresSpanStoreTests`, `PostgresSpanQueriesTests`,
-`PostgresStatisticsQueriesTests`, `PostgresCommandQueriesTests`, `PostgresRepositoryCopyStoreTests`,
-`PostgresRepositoryCopyQueriesTests`, `PostgresRoleSettingsStoreTests`, `PostgresSchemaMigratorTests` and
-`PostgresConnectionTests` carry `[Trait("Category", "Postgres")]` and need `cade-postgres`, see [Testing](testing.md). The
-queue and the lock have their own classes, see [Task queue](task-queue.md#tests), and the outbox store is covered by `OutboxDispatcherTests` and `ItemOutboxTests`, see [Outbox](outbox.md#tests). `PostgresRunRecordStoreTests` also
-needs `cade-postgres`, and [Run records](run-records.md#tests) lists its tests. So does `PostgresRunEvidenceStoreTests`, which
-stores a report and a verdict on a `runs` row, checks the database time of `recordedAt`, checks that a verdict keeps an
-earlier verification of the same row, checks that a NUL character in a report is stored as U+FFFD and checks the error for a missing run.
-It also reads the evidence of an attempt back. The test seeds three runs and one run of another attempt, and checks the run ids by start time, the latest report, the latest verdict and the question, and the empty evidence of an attempt without runs or without results.
+The tests of the adapter are in `tests/Cade.Tests/Adapters/Postgres/`, and the round trip of the name tables is tested
+in `tests/Cade.Tests/Domain/`. The tests that talk to the database carry `[Trait("Category", "Postgres")]` and need
+`cade-postgres`, see [Testing](testing.md). The tests of the module, of the two codecs and of the failures that become a
+`TransientException` need no database. The tests of the queue and of the lock are described in
+[Task queue](task-queue.md#tests), those of the outbox store in [Outbox](outbox.md#tests) and those of the run record
+store in [Run records](run-records.md#tests).
