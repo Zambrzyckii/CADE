@@ -51,7 +51,7 @@ jobs:
   publish-sandbox-tools:
     name: Publish the sandbox tools
     needs: test
-    if: needs.test.outputs.sandbox-tools == '' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name == 'push' && needs.test.outputs.sandbox-tools == ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
