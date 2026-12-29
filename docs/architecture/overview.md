@@ -4,7 +4,8 @@
 
 CADE is one worker process in front of a Postgres queue, and a [panel](panel.md), a second process that shows the work
 and takes commands, stops, [actions on an issue or a pull request](panel.md#actions-of-an-item) and
-[changes of the settings of the agent roles](panel.md#the-save-of-the-settings) of the owner. The operator enqueues task
+[changes of the settings of the agent roles](panel.md#the-save-of-the-settings) of the owner, which he makes on its
+[page Settings](panel.md#the-page-settings). The operator enqueues task
 files, or opens issues in a repository that intake reads, see [Intake](intake.md). The worker claims the tasks, runs each one in a Docker sandbox
 through the task pipeline and delivers the result as a pull request. This page shows
 the process, the three commands, the task file and the exit codes, and then follows one run through `RunService` in

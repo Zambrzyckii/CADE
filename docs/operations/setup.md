@@ -182,7 +182,8 @@ exists and fails for one that is not running. The command keeps the volume `cade
 ## The panel
 
 The [panel](../architecture/panel.md) is a second process that shows the work of CADE and takes your commands, your
-stops and your actions on an issue or a pull request, such as a merge. It holds no token and never calls GitHub. It
+stops, your actions on an issue or a pull request, such as a merge, and your
+[settings of the agents](#the-settings-of-the-agents). It holds no token and never calls GitHub. It
 changes GitHub only through an outbox action that the worker carries out. It listens on `127.0.0.1:18080` and needs the
 database of [Start the proxy and the database](#start-the-proxy-and-the-database). Its client is built with Node and
 npm, and CI uses Node 26. Build the client from the repository root.
@@ -226,6 +227,44 @@ see [What it costs](../architecture/repository-copy.md#what-it-costs).
 For a private repository the token also needs the permission "Commit statuses" set to read. The worker reads both the
 check runs and the commit statuses of a commit. The panel offers no merge where the worker cannot read the checks, so
 merge such a pull request on GitHub.
+
+## The settings of the agents
+
+Each of the five agent roles has a model, an effort level, a number of turns, a budget and a time limit. The roles are
+the writer, the reviewer, the planner, the night sweep and the triage. You change these values on the page Settings of
+the [panel](#the-panel), which the gear of the top bar opens. Set the values of each agent you want to change and press
+"Save changes". The page shows the values once the worker was started on the same database.
+
+A change holds for the next run of that role that the worker starts. A run that works keeps the values it started with.
+
+The panel refuses a value that breaks [the rule](../architecture/role-settings.md#the-rule) and says which one. A save
+with a refused value stores nothing.
+
+| Value | What the panel takes |
+|---|---|
+| Model | a model of the list, or the model that the file of the worker gives the role |
+| Effort | `low`, `medium`, `high`, `xhigh` or `max` |
+| Turns | a whole number of at least 1 |
+| Budget | above 0 and at most 1000 USD, with at most six decimals |
+| Time limit | from 1 to 86400 whole seconds, which the page shows in minutes, so at most 1440 |
+
+To use a model that the list does not offer, set it as the `Model` of the role in the file of the worker or in its
+environment, see [Configuration](configuration.md#settings), and restart the worker. The list of that role then holds it.
+A stored row with such a model is no longer used once the file names another model. The page says so under the agent, and
+"Save changes" replaces the row with what the page shows.
+
+When you upgrade, update and start the worker before the panel. The worker applies the migrations and records the values
+of its file, and the panel does neither.
+
+A role with a stored change no longer follows the file of the worker. To put it back on the file, delete its rows in the
+database, which `docker exec -it cade-postgres psql -U cade -d cade` opens. The first statement does that for the writer,
+and the second one for every role. A role is stored as `writer`, `reviewer`, `planner`, `sweep` or `triage`. The next run
+of the role takes the values of the file again.
+
+```sql
+delete from role_settings where role = 'writer';
+delete from role_settings;
+```
 
 ## Upgrade an existing installation
 

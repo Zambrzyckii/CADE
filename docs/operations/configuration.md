@@ -17,7 +17,8 @@ overridden with an environment variable that has the prefix `Cade__` and one `__
 The five values of a role section, which are `Model`, `Effort`, `MaxTurns`, `MaxBudgetUsd` and `TimeoutSeconds`, are the
 default of its role. A stored row of `role_settings` that passes the rule replaces all five for the runs that start after
 it was stored, see [Role settings](../architecture/role-settings.md#the-values-in-force). So a change of the file or of
-an environment variable does not reach the runs of a role that has such a row.
+an environment variable does not reach the runs of a role that has such a row. The owner stores such a row on the page
+Settings of the panel, see [Setup](setup.md#the-settings-of-the-agents).
 
 | Key | Default | Meaning |
 |---|---|---|

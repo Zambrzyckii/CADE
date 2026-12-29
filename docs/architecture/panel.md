@@ -18,8 +18,8 @@ Angular application in `src/Cade.Panel/Client`.
 Its pages [Now](#the-page-now), [Decisions](#the-page-decisions), [Agents](#the-page-agents), [Night](#the-page-night),
 [Tasks](#the-page-tasks), [Repositories](#the-page-repositories) and [Statistics](#the-page-statistics) show what happens,
 what waits and how it went. The owner opens [a task](#the-page-of-a-task) and [a run](#the-page-of-a-run) from the first
-five, and a task also from Repositories. The gear of the top bar opens [Settings](#the-page-settings), which shows the
-last changes of the settings of the agent roles.
+five, and a task also from Repositories. The gear of the top bar opens [Settings](#the-page-settings), where the owner
+reads and changes the settings of the agent roles.
 
 ## How it works
 
@@ -217,8 +217,8 @@ way is stopped and its late answer is dropped. The request also stops when the c
 
 `sendJson` in `src/app/api/panel-api.ts` sends a body as JSON with `POST`, within the same ten seconds as a read. It gives
 null for a status of success. For another status whose body holds a text in `error` it gives that text, which is the refusal
-of the panel. Everything else throws. The routes are in [Commands and the stop](#commands-and-the-stop) and
-[Actions of an item](#actions-of-an-item).
+of the panel. Everything else throws. The routes are in [Commands and the stop](#commands-and-the-stop),
+[Actions of an item](#actions-of-an-item) and [The save of the settings](#the-save-of-the-settings).
 
 #### The feed
 
@@ -592,15 +592,45 @@ stays over the polls.
 #### The page Settings
 
 `SettingsPage` in `src/app/settings/` shows [`/api/settings`](#the-route-of-the-settings), which it asks with
-[the poll](#the-poll). It draws nothing until the first answer. Under the title "Settings" it says "The model and the
-limits of each agent."
+[the poll](#the-poll), and stores changes with [the save of the settings](#the-save-of-the-settings). It draws nothing
+until the first answer. Under the title "Settings" it says "The model and the limits of each agent."
 
 | Part | What it shows |
 |---|---|
-| Not recorded | While `recorded` is false, "The worker has not recorded its settings yet. Start the worker once, and this page shows them." |
+| Not recorded | While `recorded` is false, "The worker has not recorded its settings yet. Start the worker once, and this page shows them." The table, the outcome and the bar are then not drawn |
+| Table | One line for each of `roles`, with the columns "Agent", "Model", "Effort", "Turns in a run", "Budget for a run" and "Time limit" |
+| "Agent" | The role and a line about its stored row. "From the worker's file" without a row, and else when the newest row was stored, as "Changed today at 14:05", "Changed yesterday at 14:05" or "Changed 3 days ago". For a row that is not used it adds the `refusal` and "The worker runs this agent with its own file. Save to replace the stored settings." |
+| "Model" and "Effort" | A list each. The models are `models` and, when they do not hold it, `fileModel`. The efforts are `efforts` |
+| The numbers | A number field each for the turns, the budget in USD and the time limit in minutes, which are `timeoutSeconds` divided by 60 and rounded to two decimals |
+| Outcome | What became of the last save |
+| Bar | "An agent that works now keeps the settings it started with.", "Discard" and "Save changes" |
 | "Last changes" | One line for each of `changes`, the newest first, with when it was saved, such as "28 Dec, 14:05", the role, the model, the effort, the turns, the budget and the time limit in minutes. Without a change it says "No change yet. Every agent runs with the worker's own file." |
 
-The page shows no values of a role in force and changes none. The words of the page stand in `settings-words.ts`.
+A field shows the value of the answer. What the owner types or picks is kept apart from the answer as an edit, and the
+functions of `settings-edits.ts` keep the edits.
+
+- The page never writes an edit back into its field. So a number that is not finished, such as `1.`, stays as it was
+  typed while the page polls.
+- A field whose edit reads as the value of the answer has no edit.
+- A poll that brings another value for an edited field shows that value and drops the edit. The other edits stay. A
+  dropped edit does not come back when the value returns.
+- "Discard" is enabled while there is an edit. It removes every edit and builds the lines again, so every field shows
+  the answer.
+- "Save changes" is enabled while a role has an edit or a row that is not used, and no save is on its way.
+- A save holds one entry for each of these roles, with its `basis` of the answer. A field without an edit goes as the
+  answer holds it, and edited minutes go as the nearest whole number of seconds. An empty number field goes as null.
+- The browser checks no value. The panel refuses what [the rule](role-settings.md#the-rule) does not take.
+- An edit and "Discard" remove the outcome of the last save.
+
+| What comes back for a save | What the page does |
+|---|---|
+| The save is taken | It removes every edit, also one that was made while the save was on its way, builds the lines again, asks for the answer again and says "Saved. Runs that start later use these settings." |
+| A refusal with a text in `error` | It keeps the edits, asks for the answer again and shows the text |
+| No answer, or a failed one without `error` | It keeps the edits and says "The panel did not answer. Try again." |
+
+Until the next answer after a taken save, the fields show the values of the last one. After a refusal for a change from
+another page, the next answer brings the values of that page, and the next save carries its `basis`. The words of the
+page stand in `settings-words.ts`.
 
 #### Shared by the pages
 
@@ -1045,9 +1075,9 @@ The handler of a `GET` route only reads. It is in the folder of its page
 under `src/Cade.Panel/Api/`, for example `NowEndpoints` in `Now/`. The two [routes of a document](#the-routes-of-a-document)
 and the three [routes of the repositories](#the-routes-of-the-repositories) belong to no page. `AgentDocumentEndpoints`
 in `AgentDocuments/` handles the first two and `RepositoriesEndpoints` in `Repositories/` the other three.
-`SettingsEndpoints` in `Settings/` handles the [route of the settings](#the-route-of-the-settings), which
-[the page Settings](#the-page-settings) asks for, and the [save of the settings](#the-save-of-the-settings), which no page
-of the client asks for yet. The log in the table is the `RunEventLog`.
+`SettingsEndpoints` in `Settings/` handles the [route of the settings](#the-route-of-the-settings) and the
+[save of the settings](#the-save-of-the-settings), and [the page Settings](#the-page-settings) calls both. The log in the
+table is the `RunEventLog`.
 
 | Route | Answers | Built from |
 |---|---|---|
@@ -1676,6 +1706,8 @@ and the section `Logging`, which mean what they mean for the worker, see
 | An action of the client gets no answer within ten seconds, or a failed one without `error` | The part says "The panel did not answer. Try again." and the same request can go out again. A send at the same `sent.since` keeps the `form` id. When the first send had written the action after all, such a send answers 204 with the same content and 409 with another one. A send after another `sent.since` has a new id |
 | The panel refuses a stop of the client with a text in `error` | The [stop bar](#the-stop-bar) shows that text under its buttons, and the question stays open |
 | A stop of the client gets no answer within ten seconds, or a failed one without `error` | The stop bar says "The panel did not answer. Try again." and the stop can be sent again |
+| The panel refuses a save of the Settings page with a text in `error` | [The page](#the-page-settings) shows that text and keeps the edits |
+| A save of the Settings page gets no answer within ten seconds, or a failed one without `error` | The page says "The panel did not answer. Try again." and keeps the edits. When the save was stored after all, the next answer shows its values |
 | The stream of a run ends before its `run-finished` | The client follows the run again after a second |
 | A worker of the client gives no answer in time, fails or cannot start | A text of [Markdown](#markdown) shows as one code block, and a [diagram](#diagrams) as its text under a sentence |
 | The events of an ended run have left the topic | Its page shows the side and the path of its record |

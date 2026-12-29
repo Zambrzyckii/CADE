@@ -9,8 +9,8 @@ They belong to the role of the run, and the file of the worker gives them for ea
 file there at every start. A run takes the newest row of its role when the row passes the rule, and else the values of
 the file. The panel reads through the port what it answers on
 [its route of the settings](panel.md#the-route-of-the-settings), and it stores a change through the port, see
-[The save](#the-save). [The page Settings](panel.md#the-page-settings) of its client asks for that route and shows the
-last changes.
+[The save](#the-save). The owner reads and changes the values on [the page Settings](panel.md#the-page-settings) of its
+client.
 
 ## How it works
 
@@ -54,7 +54,9 @@ compared letter for letter.
 
 The migration `0014_role_settings.sql` creates `role_settings` and `role_defaults`, whose columns are listed in
 [Database](database.md#role_settings). `role_settings` holds one row for each change of a role, and each row has all five
-values. The row of a role with the highest `id` is its newest. No statement updates or deletes a row of `role_settings`.
+values. The row of a role with the highest `id` is its newest. No statement of CADE updates or deletes a row of
+`role_settings`. The owner [deletes the rows of a role](../operations/setup.md#the-settings-of-the-agents) by hand to put
+it back on the file.
 `role_defaults` holds at most one row for a role, for the values that the role has without a change. The worker writes
 it at every start. Neither table nor the store checks a value against the rule.
 
@@ -110,8 +112,9 @@ nothing.
 ### The save
 
 [The save of the settings](panel.md#the-save-of-the-settings) in the panel is the only caller of `RecordAsync`, and it
-lists what a save is refused for. No page of the client asks for that route yet. The panel checks every role of a save
-with `BrokenByRow` and the model of the default of the role before it stores one.
+lists what a save is refused for. [The page Settings](panel.md#the-page-settings) calls that route when the owner saves
+his changes. The panel checks every role of a save with `BrokenByRow` and the model of the default of the role before it
+stores one.
 
 Each role of a save carries its basis, which is the id of the newest row that the sender read. So a sender that read an
 old row cannot put its values over a newer one.

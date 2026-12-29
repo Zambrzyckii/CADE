@@ -586,7 +586,7 @@ The index `repository_items_list` orders the items by `repo`, `kind`, `state` an
 
 One row per change of the settings of an agent role. `PostgresRoleSettingsStore` writes this table and the one below,
 see [Role settings](role-settings.md). The rows of this table come from the
-[save of the settings](panel.md#the-save-of-the-settings) in the panel. The table only grows, and the row of a role with
+[save of the settings](panel.md#the-save-of-the-settings) in the panel. CADE only adds rows, and the row of a role with
 the highest `id` is its newest. No check of the table compares a value with the rule of
 [Role settings](role-settings.md#the-rule).
 
