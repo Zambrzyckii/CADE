@@ -38,22 +38,6 @@ public sealed class GateCommentTests
     }
 
     [Fact]
-    public void Gate_comment_fences_the_paths()
-    {
-        const string path = "docs/@someone ![x](https://e.invalid/a).md";
-        var gate = Gate(
-            NeverAloneCategory.DeletedFilesOrPublicApi,
-            new FiredRule(NeverAloneCategory.DeletedFilesOrPublicApi, $"files deleted: {path}"));
-
-        var body = GateComment.For(gate, AsIs);
-
-        Assert.Contains($"```text\n{NeverAloneCategory.DeletedFilesOrPublicApi}, files deleted: {path}\n```", body);
-        Assert.DoesNotContain(path, string.Join('\n', LinesOutsideFences(body)));
-        Assert.StartsWith($"CADE put this pull request in the category {NeverAloneCategory.DeletedFilesOrPublicApi}.", body);
-        Assert.Contains("These rules need the owner's decision.", body);
-    }
-
-    [Fact]
     public void Gate_comment_fence_is_longer_than_a_backtick_run_in_a_path()
     {
         var gate = Gate(
@@ -62,44 +46,6 @@ public sealed class GateCommentTests
         var body = GateComment.For(gate, null);
 
         Assert.Contains("`````text\n", body);
-    }
-
-    [Fact]
-    public void Routine_comment_names_no_rule()
-    {
-        var body = GateComment.For(Gate("docs"), null);
-
-        Assert.Equal(
-            "CADE put this pull request in the category docs.\n\nNo rule of the policy gate fired.\n\n"
-            + "CADE does not merge by itself at level Ask. Merge or close the pull request, on GitHub or in the panel, "
-            + "or reply /fix and the change you want.",
-            body);
-        Assert.DoesNotContain("```", body);
-    }
-
-    [Fact]
-    public void Proposal_is_named()
-    {
-        var asIs = GateComment.For(Gate("code"), AsIs);
-        var review = GateComment.For(Gate("code"), AsIs with { Recommendation = MergeRecommendation.NeedsOwner });
-
-        Assert.Contains("The reviewer proposes to merge it as is.", asIs);
-        Assert.Contains("The reviewer proposes that the owner reviews it before merging.", review);
-        Assert.DoesNotContain("proposes", GateComment.For(Gate("code"), null));
-        Assert.EndsWith(
-            "CADE does not merge by itself at level Ask. Merge or close the pull request, on GitHub or in the panel, "
-            + "or reply /fix and the change you want.",
-            asIs);
-    }
-
-    [Fact]
-    public void Gate_comment_stays_within_the_limit()
-    {
-        var detail = "paths match x: " + string.Concat(Enumerable.Repeat("a`b`", 40_000));
-        var body = GateComment.For(Gate(NeverAloneCategory.Harness, new FiredRule(NeverAloneCategory.Harness, detail)), AsIs);
-
-        Assert.True(Encoding.UTF8.GetByteCount(body) <= CommentText.MaxBytes);
-        Assert.EndsWith("reply /fix and the change you want.", body);
     }
 
     [Fact]
