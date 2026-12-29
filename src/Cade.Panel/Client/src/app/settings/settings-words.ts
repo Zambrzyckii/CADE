@@ -23,6 +23,14 @@ export const changeWords = {
 
 export const unitWords = { money: 'USD', time: 'min' };
 
+export const barWords = {
+  note: 'An agent that works now keeps the settings it started with.',
+  discard: 'Discard',
+  save: 'Save changes',
+};
+
+export const savedWords = 'Saved. Runs that start later use these settings.';
+
 export function controlLabels(agent: string) {
   return {
     model: `Model of the ${agent}`,

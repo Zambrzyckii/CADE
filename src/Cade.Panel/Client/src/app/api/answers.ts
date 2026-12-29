@@ -271,3 +271,15 @@ export interface SettingsAnswer {
   efforts: string[];
   changes: SettingsChange[];
 }
+
+export interface SaveSettingsBody {
+  roles: {
+    role: Role;
+    basis: number | null;
+    model: string;
+    effort: string;
+    maxTurns: number | null;
+    maxBudgetUsd: number | null;
+    timeoutSeconds: number | null;
+  }[];
+}

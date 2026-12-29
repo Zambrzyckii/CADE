@@ -1,16 +1,20 @@
-import { Component, computed } from '@angular/core';
+import { Component, computed, linkedSignal, signal } from '@angular/core';
 
 import type { RoleSettings, SettingsAnswer, SettingsChange } from '../api/answers';
+import { sendJson } from '../api/panel-api';
 import { polled } from '../api/polled';
 import { Avatar } from '../shared/avatar';
+import { noAnswerWords } from '../shared/command-words';
 import { moneyWord, roleWord } from '../shared/words';
-import { fieldText } from './settings-edits';
+import { Edits, SettingField, changedRoles, fieldText, liveEdits, saveBody, withEdit } from './settings-edits';
 import {
+  barWords,
   changeWords,
   columnWords,
   controlLabels,
   frameWords,
   minutesWord,
+  savedWords,
   sourceWords,
   unitWords,
   unusedWords,
@@ -23,12 +27,23 @@ import {
   templateUrl: './settings-page.html',
 })
 export class SettingsPage {
-  private readonly answer = polled<SettingsAnswer>('/api/settings').value;
+  private readonly poll = polled<SettingsAnswer>('/api/settings');
+  private readonly answer = this.poll.value;
+  private readonly roles = computed(() => this.answer()?.roles ?? []);
+  private readonly edits = linkedSignal<readonly RoleSettings[], Edits>({
+    source: this.roles,
+    computation: (roles, previous) => liveEdits(previous?.value ?? {}, roles),
+  });
+  private readonly builds = signal(0);
+  private readonly sending = signal(false);
 
   protected readonly words = frameWords;
   protected readonly columns = columnWords;
   protected readonly changeWords = changeWords;
   protected readonly units = unitWords;
+  protected readonly barWords = barWords;
+
+  protected readonly outcome = signal<{ tone: 'ok' | 'bad'; words: string } | null>(null);
 
   protected readonly page = computed(() => {
     const answer = this.answer();
@@ -40,15 +55,58 @@ export class SettingsPage {
   });
 
   protected readonly rows = computed(() => {
+    const build = this.builds();
     const answer = this.answer();
-    return answer ? answer.roles.map(role => roleRow(role, answer.models)) : [];
+    return answer ? answer.roles.map(settings => roleRow(settings, answer.models, build)) : [];
   });
+
+  protected readonly edited = computed(() => Object.keys(this.edits()).length > 0);
+  protected readonly savable = computed(() => !this.sending() && changedRoles(this.roles(), this.edits()).length > 0);
+
+  protected type(settings: RoleSettings, field: SettingField, text: string): void {
+    this.edits.update(edits => withEdit(edits, settings, field, text));
+    this.outcome.set(null);
+  }
+
+  protected discard(): void {
+    this.rebuild();
+    this.outcome.set(null);
+  }
+
+  protected async save(): Promise<void> {
+    const body = saveBody(this.roles(), this.edits());
+    this.sending.set(true);
+    this.outcome.set(null);
+    let refusal: string | null;
+    try {
+      refusal = await sendJson('/api/settings', body);
+    } catch {
+      this.outcome.set({ tone: 'bad', words: noAnswerWords });
+      return;
+    } finally {
+      this.sending.set(false);
+    }
+
+    if (refusal === null) {
+      this.rebuild();
+    }
+
+    this.poll.refresh();
+    this.outcome.set(refusal === null ? { tone: 'ok', words: savedWords } : { tone: 'bad', words: refusal });
+  }
+
+  private rebuild(): void {
+    this.edits.set({});
+    this.builds.update(build => build + 1);
+  }
 }
 
-function roleRow(settings: RoleSettings, offered: string[]) {
+function roleRow(settings: RoleSettings, offered: string[], build: number) {
   const { role, changedAt, fileModel, refusal } = settings;
   const agent = roleWord(role);
   return {
+    key: `${role} ${build}`,
+    settings,
     role,
     agent,
     labels: controlLabels(agent),
