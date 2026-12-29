@@ -64,7 +64,7 @@ export class SettingsPage {
   protected readonly savable = computed(() => !this.sending() && changedRoles(this.roles(), this.edits()).length > 0);
 
   protected type(settings: RoleSettings, field: SettingField, text: string): void {
-    this.edits.update(edits => withEdit(edits, settings, field, text));
+    this.edits.update(edits => liveEdits(withEdit(edits, settings, field, text), this.roles()));
     this.outcome.set(null);
   }
 
