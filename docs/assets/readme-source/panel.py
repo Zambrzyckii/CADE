@@ -16,10 +16,9 @@ NAMED_STEPS, NAMED_DELIVERIES = ("Workspace", "Agent", "Commit", "Secret scan"),
 TITLE = "The panel shows a task that is ready for your merge, with the timeline of its stages, runs and steps"
 PHONE_TITLE = "The panel shows its top bar and the timeline of an attempt with its stages, runs and steps"
 
-CSS = "@keyframes grow{from{transform:scaleX(0)}}.g{animation:grow linear backwards}@keyframes come{from{opacity:0}}.c{animation:come .4s ease-out backwards}"
+CSS = ORBIT_CSS + "@keyframes grow{from{transform:scaleX(0)}}.g{animation:grow linear backwards}@keyframes come{from{opacity:0}}.c{animation:come .4s ease-out backwards}"
 DEFS = (
-    f'<radialGradient id="red"><stop stop-color="{RED}" stop-opacity=".7"/><stop offset="1" stop-color="{RED}" stop-opacity="0"/></radialGradient>'
-    f'<radialGradient id="blue"><stop stop-color="{BLUE}" stop-opacity=".7"/><stop offset="1" stop-color="{BLUE}" stop-opacity="0"/></radialGradient>'
+    RING_HUE +
     f'<pattern id="boot" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect x="3" width="3" height="6" fill="{INK}" fill-opacity=".6"/></pattern>'
 )
 
@@ -50,8 +49,8 @@ def gear(x, y):
 def top_bar(t, wide, logo, rows, size):
     """The mark, the seven tabs and the gear. `rows` gives the tabs of each line with its left edge and its middle."""
     x, y = logo
-    body = f'<circle cx="{x - 4}" cy="{y}" r="15" fill="url(#red)"/><circle cx="{x + 4}" cy="{y}" r="15" fill="url(#blue)"/>'
-    body += f'<circle cx="{x}" cy="{y}" r="8" fill="$GROUND" stroke="{VIOLET}" stroke-width="2"/>' + t.text("CADE", x + 18, y + 6, 17, 600, spacing=0.04)
+    dot = f'<g class="orbit"><circle r="12" cx="{ORBIT}" fill="{PAPER}"/></g>'
+    body = f'<g transform="translate({x + 28} {y}) scale(.14)">{RING} fill="url(#hue)"/>{dot}</g>' + t.text("CADE", x + 64, y + 6, 17, 600, spacing=0.02)
     body += gear(wide - 28, y)
     for names, left, middle, gap in rows:
         for name in names:
@@ -169,7 +168,7 @@ def rows(t, x, right, y):
 def panel():
     t, high = Type(), 538
     body = f'<rect x=".5" y=".5" width="{W - 1}" height="{high - 1}" rx="14" fill="$GROUND" stroke="$LINE"/><path d="M1 56H{W - 1}" stroke="$LINE"/>'
-    body += top_bar(t, W, (30, 28), [(("Now", "Decisions", "Agents", "Night", "Tasks", "Repositories", "Statistics"), 128, 28, 26)], 14.5)
+    body += top_bar(t, W, (24, 28), [(("Now", "Decisions", "Agents", "Night", "Tasks", "Repositories", "Statistics"), 168, 28, 26)], 14.5)
     body += t.text("Add CSV export", 24, 100, 30, 400, spacing=-0.025)
     body += chip(t, "Ready for your merge", 44 + t.width("Add CSV export", 30, spacing=-0.025), 79, GREEN)[0]
     body += t.text("acme/billing-api, issue #412", 24, 126, 14, 400, DUST)
@@ -184,7 +183,7 @@ def panel_phone():
     t, wide, high = Type(), 360, 390
     body = f'<rect x=".5" y=".5" width="{wide - 1}" height="{high - 1}" rx="14" fill="$GROUND" stroke="$LINE"/><path d="M1 110H{wide - 1}" stroke="$LINE"/>'
     lines = [(("Now", "Decisions", "Agents", "Night"), 22, 58, 30), (("Tasks", "Repositories", "Statistics"), 22, 88, 30)]
-    body += top_bar(t, wide, (30, 26), lines, 14)
+    body += top_bar(t, wide, (22, 26), lines, 14)
     lanes, end = timeline(t, 22, wide - 44, 198, 38)
     body += box(t, 10, 122, wide - 20, end - 114, 22)
     body += t.text("Stages on top, their runs and steps below", 22, 172, 13, 400, DUST) + table_link(t, wide - 22, 192) + lanes
