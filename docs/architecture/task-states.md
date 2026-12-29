@@ -204,11 +204,6 @@ any other way, see [Database](database.md).
 
 ## Tests
 
-| Class | What it covers |
-|---|---|
-| `TaskStatesTests` | the leased states and their order, and that `Delivering` is not leased |
-| `TaskTransitionsTests` | the happy path, the fix loop, the way back to `queued` and `needs_human` from every leased state, a queued task going to `needs_human`, no skip from `running` to `delivering`, no way out of `closed`, the message of `Ensure`, the 35 pairs, and that a delivered task may return to `queued` and may not go to `running` |
-| `TaskSpecTests` | the kind, parent and dependency rules above, headings of both forms in any letter case or with spaces at their end, `_No response_`, a section that appears twice, issue references, the list of all problems, quoted headings and an appended section that ends `Depends on` |
-| `TaskTitleTests` | the rules of the title, including control and format characters |
-| `IssueTaskIdsTests` | building an issue task id, reading it back, the last marker, ids that are not issue ids, the arguments that throw and the refusal message |
-| `EnumNamesTests` | the round trip and the spelling of the name tables but `MergeDecisionNames` and `StatisticsPeriodNames`, and that the outbox type names equal the idempotency key names |
+The tests of the transitions, of the task file rules and of the issue task ids are in
+`tests/Cade.Tests/Domain/Tasks/`. A test in `tests/Cade.Tests/Domain/` checks that every value of the name tables of
+`Cade.Domain` and `Cade.Application` has its snake_case name and reads back. None of them needs a database or Docker.
