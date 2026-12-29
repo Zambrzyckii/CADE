@@ -15,6 +15,7 @@ turns tasks into pull requests.
 - [Egress proxy](architecture/egress-proxy.md)
 - [Sandbox runtime](architecture/sandbox-runtime.md)
 - [Agent run](architecture/agent-run.md)
+- [Role settings](architecture/role-settings.md)
 - [Git delivery](architecture/git-delivery.md)
 - [Run records](architecture/run-records.md)
 - [Run events](architecture/run-events.md)
