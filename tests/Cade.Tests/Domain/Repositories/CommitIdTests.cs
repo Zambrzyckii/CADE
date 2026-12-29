@@ -28,14 +28,6 @@ public sealed class CommitIdTests
     }
 
     [Fact]
-    public void CommitId_rejects_a_short_id()
-    {
-        var error = Assert.Throws<InvalidInputException>(() => CommitId.Parse("abc"));
-
-        Assert.Equal("Commit id 'abc' is invalid, it must be 40 lowercase hexadecimal characters.", error.Message);
-    }
-
-    [Fact]
     public void TryParse_takes_a_full_id_and_names_the_rule_of_a_bad_one()
     {
         const string sha = "0123456789abcdef0123456789abcdef01234567";

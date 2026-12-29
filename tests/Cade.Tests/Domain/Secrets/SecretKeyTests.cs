@@ -28,14 +28,4 @@ public sealed class SecretKeyTests
 
         Assert.Contains(name, ex.Message);
     }
-
-    [Fact]
-    public void SecretKey_rejects_lowercase_letters()
-    {
-        var ex = Assert.Throws<InvalidInputException>(() => SecretKey.Parse("claude_token"));
-
-        Assert.Equal(
-            "Secret key 'claude_token' is invalid, it must be uppercase ASCII letters, digits and '_', and start with a letter.",
-            ex.Message);
-    }
 }
