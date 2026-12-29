@@ -3,6 +3,86 @@
   <p class="psub">{{ words.lead }}</p>
   @if (!settings.recorded) {
     <p class="empty">{{ words.notRecorded }}</p>
+  } @else {
+    <div class="scroll">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th>{{ columns.agent }}</th>
+            <th>{{ columns.model }}</th>
+            <th>{{ columns.effort }}</th>
+            <th>{{ columns.turns }}</th>
+            <th>{{ columns.budget }}</th>
+            <th>{{ columns.timeLimit }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of rows(); track row.role) {
+            <tr class="still">
+              <td class="wrap">
+                <span class="who strong">
+                  <cade-avatar [who]="row.role" mode="small" />
+                  {{ row.agent }}
+                </span>
+                <p class="label">{{ row.source }}</p>
+                @if (row.unused) {
+                  <p class="bad">{{ row.unused }}</p>
+                }
+              </td>
+              <td>
+                <select class="field" [attr.aria-label]="row.labels.model">
+                  @for (name of row.models; track name) {
+                    <option [selected]="name === row.model">{{ name }}</option>
+                  }
+                </select>
+              </td>
+              <td>
+                <select class="field" [attr.aria-label]="row.labels.effort">
+                  @for (name of settings.efforts; track name) {
+                    <option [selected]="name === row.effort">{{ name }}</option>
+                  }
+                </select>
+              </td>
+              <td>
+                <span class="amount">
+                  <input
+                    class="field num"
+                    type="number"
+                    min="1"
+                    step="1"
+                    [attr.aria-label]="row.labels.turns"
+                    [value]="row.turns" />
+                </span>
+              </td>
+              <td>
+                <span class="amount">
+                  <input
+                    class="field num"
+                    type="number"
+                    min="0.5"
+                    step="0.5"
+                    [attr.aria-label]="row.labels.budget"
+                    [value]="row.budget" />
+                  <span class="label">{{ units.money }}</span>
+                </span>
+              </td>
+              <td>
+                <span class="amount">
+                  <input
+                    class="field num"
+                    type="number"
+                    min="1"
+                    step="1"
+                    [attr.aria-label]="row.labels.timeLimit"
+                    [value]="row.minutes" />
+                  <span class="label">{{ units.time }}</span>
+                </span>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
   }
   <h2 class="ph2">{{ changeWords.heading }}</h2>
   @if (settings.changes.length) {

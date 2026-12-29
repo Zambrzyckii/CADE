@@ -251,7 +251,23 @@ export interface SettingsChange {
   changedAt: string;
 }
 
+export interface RoleSettings {
+  role: Role;
+  model: string;
+  effort: string;
+  maxTurns: number;
+  maxBudgetUsd: number;
+  timeoutSeconds: number;
+  basis: number | null;
+  changedAt: string | null;
+  fileModel: string;
+  refusal: string | null;
+}
+
 export interface SettingsAnswer {
   recorded: boolean;
+  roles: RoleSettings[];
+  models: string[];
+  efforts: string[];
   changes: SettingsChange[];
 }

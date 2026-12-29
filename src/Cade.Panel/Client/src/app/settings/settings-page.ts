@@ -1,10 +1,21 @@
 import { Component, computed } from '@angular/core';
 
-import type { SettingsAnswer, SettingsChange } from '../api/answers';
+import type { RoleSettings, SettingsAnswer, SettingsChange } from '../api/answers';
 import { polled } from '../api/polled';
 import { Avatar } from '../shared/avatar';
 import { moneyWord, roleWord } from '../shared/words';
-import { changeWords, columnWords, frameWords, minutesWord, whenWord } from './settings-words';
+import { fieldText } from './settings-edits';
+import {
+  changeWords,
+  columnWords,
+  controlLabels,
+  frameWords,
+  minutesWord,
+  sourceWords,
+  unitWords,
+  unusedWords,
+  whenWord,
+} from './settings-words';
 
 @Component({
   selector: 'cade-settings-page',
@@ -17,11 +28,39 @@ export class SettingsPage {
   protected readonly words = frameWords;
   protected readonly columns = columnWords;
   protected readonly changeWords = changeWords;
+  protected readonly units = unitWords;
 
   protected readonly page = computed(() => {
     const answer = this.answer();
-    return answer ? { recorded: answer.recorded, changes: answer.changes.map(changeRow) } : null;
+    if (!answer) {
+      return null;
+    }
+
+    return { recorded: answer.recorded, efforts: answer.efforts, changes: answer.changes.map(changeRow) };
   });
+
+  protected readonly rows = computed(() => {
+    const answer = this.answer();
+    return answer ? answer.roles.map(role => roleRow(role, answer.models)) : [];
+  });
+}
+
+function roleRow(settings: RoleSettings, offered: string[]) {
+  const { role, changedAt, fileModel, refusal } = settings;
+  const agent = roleWord(role);
+  return {
+    role,
+    agent,
+    labels: controlLabels(agent),
+    source: sourceWords(changedAt),
+    unused: refusal === null ? null : unusedWords(refusal),
+    model: fieldText(settings, 'model'),
+    models: offered.includes(fileModel) ? offered : [...offered, fileModel],
+    effort: fieldText(settings, 'effort'),
+    turns: fieldText(settings, 'maxTurns'),
+    budget: fieldText(settings, 'maxBudgetUsd'),
+    minutes: fieldText(settings, 'minutes'),
+  };
 }
 
 function changeRow(change: SettingsChange) {
