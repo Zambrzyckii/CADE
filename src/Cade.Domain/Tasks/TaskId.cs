@@ -34,3 +34,5 @@ public sealed record TaskId
 
     private static bool Follows(string value) => Slug.Follows(value);
 }
+
+broken on purpose
