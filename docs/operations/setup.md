@@ -318,7 +318,25 @@ step gives both, the one for [a unit](#run-the-worker-and-the-panel-as-services)
    With a [run event broker](#the-run-event-broker), use `docker compose -f deploy/compose.yaml --profile view up -d --wait`
    instead, so that the broker is covered too.
 
-5. Publish the worker and start it. It applies the new migrations before its loops start, all in one transaction. For a
+5. Build the sandbox image when the update changed it, before a worker starts. This command shows what changed in the
+   inputs of the image since the commit that you noted in step 2.
+
+   ```bash
+   git diff <commit> HEAD -- deploy/cade.env harness/image harness/managed scripts/build-sandbox-image.sh
+   ```
+
+   The image changed when this shows a change under `harness/image/` or `harness/managed/`, a change of the build script,
+   or a changed line of `deploy/cade.env` for `CLAUDE_CODE_VERSION`, `NODE_VERSION`, `NODE_SHA256`, `TMUX_VERSION`,
+   `TMUX_SHA256` or `SANDBOX_IMAGE_NAME`. When it changed, build it.
+
+   ```bash
+   scripts/build-sandbox-image.sh
+   ```
+
+   A task that starts while its image is missing goes to `needs_human` at once, see
+   [Troubleshooting](troubleshooting.md#a-command-exits-with-3-before-anything-runs).
+
+6. Publish the worker and start it. It applies the new migrations before its loops start, all in one transaction. For a
    unit, run these.
 
    ```bash
@@ -332,7 +350,7 @@ step gives both, the one for [a unit](#run-the-worker-and-the-panel-as-services)
    dotnet run --project src/Cade.Worker -- worker
    ```
 
-6. Publish the panel and start it. It comes after the worker, see
+7. Publish the panel and start it. It comes after the worker, see
    [The settings of the agents](#the-settings-of-the-agents). A panel that is newer than the database answers most of its
    pages with a failure. For a unit, run these.
 
@@ -348,7 +366,7 @@ step gives both, the one for [a unit](#run-the-worker-and-the-panel-as-services)
    dotnet run --project src/Cade.Panel
    ```
 
-7. Switch a new setting on by adding its line and restarting, one setting at a time.
+8. Switch a new setting on by adding its line and restarting, one setting at a time.
    [Configuration](configuration.md#settings) lists the settings. `Cade__RepositoryCopy__PollSeconds` switches on the copy
    for [the page Repositories](#the-page-repositories), and `Cade__Spans__RetentionDays` and
    `Cade__Telemetry__OtlpEndpoint` belong to [Telemetry](#telemetry). `Cade__Kafka__BootstrapServers` belongs to
