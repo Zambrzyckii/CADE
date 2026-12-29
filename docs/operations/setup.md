@@ -3,7 +3,7 @@
 This page lists what the PC needs before the CADE worker can run, how the owner creates the two secrets and the
 database password, how to check everything with `scripts/preflight.sh`, and how to run the worker, enqueue a task,
 retry a task and stop the worker. It also shows how to build and start the panel, how to run the worker and the panel
-as services and how to open the panel of another machine.
+as services, how to open the panel of another machine and how to upgrade an installation.
 
 ## What the PC needs
 
@@ -268,6 +268,115 @@ delete from role_settings;
 ```
 
 ## Upgrade an existing installation
+
+### The order of an update
+
+Update in this order, and run the commands from the repository root. Where a command depends on how the worker runs, the
+step gives both, the one for [a unit](#run-the-worker-and-the-panel-as-services) and the one for a worker in a terminal.
+
+1. Stop the worker, and the panel when it runs. A running task goes back into the queue and loses no attempt. In a
+   terminal, press Ctrl+C. For units, run these, and leave out the second one when the panel has no unit.
+
+   ```bash
+   systemctl --user stop cade-worker
+   systemctl --user stop cade-panel
+   ```
+
+2. Keep a dump of the database and a copy of the published folders, and note the commit of the checkout, which
+   [the way back](#go-back-to-an-older-worker) needs.
+
+   ```bash
+   git rev-parse HEAD
+   docker exec cade-postgres pg_dump -U cade -d cade --format=custom > ~/.local/share/cade/cade-before-update.dump
+   cp -a ~/.local/share/cade/worker ~/.local/share/cade/worker-before-update
+   cp -a ~/.local/share/cade/panel ~/.local/share/cade/panel-before-update
+   ```
+
+   A worker or a panel that runs in a terminal has no published folder, so leave out its `cp` line. Move the copies of an
+   earlier update away first, because `cp -a` copies into a folder that exists and does not replace it.
+
+3. Update the checkout. This comes after the stop, because a running worker reads its prompts from there.
+
+   ```bash
+   git pull --ff-only origin main
+   ```
+
+4. Recreate the containers that the compose file changed, while no worker runs, and check the proxy.
+
+   ```bash
+   docker compose -f deploy/compose.yaml up -d --wait
+   scripts/check-egress.sh
+   ```
+
+   With a [run event broker](#the-run-event-broker), use `docker compose -f deploy/compose.yaml --profile view up -d --wait`
+   instead, so that the broker is covered too.
+
+5. Publish the worker and start it. It applies the new migrations before its loops start, all in one transaction. For a
+   unit, run these.
+
+   ```bash
+   dotnet publish src/Cade.Worker -c Release -o ~/.local/share/cade/worker
+   systemctl --user start cade-worker
+   ```
+
+   In a terminal, set the same variables as before and run this.
+
+   ```bash
+   dotnet run --project src/Cade.Worker -- worker
+   ```
+
+6. Publish the panel and start it. It comes after the worker, see
+   [The settings of the agents](#the-settings-of-the-agents). A panel that is newer than the database answers most of its
+   pages with a failure. For a unit, run these.
+
+   ```bash
+   dotnet publish src/Cade.Panel -c Release -o ~/.local/share/cade/panel
+   systemctl --user start cade-panel
+   ```
+
+   In a terminal, set the same variables as for [The panel](#the-panel) and run these.
+
+   ```bash
+   (cd src/Cade.Panel/Client && npm ci && npm run build)
+   dotnet run --project src/Cade.Panel
+   ```
+
+7. Switch a new setting on by adding its line and restarting, one setting at a time.
+   [Configuration](configuration.md#settings) lists the settings. `Cade__RepositoryCopy__PollSeconds` switches on the copy
+   for [the page Repositories](#the-page-repositories), and `Cade__Spans__RetentionDays` and
+   `Cade__Telemetry__OtlpEndpoint` belong to [Telemetry](#telemetry). `Cade__Kafka__BootstrapServers` belongs to
+   [the run event broker](#the-run-event-broker). Start the broker first, and give this one line to the worker and to the
+   panel. In a unit the line stands under `[Service]`, such as this one in `cade-worker.service`.
+
+   ```ini
+   Environment=Cade__RepositoryCopy__PollSeconds=60
+   ```
+
+   Then load the unit again and restart it.
+
+   ```bash
+   systemctl --user daemon-reload
+   systemctl --user restart cade-worker
+   ```
+
+   In a terminal, stop the process with Ctrl+C, export the variable and start the process again, as in this example.
+
+   ```bash
+   export Cade__RepositoryCopy__PollSeconds=60
+   dotnet run --project src/Cade.Worker -- worker
+   ```
+
+Five things have no switch, and each acts as soon as the update reaches it.
+
+| What | Acts from |
+|---|---|
+| The prompts offer an agent that writes code [a document for you](../architecture/harness.md#the-document-for-the-owner) | the first run after the update |
+| The panel takes [your commands and your stop of a task](../architecture/panel.md#commands-and-the-stop) | the start of the panel |
+| What you save on [the page Settings](#the-settings-of-the-agents) wins over the file of the worker, for night runs too | the start of the panel |
+| The panel offers [actions on an issue or a pull request](../architecture/panel.md#the-buttons-of-an-item), a merge included. It still offers them after you switch the copy of GitHub off again | the first copy of GitHub |
+| The proxy has a [health check](../architecture/egress-proxy.md#health-check) and [starts without a pid file](../architecture/egress-proxy.md#no-pid-file) | the recreated container of step 4 |
+
+### Changes for older installations
 
 An installation made before this update has the sandbox image on an older base. The image now has tmux 3.8a, git 2.45
 or later and the pager `less`, so rebuild it and the test images once.
