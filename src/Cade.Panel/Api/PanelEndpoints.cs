@@ -34,5 +34,6 @@ internal static class PanelEndpoints
         routes.MapPost("/api/tasks/{key:long}/commands", CommandEndpoints.SendAsync);
         routes.MapPost("/api/tasks/{key:long}/stop", CommandEndpoints.StopAsync);
         routes.MapPost("/api/repositories/{owner}/{name}/items/{number:int}/actions", ItemActionEndpoints.SendAsync);
+        routes.MapPost("/api/settings", SettingsEndpoints.SaveAsync);
     }
 }
