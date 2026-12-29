@@ -44,9 +44,11 @@ jobs:
       - run: scripts/verify-sandbox-image.sh
       - run: scripts/build-test-images.sh
       - run: mkdir -p ~/.config/cade && printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > ~/.config/cade/postgres.env && chmod 600 ~/.config/cade/postgres.env
-      - run: docker compose -f deploy/compose.yaml up -d --wait
+      - run: docker compose -f deploy/compose.yaml -f deploy/compose.ci.yaml up -d --wait
       - run: scripts/check-egress.sh
-      - run: dotnet test
+      - run: dotnet restore
+      - run: dotnet build --no-restore
+      - run: dotnet test --no-build
 
   publish-sandbox-tools:
     name: Publish the sandbox tools

@@ -607,9 +607,11 @@ types of its code and of its templates, see [CI](#ci). `dotnet build` and `dotne
 | `scripts/verify-sandbox-image.sh` | runs the checks on the image, such as the managed settings and the push hook |
 | `scripts/build-test-images.sh` | pulls `alpine` and `curl`, then builds `cade/fake-claude:test` from the sandbox image |
 | write `~/.config/cade/postgres.env` | a random `POSTGRES_PASSWORD` from `openssl rand -hex 24` with mode 600, which compose and the Postgres tests read |
-| `docker compose -f deploy/compose.yaml up -d --wait` | starts the proxy and the database and returns when both are healthy |
+| `docker compose -f deploy/compose.yaml -f deploy/compose.ci.yaml up -d --wait` | starts the proxy and the database and returns when both are healthy |
 | `scripts/check-egress.sh` | creates a probe run network and checks that it reaches only the allowlisted hosts |
-| `dotnet test` | runs every test, the Docker tests included |
+| `dotnet restore` | downloads the packages |
+| `dotnet build --no-restore` | builds the solution, and any warning fails the job |
+| `dotnet test --no-build` | runs every test, the Docker tests included |
 
 The second job, `Publish the sandbox tools`, runs only on `main`, when `Tests` passed and found no published tools. It
 builds and pushes them with `scripts/publish-sandbox-tools.sh`. It is the only job with the permission `packages: write`,
@@ -619,6 +621,11 @@ image, until the next run on `main` publishes the tools again.
 
 All three actions are pinned by commit SHA, with the tag in a trailing comment. A tag can be moved to other code, a SHA cannot.
 The workflow relies on `shellcheck`, `node` and `jq` being installed on the `ubuntu-latest` runner image.
+
+`deploy/compose.ci.yaml` changes only `cade-postgres`, and only CI uses it. The data of the database lies in memory on a
+`tmpfs` mount, and `fsync`, `synchronous_commit` and `full_page_writes` are off. Every Postgres test creates and drops a
+database of its own, which makes Postgres wait for the disk each time. Without these settings the same tests need almost
+twice as long. A crash of the server would lose the data, and the database of a job is thrown away anyway.
 
 CI has no secrets apart from the token that GitHub gives each job. Every test uses the fake Claude image, `FakeRepositoryHost` and local repositories, so no test talks
 to Anthropic or GitHub, and the secrets file of a test holds fake values. The database password of the job is random
