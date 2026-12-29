@@ -81,6 +81,9 @@ code, .code { font: 15px/1.5 var(--mono); overflow-wrap: anywhere; }
 .ptab { display: inline-flex; align-items: center; gap: 9px; height: 40px; padding: 0 14px; font-size: 16px; color: var(--dust); white-space: nowrap; transition: color .2s; }
 .ptab:hover, .ptab[aria-current] { color: var(--paper); }
 .pslider { position: absolute; left: 0; bottom: -1px; height: 2px; background: var(--paper); box-shadow: 0 0 12px rgb(247 245 238 / .45); transition: transform .5s var(--ease), width .5s var(--ease); }
+.gear { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; color: var(--dust); transition: color .2s, background .2s; }
+.gear:hover, .gear[aria-current] { color: var(--paper); background: var(--ash); }
+.gear svg { width: 20px; height: 20px; }
 .kids { display: grid; gap: 8px; }
 .kids li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: baseline; gap: 10px; font-size: 16px; }
 .kids .no { font: 14px var(--mono); color: var(--dust); }
