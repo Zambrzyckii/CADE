@@ -14,6 +14,7 @@ STEPS = [
 BOOTS = {17: (9, 14), 257: (8, 13)}
 NAMED_STEPS, NAMED_DELIVERIES = ("Workspace", "Agent", "Commit", "Secret scan"), ("Push", "Pull request")
 TITLE = "The panel shows a task that is ready for your merge, with the timeline of its stages, runs and steps"
+PHONE_TITLE = "The panel shows its top bar and the timeline of an attempt with its stages, runs and steps"
 
 CSS = "@keyframes grow{from{transform:scaleX(0)}}.g{animation:grow linear backwards}@keyframes come{from{opacity:0}}.c{animation:come .4s ease-out backwards}"
 DEFS = (
@@ -187,7 +188,7 @@ def panel_phone():
     lanes, end = timeline(t, 22, wide - 44, 198, 38)
     body += box(t, 10, 122, wide - 20, end - 114, 22)
     body += t.text("Stages on top, their runs and steps below", 22, 172, 13, 400, DUST) + table_link(t, wide - 22, 192) + lanes
-    write("panel-phone", high, TITLE, body, CSS, DEFS, t, wide=wide)
+    write("panel-phone", high, PHONE_TITLE, body, CSS, DEFS, t, wide=wide)
 
 
 if __name__ == "__main__":
