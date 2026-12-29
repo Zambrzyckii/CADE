@@ -323,7 +323,7 @@ them when the host starts. The key `Cade:Docker:Network` is retired, see [Config
 
 The tests of the adapter are in `tests/Cade.Tests/Adapters/Docker/`, and those of `RunEnvironment` are in
 `tests/Cade.Tests/Application/Sandbox/` and run on `ScriptedSandboxRuntime`. The tests without the trait `Docker` need
-no Docker. They check the create requests and the filters, or fake the Docker.DotNet exceptions. The tests with the trait
-`Docker` run real containers and networks from the images of `TestImages`, those with a run network need `cade-proxy`
-running, and [Testing](testing.md) says what else they need. No test calls `RemoveAllAsync` or
+no Docker. They check the create requests and the filters, or fake the Docker.DotNet exceptions. The tests with the
+trait `Docker` run real containers and networks from the images of `TestImages`, those with a run network need
+`cade-proxy` running, and [Testing](testing.md) says what else they need. No test calls `RemoveAllAsync` or
 `RemoveAllNetworksAsync` of `DockerSandboxRuntime`, because it would remove what tests that run in parallel use.
