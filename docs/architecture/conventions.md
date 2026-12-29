@@ -1,8 +1,8 @@
 # Conventions
 
 This page states the conventions of this repository. Code that predates a rule is brought to it as it is touched. Some
-examples name shapes that planned work introduces, so an example is the shape a rule asks for, not a promise that the
-type exists today.
+examples name shapes that the code does not hold, so an example is the shape a rule asks for, not a promise that the
+type exists.
 
 ## Structure and folders
 
