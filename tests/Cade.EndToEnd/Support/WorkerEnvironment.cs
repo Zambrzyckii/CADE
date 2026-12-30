@@ -4,7 +4,7 @@ namespace Cade.EndToEnd.Support;
 
 /// <summary>
 /// Every variable of the program, which inherits nothing from the test run.
-/// A setting that is missing here comes from the appsettings.json of the worker, so a mistake there fails the test.
+/// A setting that is missing here comes from the appsettings.json of the worker or from its default.
 /// </summary>
 [SupportedOSPlatform("linux")]
 internal static class WorkerEnvironment

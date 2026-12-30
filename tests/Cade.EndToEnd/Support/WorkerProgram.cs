@@ -7,7 +7,10 @@ namespace Cade.EndToEnd.Support;
 // Cade.Worker as a process of its own, started from the folder that its build fills.
 internal sealed class WorkerProgram : IAsyncDisposable
 {
-    private static readonly TimeSpan StopLimit = TimeSpan.FromSeconds(30);
+    public const string Name = "Cade.Worker";
+
+    // Longer than the 60 seconds that the worker gives its loops to end.
+    private static readonly TimeSpan StopLimit = TimeSpan.FromSeconds(70);
 
     private readonly Process _process;
     private readonly ConcurrentQueue<string> _output = new();
@@ -44,14 +47,15 @@ internal sealed class WorkerProgram : IAsyncDisposable
         return program;
     }
 
-    // Stops it as systemd does, and returns its exit code.
-    public async Task<int> StopAsync(CancellationToken ct)
+    // Stops it as systemd does. The exit code is null when the program still runs after the limit.
+    public async Task<int?> StopAsync(CancellationToken ct)
     {
         var id = _process.Id.ToString(CultureInfo.InvariantCulture);
         using var signal = Process.Start("kill", ["-TERM", id]);
         await signal.WaitForExitAsync(ct);
-        await _process.WaitForExitAsync(ct).WaitAsync(StopLimit, ct);
-        return _process.ExitCode;
+        var end = _process.WaitForExitAsync(ct);
+        await Task.WhenAny(end, Task.Delay(StopLimit, ct));
+        return end.IsCompletedSuccessfully ? _process.ExitCode : null;
     }
 
     public async ValueTask DisposeAsync()
@@ -70,7 +74,7 @@ internal sealed class WorkerProgram : IAsyncDisposable
     {
         var ownOutput = Path.Combine(RepositoryRoot.Path, "tests", "Cade.EndToEnd", "bin");
         var build = Path.GetRelativePath(ownOutput, AppContext.BaseDirectory);
-        return Path.Combine(RepositoryRoot.Path, "src", "Cade.Worker", "bin", build, "Cade.Worker");
+        return Path.Combine(RepositoryRoot.Path, "src", Name, "bin", build, Name);
     }
 
     private void Keep(string? line)

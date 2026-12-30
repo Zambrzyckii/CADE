@@ -1,16 +1,21 @@
+using System.Diagnostics;
 using System.Runtime.Versioning;
 using Dapper;
+using Docker.DotNet;
 using LibGit2Sharp;
 
 namespace Cade.EndToEnd.Support;
 
 /// <summary>
 /// The worker program with a database, a remote and a stand-in for GitHub of its own.
-/// A worker removes every sandbox on the host when it starts, so the fixture refuses to begin beside one.
+/// A worker removes every sandbox on the host when it starts, so the fixture refuses to start one beside another.
 /// </summary>
 [SupportedOSPlatform("linux")]
 internal sealed class ProgramFixture : IAsyncDisposable
 {
+    // The program inherits nothing, so it always asks this one.
+    private static readonly Uri LocalDocker = new("unix:///var/run/docker.sock");
+
     private readonly RunScenario _scenario = RunScenario.InDocker();
     private readonly TestCertificate _certificate = TestCertificate.Create();
     private readonly TempDir _home = new();
@@ -24,16 +29,15 @@ internal sealed class ProgramFixture : IAsyncDisposable
 
     public StandInRepository GitHub => Started(_gitHub).Repository;
 
-    public IReadOnlyCollection<string> UnansweredRequests => Started(_gitHub).Problems;
+    private IReadOnlyCollection<string> UnansweredRequests => Started(_gitHub).Problems;
 
-    public IEnumerable<string> LoggedErrors => Started(_program).Output.Where(IsError);
+    private IReadOnlyCollection<string> Output => Started(_program).Output;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public static async Task<ProgramFixture> CreateAsync()
     {
         DockerTestEnvironment.Require(TestImages.FakeClaude);
-        await RequireNoSandboxAsync();
         var fixture = new ProgramFixture();
         try
         {
@@ -49,14 +53,26 @@ internal sealed class ProgramFixture : IAsyncDisposable
         }
     }
 
-    public void StartWorker()
+    public async Task StartWorkerAsync()
     {
         var (database, gitHub) = (Started(_database), Started(_gitHub));
         var environment = WorkerEnvironment.For(_scenario, database, gitHub.BaseAddress, _certificate, _home);
+        await RequireToBeAloneAsync();
         _program = WorkerProgram.Start(environment, _home.Path);
     }
 
-    public Task<int> StopWorkerAsync() => Started(_program).StopAsync(Ct);
+    // Stops the program as systemd does. It must end with exit code 0 and must have logged no problem on its way.
+    public async Task StopWorkerAsync()
+    {
+        var exitCode = await Started(_program).StopAsync(Ct);
+        if (exitCode != 0)
+        {
+            await FailAsync($"The end with exit code 0 did not come, the program answered '{exitCode}'.");
+        }
+
+        string[] problems = [.. UnansweredRequests, .. LoggedProblems()];
+        Assert.True(problems.Length == 0, $"The program met problems:\n{string.Join('\n', problems)}");
+    }
 
     public async Task<StandInItem> WaitForItemAsync(Func<StandInItem, bool> condition, string what, TimeSpan limit)
     {
@@ -93,35 +109,52 @@ internal sealed class ProgramFixture : IAsyncDisposable
         using var certificate = _certificate;
         await using var database = _database;
         await using var gitHub = _gitHub;
-        if (_program is not null)
+        if (_program is null)
+        {
+            return;
+        }
+
+        try
         {
             await _program.DisposeAsync();
+        }
+        finally
+        {
             await SandboxLeftovers.RemoveRunsOfAsync("sample-issue-1", CancellationToken.None);
         }
     }
 
-    // The console logger starts the line of an entry with its level.
-    private static bool IsError(string line) =>
-        line.StartsWith("fail:", StringComparison.Ordinal) || line.StartsWith("crit:", StringComparison.Ordinal);
-
     private static T Started<T>(T? part) where T : class =>
         part ?? throw new InvalidOperationException($"The fixture has no {typeof(T).Name} yet.");
 
-    // The guard asks the local Docker, and the program could be sent to another one.
-    private static async Task RequireNoSandboxAsync()
+    // An idle worker has no sandbox yet and could start one at any moment, so its process counts too.
+    private static async Task RequireToBeAloneAsync()
     {
-        if (Environment.GetEnvironmentVariable("DOCKER_HOST") is { Length: > 0 })
+        using var docker = new DockerClientBuilder().Build();
+        if (docker.Options.Endpoint != LocalDocker)
         {
-            throw new InvalidOperationException("Unset DOCKER_HOST. This test starts a worker only on the local Docker.");
+            throw new InvalidOperationException(
+                $"This test starts a worker on {LocalDocker}, but the tests ask {docker.Options.Endpoint}. "
+                + "Unset DOCKER_HOST and DOCKER_CONTEXT and select the default context.");
         }
 
-        var found = await SandboxLeftovers.FindAsync(Ct);
-        if (found.Count > 0)
+        var workers = Process.GetProcessesByName(WorkerProgram.Name).Select(process => $"process {process.Id}");
+        string[] found = [.. workers, .. await SandboxLeftovers.FindAsync(Ct)];
+        if (found.Length > 0)
         {
             throw new InvalidOperationException(
                 "This test starts a worker, which removes every sandbox and run network on the host. "
-                + $"End the runs that they belong to first, or remove them: {string.Join(", ", found)}.");
+                + $"End these workers and runs first: {string.Join(", ", found)}.");
         }
+    }
+
+    // The console logger writes the level first and the message on the next line.
+    private IEnumerable<string> LoggedProblems()
+    {
+        string[] levels = ["warn:", "fail:", "crit:"];
+        return Output.Zip(Output.Skip(1))
+            .Where(lines => levels.Any(level => lines.First.StartsWith(level, StringComparison.Ordinal)))
+            .Select(lines => $"{lines.First} {lines.Second.Trim()}");
     }
 
     // Ends before its limit when the program is gone, the stand-in could not answer or the task waits for a person.
@@ -135,12 +168,17 @@ internal sealed class ProgramFixture : IAsyncDisposable
             var isStuck = Started(_program).HasExited || UnansweredRequests.Count > 0 || tasks.Contains(" needs_human ");
             if (isStuck || deadline.IsCancellationRequested)
             {
-                string[] report = [$"{what} did not come.", tasks, .. UnansweredRequests, .. Started(_program).Output.TakeLast(40)];
-                Assert.Fail(string.Join('\n', report));
+                await FailAsync($"{what} did not come.");
             }
 
             await Task.Delay(100, Ct);
         }
+    }
+
+    private async Task FailAsync(string what)
+    {
+        string[] report = [what, await TasksAsync(), .. UnansweredRequests, .. Output.TakeLast(40)];
+        Assert.Fail(string.Join('\n', report));
     }
 
     // The program creates the tables itself, so they are missing at first.
