@@ -22,7 +22,7 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - id: build
-        run: dotnet build
+        run: dotnet build tests/Cade.Tests/Cade.Tests.csproj
         background: true
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
@@ -40,7 +40,7 @@ jobs:
       - run: mkdir -p ~/.config/cade && printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > ~/.config/cade/postgres.env && chmod 600 ~/.config/cade/postgres.env
       - run: docker compose -f deploy/compose.yaml -f deploy/compose.ci.yaml up -d --wait cade-postgres
       - wait: build
-      - run: dotnet test --no-build --filter-not-trait "Category=Docker"
+      - run: dotnet test --no-build --project tests/Cade.Tests/Cade.Tests.csproj --filter-not-trait "Category=Docker"
 
   test-sandbox:
     name: Sandbox tests
@@ -54,7 +54,7 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - id: build
-        run: dotnet build
+        run: dotnet build tests/Cade.Tests/Cade.Tests.csproj
         background: true
       - id: sandbox-tools
         run: echo "image=$(scripts/find-sandbox-tools.sh)" >> "$GITHUB_OUTPUT"
@@ -67,11 +67,34 @@ jobs:
       - run: mkdir -p ~/.config/cade && printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > ~/.config/cade/postgres.env && chmod 600 ~/.config/cade/postgres.env
       - run: docker compose -f deploy/compose.yaml -f deploy/compose.ci.yaml up -d --wait
       - run: scripts/check-egress.sh
-      - run: dotnet test --no-build --filter-trait "Category=Docker"
+      - run: dotnet test --no-build --project tests/Cade.Tests/Cade.Tests.csproj --filter-trait "Category=Docker"
+
+  test-end-to-end:
+    name: End to end
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: 10.0.x
+      - id: build
+        run: dotnet build tests/Cade.EndToEnd/Cade.EndToEnd.csproj
+        background: true
+      - id: sandbox-tools
+        run: echo "image=$(scripts/find-sandbox-tools.sh)" >> "$GITHUB_OUTPUT"
+      - run: scripts/build-sandbox-image.sh
+        env:
+          SANDBOX_TOOLS_IMAGE: ${{ steps.sandbox-tools.outputs.image }}
+      - run: scripts/build-test-images.sh
+      - run: mkdir -p ~/.config/cade && printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > ~/.config/cade/postgres.env && chmod 600 ~/.config/cade/postgres.env
+      - run: docker compose -f deploy/compose.yaml -f deploy/compose.ci.yaml up -d --wait
+      - wait: build
+      - run: dotnet test --no-build --project tests/Cade.EndToEnd/Cade.EndToEnd.csproj --explicit on --minimum-expected-tests 3
 
   publish-sandbox-tools:
     name: Publish the sandbox tools
-    needs: [test, test-sandbox]
+    needs: [test, test-sandbox, test-end-to-end]
     if: github.event_name == 'push' && needs.test-sandbox.outputs.sandbox-tools == ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
