@@ -10,7 +10,6 @@ using Cade.Worker.Hosting;
 using LibGit2Sharp;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using OpenTelemetry.Trace;
 
 namespace Cade.Tests.Worker.Hosting;
@@ -53,19 +52,8 @@ public sealed class WorkerHostTests
         services.Configure<SpanStoreOptions>(options => options.RetentionDays = 1);
     }
 
-    private static async Task<RunningWorker> StartAsync(PipelineFixture fixture)
-    {
-        var loops = fixture.Scenario.Services.GetServices<IHostedService>().ToList();
-        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
-        foreach (var loop in loops)
-        {
-            builder.Services.AddSingleton(loop);
-        }
-
-        var host = builder.Build();
-        await host.StartAsync(Ct);
-        return new RunningWorker(host);
-    }
+    private static Task<RunningWorker> StartAsync(PipelineFixture fixture) =>
+        RunningWorker.StartAsync(fixture.Scenario.Services);
 
     private static async Task WaitUntilAsync(Func<Task<bool>> condition, string what, TimeSpan? within = null)
     {

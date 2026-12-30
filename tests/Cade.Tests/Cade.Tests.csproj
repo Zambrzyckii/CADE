@@ -13,6 +13,7 @@
     <Using Include="Cade.Tests.Support.Database" />
     <Using Include="Cade.Tests.Support.FileSystem" />
     <Using Include="Cade.Tests.Support.GitHub" />
+    <Using Include="Cade.Tests.Support.Journeys" />
     <Using Include="Cade.Tests.Support.Logging" />
     <Using Include="Cade.Tests.Support.Panel" />
     <Using Include="Cade.Tests.Support.Pipeline" />
