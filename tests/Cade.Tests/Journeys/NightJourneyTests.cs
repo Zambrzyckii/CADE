@@ -53,7 +53,9 @@ public sealed class NightJourneyTests
 
         journey.Clock.Advance(TimeSpan.FromMinutes(125));
         await WaitForNightAsync(journey, "cap_reached");
-        Assert.Contains("MaxCostUsdPerNight", await journey.Pipeline.Scalar<string>("select reason from jobs"));
+        Assert.Contains(
+            "MaxCostUsdPerNight was reached before the triage, 0.01 USD of 0.01 USD",
+            await journey.Pipeline.Scalar<string>("select reason from jobs"));
         Assert.Equal("swept, runs 1", await ProgressAsync(journey));
         Assert.Equal(
             0, await journey.Pipeline.Scalar<int>("select count(*) from outbox_actions where type = 'create_issue'"));

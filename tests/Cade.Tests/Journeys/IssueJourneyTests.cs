@@ -68,6 +68,10 @@ public sealed class IssueJourneyTests
         Assert.Equal(
             [$"{{{Reviewer}}}"],
             await journey.Pipeline.Strings("select reviewer_ids::text from review_rounds where started"));
+        Assert.Equal(
+            ["remove_labels", "post_comment", "add_labels", "post_comment"],
+            await journey.Pipeline.Strings(
+                "select type from outbox_actions where idempotency_key like '%/review-round' order by id"));
         var continuation = agent.StartedSpecs[^1].Command.Arguments[2];
         Assert.Contains("Rename the file.", continuation);
         Assert.DoesNotContain("Delete the project.", continuation);
