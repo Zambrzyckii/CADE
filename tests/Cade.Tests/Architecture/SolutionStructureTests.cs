@@ -62,14 +62,13 @@ public sealed class SolutionStructureTests
         var solution = XDocument.Load(Path.Combine(RepositoryRoot.Path, "Cade.slnx"));
         var listed = solution.Descendants("Project")
             .Select(project => project.Attribute("Path")!.Value.Replace('\\', '/'))
-            .ToHashSet(StringComparer.Ordinal);
+            .Order(StringComparer.Ordinal);
         var expected = ProjectRules.All
             .Select(rule => $"src/{rule.Project}/{rule.Project}.csproj")
             .Append("tests/Cade.Tests/Cade.Tests.csproj")
-            .Append("tests/Cade.EndToEnd/Cade.EndToEnd.csproj");
+            .Append("tests/Cade.EndToEnd/Cade.EndToEnd.csproj")
+            .Order(StringComparer.Ordinal);
 
-        var missing = expected.Where(path => !listed.Contains(path)).ToList();
-
-        Assert.True(missing.Count == 0, $"Cade.slnx does not list [{string.Join(", ", missing)}].");
+        Assert.Equal(expected, listed);
     }
 }
