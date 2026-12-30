@@ -12,7 +12,11 @@ internal static partial class ScriptedRoles
 {
     public const string Plan = "plan";
     public const string Sweep = "sweep";
+    public const string SweepOutOfTurns = "sweep-out-of-turns";
     public const string Triage = "triage";
+
+    private const string OutOfTurns =
+        """{"type":"result","subtype":"error_max_turns","is_error":true,"num_turns":40,"session_id":"s-fake"}""";
 
     public static string? ScenarioFor(SandboxSpec spec) => KindOf(spec) is Plan or Sweep or Triage ? KindOf(spec) : null;
 
@@ -24,6 +28,8 @@ internal static partial class ScriptedRoles
         var handoff = spec.Handoff ?? throw new InvalidOperationException($"The sweep {spec.Name} has no handoff.");
         File.Copy(ScriptedSandboxRuntime.FakeClaudeFile("sweep-findings.jsonl"), Path.Combine(handoff.Value, "findings.jsonl"));
     }
+
+    public static IReadOnlyList<string> SweepOutOfTurnsLines() => [SuccessLines()[0], OutOfTurns];
 
     // Files the first finding of the prompt and rejects the others.
     public static IReadOnlyList<string> TriageLines(string prompt)

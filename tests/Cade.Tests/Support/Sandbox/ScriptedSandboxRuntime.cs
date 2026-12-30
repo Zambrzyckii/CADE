@@ -74,6 +74,8 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
 
     public string? LeakedSecret { get; set; }
 
+    public bool SweepRunsOutOfTurns { get; init; }
+
     public Func<Task>? BeforeRemoveAll { get; init; }
 
     public Task FirstLineSent => _firstLineSent.Task;
@@ -356,7 +358,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
     private static long ExitCodeOf(string scenario) =>
         scenario switch
         {
-            "fail" or "failed-question" => 1L,
+            "fail" or "failed-question" or ScriptedRoles.SweepOutOfTurns => 1L,
             "success" or "slow" or "nochange" or "leak" or "hang" or "fix-success" or "two-files" or "delete-test"
                 or "binary-pending" => 0L,
             "workflow" or "workflow-with-token" or "workflow-with-marker" or "fix-adds-workflow" => 0L,
@@ -390,6 +392,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             "review-leak" => LeakingReview(),
             ScriptedRoles.Plan => Lines("plan-split.jsonl"),
             ScriptedRoles.Sweep => Lines("success.jsonl"),
+            ScriptedRoles.SweepOutOfTurns => FromAgent(ScriptedRoles.SweepOutOfTurnsLines()),
             ScriptedRoles.Triage => FromAgent(ScriptedRoles.TriageLines(SpecOf(name).Command.Arguments[2])),
             _ => [new OutputLine(OutputChannel.StdErr, $"unknown scenario: {scenario}")],
         };
@@ -398,7 +401,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
     {
         if (ScriptedRoles.ScenarioFor(spec) is { } role)
         {
-            return role;
+            return role == ScriptedRoles.Sweep && SweepRunsOutOfTurns ? ScriptedRoles.SweepOutOfTurns : role;
         }
 
         if (spec.Command.Arguments.Contains("--json-schema"))

@@ -26,6 +26,20 @@ public sealed class NightJourneyTests
         Assert.Equal("triaged, runs 2", await ProgressAsync(journey));
     }
 
+    [Fact]
+    public async Task A_sweep_out_of_turns_fails_the_night_and_not_the_day()
+    {
+        var agent = new ScriptedSandboxRuntime("success") { SweepRunsOutOfTurns = true };
+        var night = JourneyFixture.NightIn(TimeSpan.FromHours(-1));
+        await using var journey = await JourneyFixture.StartAsync(agent, night, OpenGate);
+        await WaitForNightAsync(journey, "failed");
+        var chore = journey.GitHub.OpenIssue(Title, RunScenario.ValidTask, "agent");
+        await journey.WaitForStateAsync(chore, "delivered");
+
+        Assert.Contains("error_max_turns", await journey.Pipeline.Scalar<string>("select reason from jobs"));
+        Assert.Equal(1, await journey.Pipeline.Scalar<int>("select runs_started from jobs"));
+    }
+
     private static Task WaitForNightAsync(JourneyFixture journey, string outcome) =>
         journey.WaitUntilAsync(
             async () => await journey.Pipeline.Scalar<string>("select outcome from jobs") == outcome,
