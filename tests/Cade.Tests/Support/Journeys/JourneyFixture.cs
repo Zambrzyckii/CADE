@@ -168,7 +168,8 @@ internal sealed class JourneyFixture : IAsyncDisposable
     private async Task<string> ReportAsync()
     {
         var states = await Pipeline.Strings("select concat_ws(' ', slug, status, status_reason) from tasks order by id");
+        var nights = await Pipeline.Strings("select concat_ws(' ', 'night', outcome, reason) from jobs order by id");
         var warnings = _log.Entries.Where(entry => entry.Level >= LogLevel.Warning).Select(entry => entry.Message);
-        return string.Join('\n', [.. _gitHub.Problems, .. states, .. warnings.TakeLast(10)]);
+        return string.Join('\n', [.. _gitHub.Problems, .. states, .. nights, .. warnings.TakeLast(10)]);
     }
 }

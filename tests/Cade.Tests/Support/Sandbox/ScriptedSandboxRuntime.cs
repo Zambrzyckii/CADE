@@ -78,6 +78,9 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
 
     public Task FirstLineSent => _firstLineSent.Task;
 
+    internal static string FakeClaudeFile(string file) =>
+        Path.Combine(RepositoryRoot.Path, "tests", "Cade.Tests", "FakeClaude", file);
+
     public Task<SandboxImage> ResolveImageAsync(ImageReference image, CancellationToken ct) =>
         Task.FromResult(new SandboxImage(image, "sha256:scripted"));
 
@@ -134,6 +137,9 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
                 break;
             case "many":
                 WriteManyFiles(spec);
+                break;
+            case ScriptedRoles.Sweep:
+                ScriptedRoles.WriteFindings(spec);
                 break;
             case "delete-test":
                 File.Delete(Path.Combine(WorkspaceOf(spec), "tests", "a.test"));
@@ -339,6 +345,14 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
         }
     }
 
+    private SandboxSpec SpecOf(SandboxName name)
+    {
+        lock (_gate)
+        {
+            return _startedSpecs.Last(spec => spec.Name == name);
+        }
+    }
+
     private static long ExitCodeOf(string scenario) =>
         scenario switch
         {
@@ -352,7 +366,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             "question" or "question-with-change" or "question-secret" or "question-long" or "question-marker"
                 or "question-token" => 0L,
             "review-approve" or "review-changes" or "review-findings" or "review-none" or "review-leak" => 0L,
-            "many" or ScriptedRoles.Plan => 0L,
+            "many" or ScriptedRoles.Plan or ScriptedRoles.Sweep or ScriptedRoles.Triage => 0L,
             _ => 2L,
         };
 
@@ -375,6 +389,8 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             "review-approve" or "review-changes" or "review-findings" or "review-none" => Lines(scenario + ".jsonl"),
             "review-leak" => LeakingReview(),
             ScriptedRoles.Plan => Lines("plan-split.jsonl"),
+            ScriptedRoles.Sweep => Lines("success.jsonl"),
+            ScriptedRoles.Triage => FromAgent(ScriptedRoles.TriageLines(SpecOf(name).Command.Arguments[2])),
             _ => [new OutputLine(OutputChannel.StdErr, $"unknown scenario: {scenario}")],
         };
 
@@ -493,12 +509,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
 
     private IEnumerable<OutputLine> SlowLines(SandboxName name)
     {
-        string claudeToken;
-        lock (_gate)
-        {
-            claudeToken = _startedSpecs.Last(spec => spec.Name == name).Command.Environment["CLAUDE_CODE_OAUTH_TOKEN"];
-        }
-
+        var claudeToken = SpecOf(name).Command.Environment["CLAUDE_CODE_OAUTH_TOKEN"];
         return Lines("slow.jsonl").Select(line => line with { Text = FillTokens(line.Text, claudeToken) });
     }
 
@@ -513,9 +524,8 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
                     StringComparison.Ordinal),
             });
 
-    private static IEnumerable<OutputLine> Lines(string file) =>
-        File.ReadLines(FakeClaudeFile(file)).Select(line => new OutputLine(OutputChannel.StdOut, line));
+    private static IEnumerable<OutputLine> Lines(string file) => FromAgent(File.ReadLines(FakeClaudeFile(file)));
 
-    private static string FakeClaudeFile(string file) =>
-        Path.Combine(RepositoryRoot.Path, "tests", "Cade.Tests", "FakeClaude", file);
+    private static IEnumerable<OutputLine> FromAgent(IEnumerable<string> lines) =>
+        lines.Select(line => new OutputLine(OutputChannel.StdOut, line));
 }
