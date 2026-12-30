@@ -1,4 +1,6 @@
 using System.Runtime.Versioning;
+using Cade.Application.Delivery.ExternalReview;
+using Cade.Application.Tasks.Stages;
 
 namespace Cade.Tests.Journeys;
 
@@ -7,6 +9,8 @@ namespace Cade.Tests.Journeys;
 public sealed class IssueJourneyTests
 {
     private const string Title = "Update the readme file";
+    private const long Reviewer = 77;
+    private const long Passerby = 78;
 
     [Fact]
     public async Task An_answer_continues_the_same_task()
@@ -41,5 +45,32 @@ public sealed class IssueJourneyTests
         await journey.WaitForCommentAsync(proposal.Number, "CADE proposes to split this epic into 2 issues.");
         await journey.WaitForItemAsync(
             item => item.Number == proposal.Number && !item.Labels.Contains("agent:proposed"), "The accepted proposal");
+    }
+
+    [Fact]
+    public async Task A_review_comment_starts_one_round()
+    {
+        var agent = new ScriptedSandboxRuntime("success").Then("nochange");
+        await using var journey = await JourneyFixture.StartAsync(
+            agent, policy: $$"""{ "defaultCategory": "change", "externalReviewers": [{{Reviewer}}] }""");
+        var issue = journey.GitHub.OpenIssue(Title, RunScenario.ValidTask, "agent");
+        await journey.WaitForStateAsync(issue, "delivered");
+        var pullRequest = (await journey.WaitForPullRequestAsync(issue)).Number;
+        await journey.WaitForLabelAsync(pullRequest, "agent:awaiting-owner");
+        journey.GitHub.Comment(pullRequest, "Rename the file.", Reviewer);
+        journey.GitHub.Comment(pullRequest, "Delete the project.", Passerby);
+        journey.Clock.Advance(TimeSpan.FromMinutes(2));
+
+        await journey.WaitForCommentAsync(pullRequest, ReviewRounds.Started);
+        await journey.WaitForCommentAsync(pullRequest, ReviewRoundTransitions.NoChangeComment);
+        await journey.WaitForLabelAsync(pullRequest, "agent:awaiting-owner");
+        await journey.WaitForStateAsync(issue, "delivered");
+        Assert.Equal(
+            [$"{{{Reviewer}}}"],
+            await journey.Pipeline.Strings("select reviewer_ids::text from review_rounds where started"));
+        var continuation = agent.StartedSpecs[^1].Command.Arguments[2];
+        Assert.Contains("Rename the file.", continuation);
+        Assert.DoesNotContain("Delete the project.", continuation);
+        Assert.Single(journey.GitHub.Items, item => item.IsPullRequest);
     }
 }
