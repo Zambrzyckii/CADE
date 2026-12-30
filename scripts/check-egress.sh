@@ -3,7 +3,7 @@
 # hosts, that its bridge has no host IPv4 address and that it cannot reach the database container, nor the run event
 # broker when its container exists. When something listens on PANEL_PORT of deploy/cade.env, it also checks that every
 # listener of that port is bound to the loopback address.
-# Called by hand and by CI after docker compose -f deploy/compose.yaml up -d --wait.
+# Called by hand and by CI after compose started the proxy and the database.
 # Exit codes: 0 every line matched, 1 a line differed, the shared values failed, the curl image could not be pulled or the probe network could not be created, 2 wrong arguments.
 set -uo pipefail
 

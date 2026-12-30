@@ -641,7 +641,8 @@ The workflow relies on `shellcheck`, `node` and `jq` being installed on the `ubu
 `tmpfs` mount, and `fsync`, `synchronous_commit` and `full_page_writes` are off. Every Postgres test creates and drops a
 database of its own, which makes Postgres wait for the disk each time. On the development PC the Postgres tests took
 82 seconds on disk and 45 seconds in memory. A crash of the server would lose the data, and the database of a job is
-thrown away anyway.
+thrown away anyway. Its health check asks over TCP. While the image creates the database, it runs a server that
+answers only on its socket, and a test that started then would find no connection.
 
 CI has no secrets apart from the token that GitHub gives each job. Every test uses the fake Claude image, `FakeRepositoryHost` and local repositories, so no test talks
 to Anthropic or GitHub, and the secrets file of a test holds fake values. The database password of the job is random
