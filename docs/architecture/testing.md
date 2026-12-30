@@ -15,7 +15,8 @@ Below such a folder a test lies in the folder of the type it tests, so `Applicat
 class uses has a file of its own beside that class, or in a sub-folder when the class has many
 (`Application/Intake/IntakeJobs`, `Application/Tasks/ScriptedStages` and `Application/Tasks/FailingPorts`). `Support`
 holds the helpers that several test classes share, in one folder for each concern.
-`Architecture` tests no project code, and `Shared` tests files that two parts of the repository must agree on.
+`Architecture` tests no project code, `Shared` tests files that two parts of the repository must agree on, and
+`Journeys` tests the worker as a whole.
 
 | Folder | Tests |
 |---|---|
@@ -30,6 +31,7 @@ holds the helpers that several test classes share, in one folder for each concer
 | `Adapters/Postgres` | `src/Cade.Adapters.Postgres`. The tests of the module extension, of the two codecs and of the Npgsql errors need no database, and those of the migrator, the queue, the ledgers, the stores and the reads run against `cade-postgres` and carry the Postgres trait, see [Database](database.md#tests), [Task queue](task-queue.md#tests) and [Outbox](outbox.md#tests) |
 | `Worker` | `src/Cade.Worker`, its command line, task file, options and composition, which mostly need no database. The worker loops, the three commands and one `enqueue` with a valid configuration run against `cade-postgres` and carry the Postgres trait, see [Worker](worker.md#tests) |
 | `Panel` | `src/Cade.Panel`, the guards of the host, what each route serves, writes and refuses, and a few rules of the answers that need no database. The other tests run against `cade-postgres` and carry the Postgres trait, see [Panel](panel.md#tests) |
+| `Journeys` | The worker as a whole, from an issue on GitHub to a merged pull request and from a night sweep to a filed issue. The tests run against `cade-postgres` and carry the Postgres trait, see [Journeys](#journeys) |
 | `Shared` | The values of `deploy/cade.env` and their copies, the agreement of the shell scripts with the worker on secrets files and token patterns (needs `bash` and `base64`), the push hook reader (needs `node`), the real `harness/` files, the issue form, the pull request template and `cade-check`. The test of `cade-check` runs it in a `cade/fake-claude:test` container and carries the Docker trait |
 | `Architecture` | no worker code. It holds the solution rules, see below |
 
@@ -135,6 +137,7 @@ pulls the image when it is missing, and `scripts/build-test-images.sh` also pull
 | `RunScenario`, `ScenarioResult`, `WorkspaceState` | The driver of the run scenarios, see [Run scenarios](#run-scenarios) |
 | `PipelineFixture` | The driver of the task pipeline tests, see [Task pipeline](#task-pipeline) |
 | `PanelFixture` | A panel started as `Program.cs` starts it, on a free port with a fresh `PostgresTestDatabase`, a secrets file path that does not exist, a client folder with an `index.html` and a script, and settings that would move the listener. `Client` is an `HttpClient` on the panel, `ClientRoot` the client folder and `Database` the trial database, see [Panel](panel.md#tests) |
+| `JourneyFixture`, `RunningWorker`, `ShiftedClock`, `GitHubStandIn` | The driver of the journeys, see [Journeys](#journeys) |
 | `StubGitHubServer` | An `HttpListener` on `http://127.0.0.1:<free port>/` that stands in for the GitHub API in adapter tests. Octokit sends every request for a base address other than github.com under `/api/v3/`, so the stub removes that prefix. `Start()` returns it, `BaseAddress` is what a test gives to `GitHubOptions.ApiBaseUrl`, and the host is built directly because only the module checks for https. `Answer(method, path, status, json)` registers a route, keyed by the method and the unescaped path after the prefix, such as `/user`. Every request is kept in `Requests` as a `StubRequest` with the method, the path, the raw query, the `Authorization` header, the body and the raw target, which is the target as it came over the wire with the prefix and the query. A request for an unknown route or for a path outside `/api/v3/` gets a 404 with `{"message":"Not Found"}`. `DisposeAsync` closes the listener |
 | `FakeRepositoryHost` | An `IRepositoryHost` over a remote path given to its constructor. `CloneUrl` and `PushTarget` return that path with no credentials. It keeps its open pull requests by head and base. `FindOpenPullRequestAsync` returns the first pull request with the head, and with the base when one is given, that has no state other than open, or `null`. `CreatePullRequestAsync` keeps the draft in `Created` and the GitHub token it received in `CreateTokens`, numbers the pull requests from the shared counter, which starts at 1, returns `https://example.invalid/pr/<n>` and opens it with the body of the draft. `UpdatePullRequestBodyAsync` replaces the body and adds the number and the new body to `Updated`. `BodyOf(head)` returns the body of the open pull request of an agent branch. The issue members keep their state in memory. `TokenUser` is the user that `IdentityAsync` returns and defaults to `HostUser(1, "owner")`. `AddIssue` adds an issue under the number it carries and moves the counter that pull requests also use past it, so an issue and a pull request never share a number, and with no issue added the first pull request is number 1. `SetIssueState` closes or reopens an issue. `AddComment` adds a comment as if it were on GitHub, and `AddReview` and `AddReviewComment` do the same for a review and a review comment of a pull request, which `ListReviewsAsync` and `ListReviewCommentsAsync` return. `Comments(number)` returns the bodies that `CreateCommentAsync` was asked to post, markers included, and a posted comment is also found by `FindCommentAsync` and `ListCommentsAsync`. `LabelsOf(number)` returns the labels of an issue or a pull request, which `AddLabelsAsync` and `RemoveLabelsAsync` change. `CreateIssueAsync` adds an open issue with the next number of the shared counter, the `TokenUser` as its author and the labels of the draft, keeps it in `CreatedIssues` and returns its number. `CloseIssueAsync` closes the issue and adds its number to `ClosedIssues`. `ListOpenIssuesAsync` keeps the open issues with the label and the login of the creator, or every one with the label when `IgnoreCreatorFilter` is set, so a test can check the author check of the caller. Its overload without a label and a creator keeps every open issue. `FindIssueByMarkerAsync` returns the lowest number of an issue of `TokenUser` whose body contains the marker, open or closed, and skips a pull request. `Calls(member)` counts the calls of an issue member or of `FindOpenPullRequestAsync` by its name, such as `nameof(IRepositoryHost.ListOpenIssuesAsync)`, and `Fail(member, repository, message)` makes that member throw an `InvalidOperationException` for the repository, or for `IdentityAsync` with a `null` repository. `IssueOf(number)` gives an issue with its labels and counts no call, which `FakeItemHost` reads. A test needs no GitHub |
 | `FakeItemHost` | An `IItemHost` over the `FakeRepositoryHost` given to its constructor. `Add(repository, item)` keeps an item of a repository and adds it to that host as an issue, so its state and labels are those of the host and a close or a label through either double shows through both. A merged item stays merged. `MergePullRequestAsync` makes the item merged and closes it in the host, whose `PullRequestSnapshotAsync` then answers merged with the given head, which the double does not compare with the head of the item. `FailMerge(message)` makes the next merge throw `StateChangedException` with the message. `ClosePullRequestAsync` closes the item, and for one with a detail `PullRequestSnapshotAsync` then answers closed. `AddOwnerLabelsAsync`, `RemoveOwnerLabelsAsync` and `AddStartLabelAsync` change the labels of the host without regard to case. The host keys its issues by number alone, so two repositories of one test use different numbers. `ListOpenItemsAsync` and `ListChangedItemsAsync` give a pull request without its detail, and `ListOpenPullRequestsAsync` and `FindItemAsync` keep it. `LastChangedSince` is the time that `ListChangedItemsAsync` was last asked from. `SetLabels` sets the labels of a repository. `ChecksOfAsync` gives the status of `SetChecks`, `none` for a commit without one, and throws `UnavailableException` after `FailChecks`. `Calls(member)` counts the calls of a member, and `Fail(member, repository, message)` makes it throw an `InvalidOperationException` for that repository, or for every repository with `null` |
@@ -408,7 +411,9 @@ from `FakeClaude/`. It returns exit code 0, or 1 for `fail`. For `hang` it yield
 completes `FirstLineSent` and then waits until its token is cancelled. `Started` lists the container names it was asked to
 start, `StartedSpecs` the specs, and `Removed` the names it was asked to remove. `NetworkRemovalFailure`, when set, makes
 `RemoveNetworkAsync` throw, and `RemoveNetworkAsync` throws `OperationCanceledException` for a cancelled token. `Events` holds both in order as `start <name>` and `remove <name>`, together with `create-network <name>` and `remove-network <name>` for the run networks. `StartedSidecars` lists the `SidecarSpec` of every sidecar it started, and `StartSidecarAsync` adds the event `start-sidecar <name>`. `FailingSidecar`, when set to an alias, makes that sidecar throw `InvalidOperationException`. `HangingSidecar` makes a sidecar wait until its token is cancelled. `SidecarRemovalFailure`, when set, makes `RemoveAsync` throw for the name of a sidecar. A spec with the role `Verifier` is not a scenario. The runtime adds it to `VerifierSpecs` and to `Events` as `start <name>`, and writes nothing into its workspace. `Check(name, passes)` scripts a check with one `ScriptedCheck(ExitCode, Lines)` for each pass, counted per name and with the last one repeating. Its lines are stdout lines. A check that is not scripted exits 0 with `ok <name> (0 s)`. `FailingCheck`, when set to a check name, makes the start of that check throw `InvalidOperationException`. `RemoveAllAsync` and `RemoveAllNetworksAsync` remove nothing and return 0. `BeforeRemoveAll`, when set, runs inside `RemoveAllAsync`, which is the first step of the startup sweep. The runtime guards its lists and dictionaries with one lock, because two queue slots of a worker host test start sandboxes and checks at the same time. The scenario names are a copy of the script, so a new scenario in `fake-claude.sh` needs a case in this
-class. The answers that the script picks by `CADE_RUN_KIND`, for a plan, a sweep and a triage, are no scenarios and have none.
+class. The answers that the script picks by `CADE_RUN_KIND`, for a plan, a sweep and a triage, are no scenarios. `ScriptedRoles`
+plays them from the same files, before the runtime takes a queued scenario. `SweepRunsOutOfTurns`, when set, makes the
+sweep write no finding, end with the subtype `error_max_turns` and exit with 1, which the script cannot do.
 The line of the prompt that picks a scenario is no scenario either and has no case there.
 
 To add a scenario, add a method to `RunScenario` that changes one thing of the world, write the test in
@@ -440,10 +445,40 @@ run them in a real host, see [Worker](worker.md#tests).
 Every test uses a slug of its own, because the run id comes from the fixed clock. Two classes that run in parallel with
 the same slug would start the same container name in Docker.
 
+### Journeys
+
+A journey runs the worker through a whole day or night and asserts what the owner sees on GitHub and what the database
+holds. Its loops, its adapter for GitHub, its database and its git repositories are real. `ScriptedSandboxRuntime` plays
+the agent, so a journey needs no Docker.
+
+`JourneyFixture.StartAsync(agent, night, policy)` in `tests/Cade.Tests/Support/Journeys/JourneyFixture.cs` builds on
+`PipelineFixture`, adds the queue, the intake and the worker loops for the repository `test/sample`, and starts them in a
+`RunningWorker`. The loops poll every second, which the validators of the options would refuse, so the fixture gives the
+options without them. A journey without a night of its own gets one that starts in twelve hours. `NightIn(delay)` gives a
+night of four hours that starts after the delay, or already started when the delay is negative.
+
+`GitHubStandIn` is a server on a free port of `127.0.0.1` that answers the calls of the GitHub adapter below `/api/v3/`.
+`StandInRepository` holds its issues, pull requests, labels and comments. A test acts on it as a person does, with
+`OpenIssue`, `Comment`, `AddLabel` and `Merge`, which makes a real merge commit in the bare repository. The head of a
+pull request is the commit that the worker pushed there. A request that `StandInRoutes` does not know gets a 501, and
+the next wait of the test then fails and names the request.
+
+- **Wait for a fact on GitHub.** A label, a comment or an issue leaves through the outbox after the task has its new
+  state. `WaitForCommentAsync`, `WaitForLabelAsync`, `WaitForPullRequestAsync` and `WaitForItemAsync` poll for it, and
+  each wait ends after 30 seconds with the states of the tasks and the last warnings of the log.
+- **Move the clock instead of waiting.** `Clock` is a `ShiftedClock`, the system time plus every `Advance`. Only the
+  worker reads it. The database and the stand-in stamp with the system time, as Postgres and GitHub do in production.
+- **Let the owner comment through `OwnerComments`.** It moves the clock by two seconds first, because the id of a run
+  holds the second of its start.
+
+The stand-in differs from GitHub. It has no rate limit, no second page and no permissions, every item belongs to the
+user of the token, and only the words `Closes #<number>` close an issue at a merge.
+
 ### Trial of a day
 
 The trial runs the whole path from an epic to its merged pull requests on the real GitHub, with the fake agent in the
-sandbox. It spends no Claude tokens. It shows what no test covers, because no test calls GitHub. The repository is
+sandbox. It spends no Claude tokens. The scenarios A to D also run as journeys, see [Journeys](#journeys). The trial shows
+what no test covers, because no test calls GitHub and no journey starts a container. The repository is
 `Zambrzyckii/cade-playground`, see [The playground project](harness.md#the-playground-project).
 
 #### What the trial needs
