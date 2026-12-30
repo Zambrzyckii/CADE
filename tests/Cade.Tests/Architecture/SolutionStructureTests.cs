@@ -65,7 +65,8 @@ public sealed class SolutionStructureTests
             .ToHashSet(StringComparer.Ordinal);
         var expected = ProjectRules.All
             .Select(rule => $"src/{rule.Project}/{rule.Project}.csproj")
-            .Append("tests/Cade.Tests/Cade.Tests.csproj");
+            .Append("tests/Cade.Tests/Cade.Tests.csproj")
+            .Append("tests/Cade.EndToEnd/Cade.EndToEnd.csproj");
 
         var missing = expected.Where(path => !listed.Contains(path)).ToList();
 
