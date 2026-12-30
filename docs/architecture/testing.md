@@ -73,8 +73,8 @@ dotnet test --project tests/Cade.EndToEnd/Cade.EndToEnd.csproj --explicit on
 
 The first runs everything but the test of the worker program, the second the tests of one folder, the third only the
 Docker tests, the fourth only the Postgres tests, the fifth everything except the Docker tests and the sixth the test of
-[the worker program](#the-worker-program), which must not run beside the first or the third. The `--filter-*` options
-belong to xUnit v3 on Microsoft.Testing.Platform. The VSTest option `--filter` is not used.
+[the worker program](#the-worker-program). The first four start containers, so the sixth must not run beside them. The
+`--filter-*` options belong to xUnit v3 on Microsoft.Testing.Platform. The VSTest option `--filter` is not used.
 
 ### What the Docker tests need
 
@@ -169,7 +169,7 @@ declare no references and `Cade.slnx` lists every project. The rule of the local
 which `CLAUDE.md` or a page under `docs/` names must exist. The tests under `tests/Cade.Tests/Architecture/Readability`
 keep the readability rules that the Conventions state under
 [Structure and folders](conventions.md#structure-and-folders) and [Comments](conventions.md#comments) for every project
-of `ProjectRules.All` and for `tests/Cade.Tests`. They keep the first three rules under
+of `ProjectRules.All`, for `tests/Cade.Tests` and for `tests/Cade.EndToEnd`. They keep the first three rules under
 [Statements](conventions.md#statements) for the projects of `ProjectRules.All` only. These tests have no Docker trait,
 so they run in the fast set. A row of `ProjectRules.All` changes only when the dependency rules change, never to make
 a build pass. The rules, the table and the tests are described in [Solution](solution.md).
@@ -494,8 +494,10 @@ proves that `Program.cs`, `appsettings.json`, the sandbox and the delivery work 
   another test included. The test has `Explicit = true`, so `dotnet test` counts it as skipped, and CI runs it in a job
   of its own. The project ignores the exit code 8 of a run without tests, so a filter that names a class of `Cade.Tests`
   still ends with 0.
-- **It refuses to start beside a sandbox.** `SandboxLeftovers` asks Docker with the filters of the sweep. When it finds
-  a container or a run network, or when `DOCKER_HOST` is set, the test fails before it starts the worker.
+- **It refuses to start beside another worker.** Right before the start, `SandboxLeftovers` asks Docker with the filters
+  of the sweep. The test fails when it finds a container or a run network, when a process `Cade.Worker` runs, or when
+  the tests ask another Docker than the socket `/var/run/docker.sock`. A run that begins a moment later still loses its
+  sandbox, so start no worker and no Docker test beside this one.
 - **The program inherits nothing.** It starts from its own output folder with an empty environment, and
   `WorkerEnvironment` lists every variable. Every other setting comes from the `appsettings.json` of the worker. With
   `SSL_CERT_FILE` on the test certificate and `SSL_CERT_DIR` on an empty folder the program trusts the stand-in and no
@@ -503,6 +505,7 @@ proves that `Program.cs`, `appsettings.json`, the sandbox and the delivery work 
 - **It starts with an empty database**, which the program migrates itself.
 - **A wait ends early** when the program is gone, when the stand-in got a request that it does not know, or when the
   task is in `needs_human`. It then prints the task, those requests and the last 40 lines of the program.
+- **A good run ends clean.** The program stops on SIGTERM with exit code 0, and it has logged no warning and no error.
 
 `EndToEndTypeFileRuleTests` runs the two rules about types and files on `Cade.EndToEnd`, because `Cade.Tests` cannot
 load that assembly.
@@ -719,9 +722,9 @@ database of its own, which makes Postgres wait for the disk each time. On the de
 thrown away anyway. Its health check asks over TCP. While the image creates the database, it runs a server that
 answers only on its socket, and a test that started then would find no connection.
 
-CI has no secrets apart from the token that GitHub gives each job. Every test uses the fake Claude image, `FakeRepositoryHost` and local repositories, so no test talks
-to Anthropic or GitHub, and the secrets file of a test holds fake values. The database password of the job is random
-and exists only on the runner.
+CI has no secrets apart from the token that GitHub gives each job. Every test uses the fake Claude image, a stand-in for
+GitHub and local repositories, so no test talks to Anthropic or GitHub, and the secrets file of a test holds fake
+values. The database password of the job is random and exists only on the runner.
 
 `scripts/check-egress.sh` needs a Docker Engine that supports the network option
 `com.docker.network.bridge.gateway_mode_ipv4: isolated`, which `deploy/compose.yaml` sets. Docker lists that mode as
@@ -734,14 +737,17 @@ Engine of the runner. On the development PC the check was verified with Docker 2
 | Item | Value | Where |
 |---|---|---|
 | Test runner | `Microsoft.Testing.Platform` | `global.json` |
-| Packages | `xunit.v3`, `xunit.runner.visualstudio`, `Microsoft.NET.Test.Sdk` | `tests/Cade.Tests/Cade.Tests.csproj` |
+| Packages | `xunit.v3`, `xunit.runner.visualstudio`, `Microsoft.NET.Test.Sdk` | `tests/Cade.Tests/Cade.Tests.csproj`, `tests/Cade.EndToEnd/Cade.EndToEnd.csproj` |
 | Package versions | One `PackageVersion` per package, and no `Version` or `VersionOverride` on a `PackageReference` | `Directory.Packages.props` |
 | Global usings | `Xunit` and one namespace for each folder of `Support`, `Cade.Tests.Support.CommandLine` to `Cade.Tests.Support.Workspaces` | `tests/Cade.Tests/Cade.Tests.csproj` |
+| Global usings of the end-to-end tests | `Xunit`, its own `Support` and the five namespaces of `Cade.Tests.Support` that it needs | `tests/Cade.EndToEnd/Cade.EndToEnd.csproj` |
 | Analysis level | `latest-recommended`, with `CA1707` off for the files under `tests/`, see [Solution](solution.md#analyzers) | `Directory.Build.props`, `.editorconfig` |
 | Doc comments | The build reads every doc comment, and `CS1591` is off, see [Solution](solution.md#analyzers) | `Directory.Build.props` |
 
 ## Failure modes
 
+- A test of the worker program that is killed leaves its process `Cade.Worker`, which goes on with its task. The next
+  run refuses to start and names the process. End it, then remove the containers and networks that the test names.
 - A missing image or network fails the test with the message from `Require` and not with a Docker error from
   inside the test.
 - A Docker daemon that is not reachable fails the first Docker call of the test with an `HttpRequestException`.
