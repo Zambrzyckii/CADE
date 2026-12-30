@@ -119,6 +119,12 @@ internal sealed class RunScenario : IAsyncDisposable
 
     public string? SavedRecordLocation { get; internal set; }
 
+    public string HarnessPath => Path.Combine(_harnessRepo.Path, "harness");
+
+    public string DataRoot => _layout.DataRoot;
+
+    public string SecretsFile => _layout.SecretsFile;
+
     public bool GitDirectoriesAreEmpty =>
         !Directory.Exists(_layout.GitDirs) || Directory.GetFileSystemEntries(_layout.GitDirs).Length == 0;
 
@@ -264,6 +270,19 @@ internal sealed class RunScenario : IAsyncDisposable
         return this;
     }
 
+    // Pushes main to the remote. Services does it too, and only the first call pushes.
+    public void PublishSeed()
+    {
+        if (_seedPublished)
+        {
+            return;
+        }
+
+        using var seed = new Repository(_seed.Path);
+        seed.Network.Push(seed.Network.Remotes.Add("scenario", Remote.Path), "refs/heads/main:refs/heads/main");
+        _seedPublished = true;
+    }
+
     public string RunDirectoryOf(ScenarioResult run) => RunDirectoryOf(run.Record.RunId);
 
     public string RunDirectoryOf(string run) => Path.Combine(_layout.Runs, run);
@@ -362,18 +381,6 @@ internal sealed class RunScenario : IAsyncDisposable
         return this;
     }
 
-    private void PublishSeed()
-    {
-        if (_seedPublished)
-        {
-            return;
-        }
-
-        using var seed = new Repository(_seed.Path);
-        seed.Network.Push(seed.Network.Remotes.Add("scenario", Remote.Path), "refs/heads/main:refs/heads/main");
-        _seedPublished = true;
-    }
-
     private void CommitCadeCheck()
     {
         var script = Path.Combine(_harnessRepo.Path, "harness", "bin", "cade-check");
@@ -419,7 +426,7 @@ internal sealed class RunScenario : IAsyncDisposable
                 ["Cade:Docker:ProxyContainer"] = DockerTestEnvironment.ProxyContainer,
                 ["Cade:Storage:DataRoot"] = _layout.DataRoot,
                 ["Cade:Storage:SecretsFile"] = _layout.SecretsFile,
-                ["Cade:Harness:Path"] = Path.Combine(_harnessRepo.Path, "harness"),
+                ["Cade:Harness:Path"] = HarnessPath,
                 ["Cade:GitHub:CloneUrlTemplate"] = "https://github.com/{0}.git",
                 ["Cade:GitHub:ApiBaseUrl"] = "https://api.github.com/",
             })
