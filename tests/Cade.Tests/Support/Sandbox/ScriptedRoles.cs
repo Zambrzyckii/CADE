@@ -7,7 +7,7 @@ using Cade.Application.Sandbox.Mounts;
 
 namespace Cade.Tests.Support.Sandbox;
 
-// The runs that neither change code nor review it, told apart and played as fake-claude.sh does.
+// The runs that neither change code nor review it. The verdicts of the triage are a copy of those in fake-claude.sh.
 internal static partial class ScriptedRoles
 {
     public const string Plan = "plan";
@@ -31,7 +31,6 @@ internal static partial class ScriptedRoles
 
     public static IReadOnlyList<string> SweepOutOfTurnsLines() => [SuccessLines()[0], OutOfTurns];
 
-    // Files the first finding of the prompt and rejects the others.
     public static IReadOnlyList<string> TriageLines(string prompt)
     {
         var ids = FindingHeading().Matches(prompt)

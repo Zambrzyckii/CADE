@@ -21,7 +21,7 @@ public sealed class WorkerHostTests
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan StopDeadline = TimeSpan.FromSeconds(15);
 
-    internal static CancellationToken Ct => TestContext.Current.CancellationToken;
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static Task<PipelineFixture> CreateAsync(
         RunScenario scenario, int concurrency = 1, Action<IServiceCollection>? more = null) =>

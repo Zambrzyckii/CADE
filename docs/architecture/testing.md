@@ -412,7 +412,8 @@ completes `FirstLineSent` and then waits until its token is cancelled. `Started`
 start, `StartedSpecs` the specs, and `Removed` the names it was asked to remove. `NetworkRemovalFailure`, when set, makes
 `RemoveNetworkAsync` throw, and `RemoveNetworkAsync` throws `OperationCanceledException` for a cancelled token. `Events` holds both in order as `start <name>` and `remove <name>`, together with `create-network <name>` and `remove-network <name>` for the run networks. `StartedSidecars` lists the `SidecarSpec` of every sidecar it started, and `StartSidecarAsync` adds the event `start-sidecar <name>`. `FailingSidecar`, when set to an alias, makes that sidecar throw `InvalidOperationException`. `HangingSidecar` makes a sidecar wait until its token is cancelled. `SidecarRemovalFailure`, when set, makes `RemoveAsync` throw for the name of a sidecar. A spec with the role `Verifier` is not a scenario. The runtime adds it to `VerifierSpecs` and to `Events` as `start <name>`, and writes nothing into its workspace. `Check(name, passes)` scripts a check with one `ScriptedCheck(ExitCode, Lines)` for each pass, counted per name and with the last one repeating. Its lines are stdout lines. A check that is not scripted exits 0 with `ok <name> (0 s)`. `FailingCheck`, when set to a check name, makes the start of that check throw `InvalidOperationException`. `RemoveAllAsync` and `RemoveAllNetworksAsync` remove nothing and return 0. `BeforeRemoveAll`, when set, runs inside `RemoveAllAsync`, which is the first step of the startup sweep. The runtime guards its lists and dictionaries with one lock, because two queue slots of a worker host test start sandboxes and checks at the same time. The scenario names are a copy of the script, so a new scenario in `fake-claude.sh` needs a case in this
 class. The answers that the script picks by `CADE_RUN_KIND`, for a plan, a sweep and a triage, are no scenarios. `ScriptedRoles`
-plays them from the same files, before the runtime takes a queued scenario. `SweepRunsOutOfTurns`, when set, makes the
+plays them before the runtime takes a queued scenario. It reads the same files, and its verdicts of the triage are a copy
+of those in the script. `SweepRunsOutOfTurns`, when set, makes the
 sweep write no finding, end with the subtype `error_max_turns` and exit with 1, which the script cannot do.
 The line of the prompt that picks a scenario is no scenario either and has no case there.
 
@@ -453,15 +454,15 @@ the agent, so a journey needs no Docker.
 
 `JourneyFixture.StartAsync(agent, night, policy)` in `tests/Cade.Tests/Support/Journeys/JourneyFixture.cs` builds on
 `PipelineFixture`, adds the queue, the intake and the worker loops for the repository `test/sample`, and starts them in a
-`RunningWorker`. The loops poll every second, which the validators of the options would refuse, so the fixture gives the
-options without them. A journey without a night of its own gets one that starts in twelve hours. `NightIn(delay)` gives a
+`RunningWorker`. Every loop but the reaper polls each second. The validators of the intake and the night refuse that, and
+the one of the GitHub adapter demands https, so the fixture gives these three options without them. A journey without a night of its own gets one that starts in twelve hours. `NightIn(delay)` gives a
 night of four hours that starts after the delay, or already started when the delay is negative.
 
 `GitHubStandIn` is a server on a free port of `127.0.0.1` that answers the calls of the GitHub adapter below `/api/v3/`.
 `StandInRepository` holds its issues, pull requests, labels and comments. A test acts on it as a person does, with
 `OpenIssue`, `Comment`, `AddLabel` and `Merge`, which makes a real merge commit in the bare repository. The head of a
-pull request is the commit that the worker pushed there. A request that `StandInRoutes` does not know gets a 501, and
-the next wait of the test then fails and names the request.
+pull request is the commit that the worker pushed there. A request that `StandInRoutes` does not know gets a 501. It
+fails the next wait of the test, or its end when no wait follows, with the name of the request.
 
 - **Wait for a fact on GitHub.** A label, a comment or an issue leaves through the outbox after the task has its new
   state. `WaitForCommentAsync`, `WaitForLabelAsync`, `WaitForPullRequestAsync` and `WaitForItemAsync` poll for it, and
@@ -471,8 +472,9 @@ the next wait of the test then fails and names the request.
 - **Let the owner comment through `OwnerComments`.** It moves the clock by two seconds first, because the id of a run
   holds the second of its start.
 
-The stand-in differs from GitHub. It has no rate limit, no second page and no permissions, every item belongs to the
-user of the token, and only the words `Closes #<number>` close an issue at a merge.
+The stand-in differs from GitHub. Its times hold fractions of a second, where GitHub sends whole seconds. It has no rate
+limit, no second page and no permissions, and the reviews and review comments of a pull request are always empty. Every
+item belongs to the user of the token, and only the words `Closes #<number>` close an issue at a merge.
 
 ### Trial of a day
 
