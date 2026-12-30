@@ -9,6 +9,8 @@ internal static class ScriptedRoles
 {
     public const string Plan = "plan";
 
-    public static string? ScenarioFor(SandboxSpec spec) =>
-        spec.Command.Environment.GetValueOrDefault(SandboxLayout.RunKindVariable) == Plan ? Plan : null;
+    public static string? ScenarioFor(SandboxSpec spec) => KindOf(spec) == Plan ? Plan : null;
+
+    public static string? KindOf(SandboxSpec spec) =>
+        spec.Command.Environment.GetValueOrDefault(SandboxLayout.RunKindVariable);
 }

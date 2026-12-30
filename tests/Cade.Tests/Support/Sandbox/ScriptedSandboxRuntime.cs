@@ -132,6 +132,9 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
                 File.WriteAllText(Path.Combine(WorkspaceOf(spec), "a.txt"), "a\n");
                 File.WriteAllText(Path.Combine(WorkspaceOf(spec), "b.txt"), "b\n");
                 break;
+            case "many":
+                WriteManyFiles(spec);
+                break;
             case "delete-test":
                 File.Delete(Path.Combine(WorkspaceOf(spec), "tests", "a.test"));
                 break;
@@ -349,7 +352,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             "question" or "question-with-change" or "question-secret" or "question-long" or "question-marker"
                 or "question-token" => 0L,
             "review-approve" or "review-changes" or "review-findings" or "review-none" or "review-leak" => 0L,
-            ScriptedRoles.Plan => 0L,
+            "many" or ScriptedRoles.Plan => 0L,
             _ => 2L,
         };
 
@@ -360,7 +363,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
                 => Lines("success.jsonl"),
             "workflow" or "workflow-with-token" or "workflow-with-marker" or "fix-adds-workflow"
                 => Lines("success.jsonl"),
-            "lock-change" or "lock-broken" or "lock-and-big-migration" => Lines("success.jsonl"),
+            "lock-change" or "lock-broken" or "lock-and-big-migration" or "many" => Lines("success.jsonl"),
             "document" or "document-hostile" or "document-token" or "document-large" or "document-other-kind" or "document-link"
                 => Lines("success.jsonl"),
             "question" or "question-with-change" or "question-secret" or "question-long" or "question-marker" or "question-token"
@@ -418,6 +421,16 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
         var path = Path.Combine(WorkspaceOf(spec), relativePath);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, text);
+    }
+
+    // One file over the size limit of the sample project. The kind makes a fix round change them again.
+    private static void WriteManyFiles(SandboxSpec spec)
+    {
+        foreach (var number in Enumerable.Range(1, 7))
+        {
+            var file = string.Create(CultureInfo.InvariantCulture, $"fake-change-{number}.txt");
+            WriteFile(spec, file, $"changed by the fake agent in {ScriptedRoles.KindOf(spec)} run\n");
+        }
     }
 
     private static void WriteWorkflow(SandboxSpec spec, string text) => File.WriteAllText(WorkflowPath(spec), text);
