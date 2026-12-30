@@ -1,0 +1,64 @@
+using System.Collections.Concurrent;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Cade.Tests.Support.GitHub;
+
+internal sealed class GitHubStandIn : IAsyncDisposable
+{
+    private readonly WebApplication _app;
+    private readonly ConcurrentQueue<string> _problems;
+
+    private GitHubStandIn(WebApplication app, StandInRepository repository, ConcurrentQueue<string> problems)
+    {
+        _app = app;
+        _problems = problems;
+        Repository = repository;
+        BaseAddress = new Uri(app.Urls.Single());
+    }
+
+    public StandInRepository Repository { get; }
+
+    public Uri BaseAddress { get; }
+
+    // A request that the stand-in does not know or could not answer.
+    public IReadOnlyCollection<string> Problems => _problems;
+
+    public static async Task<GitHubStandIn> StartAsync(TempRepo remote, CancellationToken ct)
+    {
+        var repository = new StandInRepository(remote);
+        var problems = new ConcurrentQueue<string>();
+        var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
+        builder.WebHost.UseKestrelCore().UseUrls("http://127.0.0.1:0");
+        builder.Services.AddRoutingCore();
+        var app = builder.Build();
+        app.Use((context, next) => AnswerAsync(context, next, problems));
+        new StandInRoutes(repository).MapTo(app);
+        app.MapFallback("{*path}", () => Results.StatusCode(StatusCodes.Status501NotImplemented));
+        await app.StartAsync(ct);
+        return new GitHubStandIn(app, repository, problems);
+    }
+
+    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+
+    private static async Task AnswerAsync(HttpContext context, RequestDelegate next, ConcurrentQueue<string> problems)
+    {
+        var request = $"{context.Request.Method} {context.Request.Path}{context.Request.QueryString}";
+        try
+        {
+            await next(context);
+        }
+        catch (Exception exception) when (!context.RequestAborted.IsCancellationRequested)
+        {
+            problems.Enqueue($"{request} failed with {exception.Message}");
+            throw;
+        }
+
+        if (context.Response.StatusCode is >= 400 and not StatusCodes.Status404NotFound)
+        {
+            problems.Enqueue($"{request} was answered with {context.Response.StatusCode}");
+        }
+    }
+}
