@@ -74,9 +74,14 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
 
     public string? LeakedSecret { get; set; }
 
+    public bool SweepRunsOutOfTurns { get; init; }
+
     public Func<Task>? BeforeRemoveAll { get; init; }
 
     public Task FirstLineSent => _firstLineSent.Task;
+
+    internal static string FakeClaudeFile(string file) =>
+        Path.Combine(RepositoryRoot.Path, "tests", "Cade.Tests", "FakeClaude", file);
 
     public Task<SandboxImage> ResolveImageAsync(ImageReference image, CancellationToken ct) =>
         Task.FromResult(new SandboxImage(image, "sha256:scripted"));
@@ -131,6 +136,12 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             case "two-files":
                 File.WriteAllText(Path.Combine(WorkspaceOf(spec), "a.txt"), "a\n");
                 File.WriteAllText(Path.Combine(WorkspaceOf(spec), "b.txt"), "b\n");
+                break;
+            case "many":
+                WriteManyFiles(spec);
+                break;
+            case ScriptedRoles.Sweep:
+                ScriptedRoles.WriteFindings(spec);
                 break;
             case "delete-test":
                 File.Delete(Path.Combine(WorkspaceOf(spec), "tests", "a.test"));
@@ -336,10 +347,18 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
         }
     }
 
+    private SandboxSpec SpecOf(SandboxName name)
+    {
+        lock (_gate)
+        {
+            return _startedSpecs.Last(spec => spec.Name == name);
+        }
+    }
+
     private static long ExitCodeOf(string scenario) =>
         scenario switch
         {
-            "fail" or "failed-question" => 1L,
+            "fail" or "failed-question" or ScriptedRoles.SweepOutOfTurns => 1L,
             "success" or "slow" or "nochange" or "leak" or "hang" or "fix-success" or "two-files" or "delete-test"
                 or "binary-pending" => 0L,
             "workflow" or "workflow-with-token" or "workflow-with-marker" or "fix-adds-workflow" => 0L,
@@ -349,6 +368,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             "question" or "question-with-change" or "question-secret" or "question-long" or "question-marker"
                 or "question-token" => 0L,
             "review-approve" or "review-changes" or "review-findings" or "review-none" or "review-leak" => 0L,
+            "many" or ScriptedRoles.Plan or ScriptedRoles.Sweep or ScriptedRoles.Triage => 0L,
             _ => 2L,
         };
 
@@ -359,7 +379,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
                 => Lines("success.jsonl"),
             "workflow" or "workflow-with-token" or "workflow-with-marker" or "fix-adds-workflow"
                 => Lines("success.jsonl"),
-            "lock-change" or "lock-broken" or "lock-and-big-migration" => Lines("success.jsonl"),
+            "lock-change" or "lock-broken" or "lock-and-big-migration" or "many" => Lines("success.jsonl"),
             "document" or "document-hostile" or "document-token" or "document-large" or "document-other-kind" or "document-link"
                 => Lines("success.jsonl"),
             "question" or "question-with-change" or "question-secret" or "question-long" or "question-marker" or "question-token"
@@ -370,11 +390,20 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             "fail" => Lines("failure.jsonl"),
             "review-approve" or "review-changes" or "review-findings" or "review-none" => Lines(scenario + ".jsonl"),
             "review-leak" => LeakingReview(),
+            ScriptedRoles.Plan => Lines("plan-split.jsonl"),
+            ScriptedRoles.Sweep => Lines("success.jsonl"),
+            ScriptedRoles.SweepOutOfTurns => FromAgent(ScriptedRoles.SweepOutOfTurnsLines()),
+            ScriptedRoles.Triage => FromAgent(ScriptedRoles.TriageLines(SpecOf(name).Command.Arguments[2])),
             _ => [new OutputLine(OutputChannel.StdErr, $"unknown scenario: {scenario}")],
         };
 
     private string NextScenario(SandboxSpec spec)
     {
+        if (ScriptedRoles.ScenarioFor(spec) is { } role)
+        {
+            return role == ScriptedRoles.Sweep && SweepRunsOutOfTurns ? ScriptedRoles.SweepOutOfTurns : role;
+        }
+
         if (spec.Command.Arguments.Contains("--json-schema"))
         {
             return Pick(_reviewScenarios, _reviewStarts++, DefaultReviewScenario);
@@ -411,6 +440,16 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
         var path = Path.Combine(WorkspaceOf(spec), relativePath);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, text);
+    }
+
+    // One file over the size limit of the sample project. The kind makes a fix round change them again.
+    private static void WriteManyFiles(SandboxSpec spec)
+    {
+        foreach (var number in Enumerable.Range(1, 7))
+        {
+            var file = string.Create(CultureInfo.InvariantCulture, $"fake-change-{number}.txt");
+            WriteFile(spec, file, $"changed by the fake agent in {ScriptedRoles.KindOf(spec)} run\n");
+        }
     }
 
     private static void WriteWorkflow(SandboxSpec spec, string text) => File.WriteAllText(WorkflowPath(spec), text);
@@ -473,12 +512,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
 
     private IEnumerable<OutputLine> SlowLines(SandboxName name)
     {
-        string claudeToken;
-        lock (_gate)
-        {
-            claudeToken = _startedSpecs.Last(spec => spec.Name == name).Command.Environment["CLAUDE_CODE_OAUTH_TOKEN"];
-        }
-
+        var claudeToken = SpecOf(name).Command.Environment["CLAUDE_CODE_OAUTH_TOKEN"];
         return Lines("slow.jsonl").Select(line => line with { Text = FillTokens(line.Text, claudeToken) });
     }
 
@@ -493,9 +527,8 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
                     StringComparison.Ordinal),
             });
 
-    private static IEnumerable<OutputLine> Lines(string file) =>
-        File.ReadLines(FakeClaudeFile(file)).Select(line => new OutputLine(OutputChannel.StdOut, line));
+    private static IEnumerable<OutputLine> Lines(string file) => FromAgent(File.ReadLines(FakeClaudeFile(file)));
 
-    private static string FakeClaudeFile(string file) =>
-        Path.Combine(RepositoryRoot.Path, "tests", "Cade.Tests", "FakeClaude", file);
+    private static IEnumerable<OutputLine> FromAgent(IEnumerable<string> lines) =>
+        lines.Select(line => new OutputLine(OutputChannel.StdOut, line));
 }

@@ -748,7 +748,7 @@ has `src/Cade.Application/Runs/Kinds/Triage/` with `TriageRequest` and `TriagePr
 | The stage or loop that starts the kind, and the transitions it needs | `src/Cade.Application/Tasks/Stages/`, `TaskTransitions` in `src/Cade.Domain/Tasks/Lifecycle/` |
 | Decision action, `DecisionNames`, the `decisions` checks and the reader of the owner's verdict, when the kind proposes | `AutonomyAction` in `src/Cade.Application/Policy/`, `DecisionNames` and `PostgresDeliveryLedger` in `src/Cade.Adapters.Postgres/Delivery/`, `MergeObserver` in `src/Cade.Application/Delivery/` or `FindingVerdicts` in `src/Cade.Application/Intake/FiledIssues/`, a migration |
 | Outbox action types and handlers the kind needs | `OutboxActionType` and `OutboxActionTypeNames` in `src/Cade.Application/Outbox/`, an `IOutboxHandler` in one of its sub-folders, `OutboxPayloadCodec` in `src/Cade.Adapters.Postgres/Outbox/Payloads/` |
-| A case in `fake-claude.sh` that `CADE_RUN_KIND` picks, with an answer file that the `Dockerfile` copies when the answer is fixed | `tests/Cade.Tests/FakeClaude/` |
+| A case in `fake-claude.sh` that `CADE_RUN_KIND` picks, with an answer file that the `Dockerfile` copies when the answer is fixed, and the same answer in `ScriptedRoles` | `tests/Cade.Tests/FakeClaude/`, `tests/Cade.Tests/Support/Sandbox/` |
 | A section in `docs/architecture/agent-run.md`, the glossary rows | `docs/architecture/agent-run.md`, `docs/glossary.md` |
 
 ## Configuration
