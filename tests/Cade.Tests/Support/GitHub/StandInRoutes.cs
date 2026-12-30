@@ -47,8 +47,13 @@ internal sealed class StandInRoutes(StandInRepository repository)
 
     private static IResult Created(object answer) => Results.Json(answer, statusCode: StatusCodes.Status201Created);
 
-    private IEnumerable<object> ListIssues(string? state, string? labels, string? creator)
+    private IEnumerable<object> ListIssues(string? state, string? labels, string? creator, string? since, string? direction)
     {
+        if (since is not null || direction == "desc")
+        {
+            throw new InvalidOperationException("The stand-in for GitHub lists issues oldest first and knows no since.");
+        }
+
         var wanted = labels?.Split(',') ?? [];
         var byOwner = creator is null || creator == StandInAnswers.LoginOf(StandInRepository.Owner);
         return repository.Items
@@ -124,7 +129,13 @@ internal sealed class StandInRoutes(StandInRepository repository)
 
     private async Task<object> ChangePullRequestAsync(int number, HttpRequest request)
     {
-        repository.WriteBody(number, Text(await BodyOf(request), "body"));
+        var body = await BodyOf(request);
+        if (body["body"] is null || body["state"] is not null)
+        {
+            throw new InvalidOperationException("The stand-in for GitHub only changes the text of a pull request.");
+        }
+
+        repository.WriteBody(number, Text(body, "body"));
         return PullRequestAnswer(repository.Item(number));
     }
 

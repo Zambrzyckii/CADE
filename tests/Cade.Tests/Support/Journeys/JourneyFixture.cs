@@ -6,6 +6,7 @@ using Cade.Application.Intake;
 using Cade.Application.Night;
 using Cade.Application.Ports.Repositories;
 using Cade.Worker.Hosting;
+using Cade.Worker.Hosting.Loops;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -15,7 +16,7 @@ namespace Cade.Tests.Support.Journeys;
 
 /// <summary>
 /// One worker with its real loops, a database of its own and a stand-in for GitHub with one repository.
-/// The options are given without their validators, which demand https and refuse a poll of one second.
+/// The options of GitHub, the intake and the night skip their validators, which demand https and slower polls.
 /// </summary>
 [SupportedOSPlatform("linux")]
 internal sealed class JourneyFixture : IAsyncDisposable
@@ -25,14 +26,13 @@ internal sealed class JourneyFixture : IAsyncDisposable
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
 
     private readonly GitHubStandIn _gitHub;
-    private readonly RunningWorker _worker;
     private readonly CapturingLoggerProvider _log;
+    private RunningWorker? _worker;
+    private bool _reported;
 
-    private JourneyFixture(
-        GitHubStandIn gitHub, PipelineFixture pipeline, RunningWorker worker, ShiftedClock clock, CapturingLoggerProvider log)
+    private JourneyFixture(GitHubStandIn gitHub, PipelineFixture pipeline, ShiftedClock clock, CapturingLoggerProvider log)
     {
         _gitHub = gitHub;
-        _worker = worker;
         _log = log;
         Pipeline = pipeline;
         Clock = clock;
@@ -65,7 +65,7 @@ internal sealed class JourneyFixture : IAsyncDisposable
             ApiBaseUrl = gitHub.BaseAddress.ToString(),
             CloneUrlTemplate = scenario.Remote.Path,
         };
-        var pipeline = await PipelineFixture.CreateAsync(scenario, services =>
+        var configure = (IServiceCollection services) =>
         {
             AddWorker(services);
             services.AddLogging(logging => logging.AddProvider(log));
@@ -73,9 +73,29 @@ internal sealed class JourneyFixture : IAsyncDisposable
             services.AddSingleton(Options.Create(gitHubOptions));
             services.AddSingleton(Options.Create(night ?? NightIn(TimeSpan.FromHours(12))));
             services.AddSingleton<IRepositoryHost, GitHubRepositoryHost>();
-        });
-        var worker = await RunningWorker.StartAsync(scenario.Services);
-        return new JourneyFixture(gitHub, pipeline, worker, clock, log);
+        };
+        PipelineFixture pipeline;
+        try
+        {
+            pipeline = await PipelineFixture.CreateAsync(scenario, configure);
+        }
+        catch
+        {
+            await gitHub.DisposeAsync();
+            throw;
+        }
+
+        var journey = new JourneyFixture(gitHub, pipeline, clock, log);
+        try
+        {
+            journey._worker = await RunningWorker.StartAsync(scenario.Services);
+            return journey;
+        }
+        catch
+        {
+            await journey.DisposeAsync();
+            throw;
+        }
     }
 
     // A night of four hours that starts after the given time, or already started when it is negative.
@@ -96,9 +116,7 @@ internal sealed class JourneyFixture : IAsyncDisposable
         WaitUntilAsync(async () => await StateOfAsync(issue) == state, $"The state {state} of issue {issue}");
 
     public Task WaitForCommentAsync(int number, string text) =>
-        WaitForItemAsync(
-            item => item.Number == number && item.Comments.Exists(comment => comment.Body.Contains(text, StringComparison.Ordinal)),
-            $"The comment '{text}' on item {number}");
+        WaitForItemAsync(item => item.Number == number && HasComment(item, text), $"The comment '{text}' on item {number}");
 
     public Task WaitForLabelAsync(int number, string label) =>
         WaitForItemAsync(item => item.Number == number && item.Labels.Contains(label), $"The label {label} on item {number}");
@@ -108,18 +126,28 @@ internal sealed class JourneyFixture : IAsyncDisposable
 
     public async Task<StandInItem> WaitForItemAsync(Func<StandInItem, bool> condition, string what)
     {
-        await WaitUntilAsync(() => Task.FromResult(GitHub.Items.Any(condition)), what);
-        return GitHub.Items.First(condition);
+        StandInItem? found = null;
+        var find = () =>
+        {
+            found = GitHub.Items.FirstOrDefault(condition);
+            return Task.FromResult(found is not null);
+        };
+        await WaitUntilAsync(find, what);
+        return found!;
     }
 
+    // Ends at once when the stand-in could not answer a request or the worker stopped itself.
     public async Task WaitUntilAsync(Func<Task<bool>> condition, string what)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         deadline.CancelAfter(Deadline);
-        while (!await condition())
+        var failure = Pipeline.Scenario.Services.GetRequiredService<WorkerFailure>();
+        while (_gitHub.Problems.Count > 0 || !await condition())
         {
+            failure.ThrowIfRecorded();
             if (deadline.IsCancellationRequested || _gitHub.Problems.Count > 0)
             {
+                _reported = true;
                 Assert.Fail($"{what} did not come.\n{await ReportAsync()}");
             }
 
@@ -135,12 +163,30 @@ internal sealed class JourneyFixture : IAsyncDisposable
 
     public static string SlugOf(int issue) => string.Create(CultureInfo.InvariantCulture, $"sample-issue-{issue}");
 
+    // A request that the stand-in could not answer after the last wait fails the journey here.
     public async ValueTask DisposeAsync()
     {
-        await _worker.DisposeAsync();
-        await Pipeline.DisposeAsync();
-        await _gitHub.DisposeAsync();
+        try
+        {
+            if (_worker is not null)
+            {
+                await _worker.DisposeAsync();
+            }
+        }
+        finally
+        {
+            await _gitHub.DisposeAsync();
+            await Pipeline.DisposeAsync();
+        }
+
+        if (!_reported)
+        {
+            Assert.Empty(_gitHub.Problems);
+        }
     }
+
+    private static bool HasComment(StandInItem item, string text) =>
+        item.Comments.Exists(comment => comment.Body.Contains(text, StringComparison.Ordinal));
 
     private static string TimeOf(DateTimeOffset time) => time.ToString("HH:mm", CultureInfo.InvariantCulture);
 
@@ -169,7 +215,9 @@ internal sealed class JourneyFixture : IAsyncDisposable
     {
         var states = await Pipeline.Strings("select concat_ws(' ', slug, status, status_reason) from tasks order by id");
         var nights = await Pipeline.Strings("select concat_ws(' ', 'night', outcome, reason) from jobs order by id");
-        var warnings = _log.Entries.Where(entry => entry.Level >= LogLevel.Warning).Select(entry => entry.Message);
+        var warnings = _log.Entries
+            .Where(entry => entry.Level >= LogLevel.Warning)
+            .Select(entry => $"{entry.Message} {entry.Exception?.Message}");
         return string.Join('\n', [.. _gitHub.Problems, .. states, .. nights, .. warnings.TakeLast(10)]);
     }
 }
