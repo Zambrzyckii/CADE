@@ -41,7 +41,12 @@ internal sealed class GitHubStandIn : IAsyncDisposable
         return new GitHubStandIn(app, repository, problems);
     }
 
-    public async ValueTask DisposeAsync() => await _app.DisposeAsync();
+    // The stop comes first, because a request that is still running would find its services disposed.
+    public async ValueTask DisposeAsync()
+    {
+        await _app.StopAsync();
+        await _app.DisposeAsync();
+    }
 
     private static async Task AnswerAsync(HttpContext context, RequestDelegate next, ConcurrentQueue<string> problems)
     {

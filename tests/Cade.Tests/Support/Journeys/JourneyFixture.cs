@@ -181,7 +181,7 @@ internal sealed class JourneyFixture : IAsyncDisposable
 
         if (!_reported)
         {
-            Assert.Empty(_gitHub.Problems);
+            Assert.True(_gitHub.Problems.Count == 0, string.Join('\n', _gitHub.Problems));
         }
     }
 
