@@ -16,15 +16,12 @@ public sealed class IssueJourneyTests
         var issue = journey.GitHub.OpenIssue(Title, RunScenario.ValidTask, "agent");
 
         await journey.WaitForStateAsync(issue, "awaiting_answer");
-        await journey.WaitForGitHubAsync(
-            gitHub => gitHub.Item(issue).Comments.Exists(comment => comment.Body.Contains("Which database should the report read from?")),
-            "The question on the issue");
+        await journey.WaitForCommentAsync(issue, "Which database should the report read from?");
         journey.OwnerComments(issue, "The second one.");
         await journey.WaitForStateAsync(issue, "delivered");
 
         Assert.Equal(2, await journey.Pipeline.Scalar<int>("select attempt from tasks"));
-        Assert.Contains("The second one.", string.Join(' ', agent.StartedSpecs[1].Command.Arguments));
-        await journey.WaitForGitHubAsync(gitHub => gitHub.Items.Any(item => item.IsPullRequest), "The pull request");
+        Assert.Contains("The second one.", agent.StartedSpecs[1].Command.Arguments[2]);
         Assert.Single(journey.GitHub.Items, item => item.IsPullRequest);
     }
 }

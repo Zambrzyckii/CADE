@@ -349,6 +349,7 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             "question" or "question-with-change" or "question-secret" or "question-long" or "question-marker"
                 or "question-token" => 0L,
             "review-approve" or "review-changes" or "review-findings" or "review-none" or "review-leak" => 0L,
+            ScriptedRoles.Plan => 0L,
             _ => 2L,
         };
 
@@ -370,11 +371,17 @@ public sealed class ScriptedSandboxRuntime : ISandboxRuntime
             "fail" => Lines("failure.jsonl"),
             "review-approve" or "review-changes" or "review-findings" or "review-none" => Lines(scenario + ".jsonl"),
             "review-leak" => LeakingReview(),
+            ScriptedRoles.Plan => Lines("plan-split.jsonl"),
             _ => [new OutputLine(OutputChannel.StdErr, $"unknown scenario: {scenario}")],
         };
 
     private string NextScenario(SandboxSpec spec)
     {
+        if (ScriptedRoles.ScenarioFor(spec) is { } role)
+        {
+            return role;
+        }
+
         if (spec.Command.Arguments.Contains("--json-schema"))
         {
             return Pick(_reviewScenarios, _reviewStarts++, DefaultReviewScenario);

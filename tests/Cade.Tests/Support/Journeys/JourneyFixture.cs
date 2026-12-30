@@ -95,8 +95,22 @@ internal sealed class JourneyFixture : IAsyncDisposable
     public Task WaitForStateAsync(int issue, string state) =>
         WaitUntilAsync(async () => await StateOfAsync(issue) == state, $"The state {state} of issue {issue}");
 
-    public Task WaitForGitHubAsync(Func<StandInRepository, bool> condition, string what) =>
-        WaitUntilAsync(() => Task.FromResult(condition(GitHub)), what);
+    public Task WaitForCommentAsync(int number, string text) =>
+        WaitForItemAsync(
+            item => item.Number == number && item.Comments.Exists(comment => comment.Body.Contains(text, StringComparison.Ordinal)),
+            $"The comment '{text}' on item {number}");
+
+    public Task WaitForLabelAsync(int number, string label) =>
+        WaitForItemAsync(item => item.Number == number && item.Labels.Contains(label), $"The label {label} on item {number}");
+
+    public Task<StandInItem> WaitForPullRequestAsync(int issue) =>
+        WaitForItemAsync(item => item.Branches?.Head == $"agent/{SlugOf(issue)}", $"The pull request of issue {issue}");
+
+    public async Task<StandInItem> WaitForItemAsync(Func<StandInItem, bool> condition, string what)
+    {
+        await WaitUntilAsync(() => Task.FromResult(GitHub.Items.Any(condition)), what);
+        return GitHub.Items.First(condition);
+    }
 
     public async Task WaitUntilAsync(Func<Task<bool>> condition, string what)
     {
@@ -115,6 +129,9 @@ internal sealed class JourneyFixture : IAsyncDisposable
 
     public Task<string?> StateOfAsync(int issue) =>
         Pipeline.Scalar<string>("select status from tasks where slug = @slug", new { slug = SlugOf(issue) });
+
+    public Task<string?> ReasonOfAsync(int issue) =>
+        Pipeline.Scalar<string>("select status_reason from tasks where slug = @slug", new { slug = SlugOf(issue) });
 
     public static string SlugOf(int issue) => string.Create(CultureInfo.InvariantCulture, $"sample-issue-{issue}");
 
