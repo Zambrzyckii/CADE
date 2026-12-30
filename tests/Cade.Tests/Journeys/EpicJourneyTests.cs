@@ -1,4 +1,5 @@
 using System.Runtime.Versioning;
+using Cade.Application.Tasks.Stages;
 
 namespace Cade.Tests.Journeys;
 
@@ -46,5 +47,27 @@ public sealed class EpicJourneyTests
         Assert.Equal(
             ["merged_as_is", "merged_as_is"],
             await journey.Pipeline.Strings("select decision from decisions where action = 'merge' order by id"));
+    }
+
+    [Fact]
+    public async Task A_split_rejected_twice_needs_a_human()
+    {
+        var agent = new ScriptedSandboxRuntime("success");
+        await using var journey = await JourneyFixture.StartAsync(agent);
+        var epic = journey.GitHub.OpenIssue(Title, Body, "agent");
+        await journey.WaitForStateAsync(epic, "awaiting_decision");
+        journey.OwnerComments(epic, "/reject the split is too fine");
+        await journey.WaitUntilAsync(
+            async () => await journey.Pipeline.Scalar<int>(
+                "select count(*) from tasks where status = 'awaiting_decision' and attempt = 2") == 1,
+            "The second split");
+        journey.OwnerComments(epic, "/reject still too fine");
+        await journey.WaitForStateAsync(epic, "needs_human");
+        await journey.WaitForCommentAsync(epic, PlanTransitions.RejectedTwice);
+        await journey.WaitForLabelAsync(epic, "agent:awaiting-owner");
+
+        Assert.Equal(PlanTransitions.RejectedTwice, await journey.ReasonOfAsync(epic));
+        Assert.Equal(2, agent.StartedSpecs.Count);
+        Assert.Contains("the split is too fine", agent.StartedSpecs[1].Command.Arguments[2]);
     }
 }
