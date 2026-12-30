@@ -1,0 +1,157 @@
+using System.Globalization;
+using System.Runtime.Versioning;
+using Cade.Adapters.GitHub;
+using Cade.Application;
+using Cade.Application.Intake;
+using Cade.Application.Night;
+using Cade.Application.Ports.Repositories;
+using Cade.Worker.Hosting;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace Cade.Tests.Support.Journeys;
+
+/// <summary>
+/// One worker with its real loops, a database of its own and a stand-in for GitHub with one repository.
+/// The options are given without their validators, which demand https and refuse a poll of one second.
+/// </summary>
+[SupportedOSPlatform("linux")]
+internal sealed class JourneyFixture : IAsyncDisposable
+{
+    private const string SweepSkill = "Sample sweep rules.\n";
+
+    private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
+
+    private readonly GitHubStandIn _gitHub;
+    private readonly RunningWorker _worker;
+    private readonly CapturingLoggerProvider _log;
+
+    private JourneyFixture(
+        GitHubStandIn gitHub, PipelineFixture pipeline, RunningWorker worker, ShiftedClock clock, CapturingLoggerProvider log)
+    {
+        _gitHub = gitHub;
+        _worker = worker;
+        _log = log;
+        Pipeline = pipeline;
+        Clock = clock;
+    }
+
+    public StandInRepository GitHub => _gitHub.Repository;
+
+    public ShiftedClock Clock { get; }
+
+    public PipelineFixture Pipeline { get; }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    // Without a night of its own a journey gets one that starts in twelve hours, so none runs.
+    public static async Task<JourneyFixture> StartAsync(
+        ScriptedSandboxRuntime agent, NightOptions? night = null, string? policy = null)
+    {
+        var scenario = RunScenario.InProcess()
+            .WithRuntime(agent)
+            .WithHarnessFile("projects/sample/sweep-skill.md", SweepSkill);
+        if (policy is not null)
+        {
+            scenario.WithHarnessFile("projects/sample/policy.json", policy);
+        }
+
+        var (clock, log) = (new ShiftedClock(), new CapturingLoggerProvider());
+        var gitHub = await GitHubStandIn.StartAsync(scenario.Remote, Ct);
+        var gitHubOptions = new GitHubOptions
+        {
+            ApiBaseUrl = gitHub.BaseAddress.ToString(),
+            CloneUrlTemplate = scenario.Remote.Path,
+        };
+        var pipeline = await PipelineFixture.CreateAsync(scenario, services =>
+        {
+            AddWorker(services);
+            services.AddLogging(logging => logging.AddProvider(log));
+            services.AddSingleton<TimeProvider>(clock);
+            services.AddSingleton(Options.Create(gitHubOptions));
+            services.AddSingleton(Options.Create(night ?? NightIn(TimeSpan.FromHours(12))));
+            services.AddSingleton<IRepositoryHost, GitHubRepositoryHost>();
+        });
+        var worker = await RunningWorker.StartAsync(scenario.Services);
+        return new JourneyFixture(gitHub, pipeline, worker, clock, log);
+    }
+
+    // A night of four hours that starts after the given time, or already started when it is negative.
+    public static NightOptions NightIn(TimeSpan delay)
+    {
+        var start = DateTimeOffset.UtcNow + delay;
+        return new NightOptions { WindowStart = TimeOf(start), WindowEnd = TimeOf(start.AddHours(4)), PollSeconds = 1 };
+    }
+
+    // The id of a run holds the second of its start, so the attempt that the comment starts needs a later second.
+    public void OwnerComments(int number, string text)
+    {
+        Clock.Advance(TimeSpan.FromSeconds(2));
+        GitHub.Comment(number, text);
+    }
+
+    public Task WaitForStateAsync(int issue, string state) =>
+        WaitUntilAsync(async () => await StateOfAsync(issue) == state, $"The state {state} of issue {issue}");
+
+    public Task WaitForGitHubAsync(Func<StandInRepository, bool> condition, string what) =>
+        WaitUntilAsync(() => Task.FromResult(condition(GitHub)), what);
+
+    public async Task WaitUntilAsync(Func<Task<bool>> condition, string what)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        deadline.CancelAfter(Deadline);
+        while (!await condition())
+        {
+            if (deadline.IsCancellationRequested || _gitHub.Problems.Count > 0)
+            {
+                Assert.Fail($"{what} did not come.\n{await ReportAsync()}");
+            }
+
+            await Task.Delay(100, Ct);
+        }
+    }
+
+    public Task<string?> StateOfAsync(int issue) =>
+        Pipeline.Scalar<string>("select status from tasks where slug = @slug", new { slug = SlugOf(issue) });
+
+    public static string SlugOf(int issue) => string.Create(CultureInfo.InvariantCulture, $"sample-issue-{issue}");
+
+    public async ValueTask DisposeAsync()
+    {
+        await _worker.DisposeAsync();
+        await Pipeline.DisposeAsync();
+        await _gitHub.DisposeAsync();
+    }
+
+    private static string TimeOf(DateTimeOffset time) => time.ToString("HH:mm", CultureInfo.InvariantCulture);
+
+    private static void AddWorker(IServiceCollection services)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Cade:Queue:Concurrency"] = "1",
+                ["Cade:Queue:PollSeconds"] = "1",
+                ["Cade:Queue:MergePollSeconds"] = "1",
+                ["Cade:Delivery:ExternalReviewWindowMinutes"] = "1",
+                ["Cade:Intake:PollSeconds"] = "1",
+                ["Cade:Intake:Repositories:0:Repository"] = StandInRepository.FullName,
+            })
+            .Build();
+        services.AddCadeQueue(configuration).AddCadeIntake(configuration).AddWorkerLoops(configuration).AddMirrorLock();
+        services.AddSingleton(Options.Create(IntakeOf(configuration)));
+    }
+
+    private static IntakeOptions IntakeOf(IConfiguration configuration) =>
+        configuration.GetRequiredSection(IntakeOptions.SectionName).Get<IntakeOptions>()
+            ?? throw new InvalidOperationException("The settings of the journey list no repository.");
+
+    private async Task<string> ReportAsync()
+    {
+        var states = await Pipeline.Strings("select concat_ws(' ', slug, status, status_reason) from tasks order by id");
+        var warnings = _log.Entries.Where(entry => entry.Level >= LogLevel.Warning).Select(entry => entry.Message);
+        return string.Join('\n', [.. _gitHub.Problems, .. states, .. warnings.TakeLast(10)]);
+    }
+}
