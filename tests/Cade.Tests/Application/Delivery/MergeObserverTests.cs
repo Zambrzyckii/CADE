@@ -411,6 +411,7 @@ public sealed class MergeObserverTests : IAsyncLifetime
         await _observer.ObserveOnceAsync(Ct);
 
         Assert.Equal("true,3", await Scalar("select started::text || ',' || jsonb_array_length(texts) from review_rounds"));
+        Assert.Equal(second, _host.LastCommentsSince);
     }
 
     private async Task<TaskKey> DeliveredIssueTaskAsync()

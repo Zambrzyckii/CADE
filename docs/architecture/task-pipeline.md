@@ -635,13 +635,13 @@ the comment, because the merge observer reads a finished pull request no more an
 
 The owner's `/fix` goes before the round. A round moves `state_since`, and the issue poller never applies a comment from
 before that second. So `ReviewRounds` first looks at the comments it listed for a `/fix` that waits. It is a comment of
-the user of CADE's token, not older than `ListeningStart.Of` of `state_since`, as for the poller. `CommandMarker.OwnerText`
-gives its text and `OwnerComment.Parse` reads it as a `FixComment`. That is a `/fix` that the owner typed, or one that the outbox posted for him in the attempt of the
-task, see [Outbox](outbox.md#idempotency-keys). One written after the end of the window counts too. When there is one, the
-window stays unread in this pass, with no row and one log line. The poller applies the `/fix` on its next pass, and the
-window opens again at the next delivery. This holds for an issue task only, because the poller reads no comments of a file
-task. `ReviewWindow.ListensToOwner` says which it is. The host is asked for the user of the token only when a comment is a
-`/fix`.
+the user of CADE's token, not older than `ListeningStart.Of` of `state_since`, as for the poller.
+`CommandMarker.OwnerText` gives its text and `OwnerComment.Parse` reads it as a `FixComment`. That is a `/fix` that the
+owner typed, or one that the outbox posted for him in the attempt of the task, see [Outbox](outbox.md#idempotency-keys).
+One written after the end of the window counts too. When there is one, the window stays unread in this pass, with no row
+and one log line. The poller applies the `/fix` on its next pass, and the window opens again at the next delivery. This
+holds for an issue task only, because the poller reads no comments of a file task. `ReviewWindow.ListensToOwner` says
+which it is. The host is asked for the user of the token only when a comment is a `/fix`.
 
 A command that still waits in the outbox may not be on GitHub yet, so `ReviewRounds` could miss it. `ClosedReviewWindowsAsync`
 therefore lists no window while a `post_command` action of the task's attempt is `pending`, whatever the command says.

@@ -554,8 +554,8 @@ and the outbox claim set with
 GitHub cuts the time of a comment down to the second, while `state_since` keeps the fraction. Compared as they are, a
 comment written 0.4 seconds after the change would look older than the change. So `ListeningStart.Of` cuts `state_since`
 down to the second too, and a comment of that second counts. A comment written in the same second just before the change
-counts as well, because the two cannot be told apart. CADE replies to a comment that it applies, while a dropped one would
-vanish without a word. `ReviewRounds` uses the same start, see
+counts as well, because the two cannot be told apart. CADE replies to a comment that it applies, while a dropped one
+would vanish without a word. `ReviewRounds` uses the same start, see
 [Task pipeline](task-pipeline.md#the-external-review-round).
 
 The host filters the list on the update time of a comment, not on its creation time. So a comment that was written long
@@ -564,11 +564,11 @@ An edit of a comment that was applied returns the same comment id, which the iss
 acts at most once.
 
 The one minute in the list request is a margin for the other direction. It lets the list include a comment that the host
-dated shortly before `state_since`. It does not change the creation check. The two clocks that the check
-compares are the clock of the database server, which sets `state_since`, and the clock of GitHub, which dates the
-comment. A server clock ahead of GitHub's dates `state_since` too late, so an answer written within that lead after the
-state change can have a creation time before the second of `state_since`. The poller treats it as older and never applies
-it, and the owner has to write it again. So the server runs with NTP time.
+dated shortly before `state_since`. It does not change the creation check. The two clocks that the check compares are
+the clock of the database server, which sets `state_since`, and the clock of GitHub, which dates the comment. A server
+clock ahead of GitHub's dates `state_since` too late, so an answer written within that lead after the state change can
+have a creation time before the second of `state_since`. The poller treats it as older and never applies it, and the
+owner has to write it again. So the server runs with NTP time.
 
 ### Issues CADE creates
 
