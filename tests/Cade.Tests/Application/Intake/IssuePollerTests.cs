@@ -693,17 +693,20 @@ public sealed class IssuePollerTests : IAsyncLifetime
         Assert.Equal(1, _fixture.Scenario.Host.Calls("ListCommentsAsync"));
     }
 
-    [Fact]
-    public async Task Comment_created_at_the_state_change_is_not_an_answer()
+    // GitHub cuts the time of a comment down to the second, and the database keeps the fraction of the state.
+    [Theory]
+    [InlineData(-1, "needs_human", 0)]
+    [InlineData(0, "queued", 1)]
+    public async Task Comment_counts_from_the_second_of_the_state_change(int secondsAfter, string status, int commands)
     {
         await WaitingAsync("needs_human");
-        _fixture.Scenario.Host.AddComment(5, Comment(11, "/retry now", minutesAfter: 0));
+        await SetTaskAsync("needs_human", stateSince: "2026-12-14 10:00:00.4+00");
+        _fixture.Scenario.Host.AddComment(5, Comment(11, "/retry now", minutesAfter: secondsAfter / 60.0));
 
         await PollerFor(Sample).PollOnceAsync(Ct);
 
-        Assert.Equal("needs_human", await _fixture.Scalar<string>("select status from tasks"));
-        Assert.Equal(0, await _fixture.Scalar<int>("select count(*) from owner_commands"));
-        Assert.Empty(await CommandKeysAsync());
+        Assert.Equal(status, await _fixture.Scalar<string>("select status from tasks"));
+        Assert.Equal(commands, await _fixture.Scalar<int>("select count(*) from owner_commands"));
     }
 
     [Fact]

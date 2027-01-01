@@ -395,6 +395,24 @@ public sealed class MergeObserverTests : IAsyncLifetime
         Assert.Empty(await ActionsAsync());
     }
 
+    // The state begins at a fraction of a second and the texts carry the second alone, as GitHub dates them.
+    [Fact]
+    public async Task Review_texts_from_the_second_of_the_delivery_start_a_round()
+    {
+        await DeliveredAsync("task-a", 1);
+        var second = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.AddMinutes(-20).ToUnixTimeSeconds());
+        await SetStateAsync("task-a", "delivered", 1, second.AddSeconds(0.4).ToString("O", CultureInfo.InvariantCulture));
+        _host.SetState(1, OpenWith(AgentLabels.AwaitingOwner));
+        var author = new HostUser(ListedReviewer, "reviewer");
+        _host.AddComment(1, new IssueCommentSnapshot(1, author, "Rename it.", second));
+        _host.AddReview(1, new ReviewSnapshot(2, author, "Rename it.", ReviewState.ChangesRequested, second));
+        _host.AddReviewComment(1, new ReviewCommentSnapshot(3, author, "Rename it.", "src/Sample.cs", second));
+
+        await _observer.ObserveOnceAsync(Ct);
+
+        Assert.Equal("true,3", await Scalar("select started::text || ',' || jsonb_array_length(texts) from review_rounds"));
+    }
+
     private async Task<TaskKey> DeliveredIssueTaskAsync()
     {
         var slug = IssueTaskIds.For("sample", 5);
@@ -424,6 +442,19 @@ public sealed class MergeObserverTests : IAsyncLifetime
     {
         await DeliveredIssueTaskAsync();
         OwnerWritesOnThePullRequest("/fix rename the field");
+
+        await _observer.ObserveOnceAsync(Ct);
+
+        await AssertWindowLeftForAFixAsync();
+    }
+
+    [Fact]
+    public async Task A_fix_from_the_second_of_the_delivery_holds_the_window()
+    {
+        await DeliveredIssueTaskAsync();
+        var second = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.AddMinutes(-20).ToUnixTimeSeconds());
+        await Scalar("update tasks set state_since = @since", new { since = second.AddSeconds(0.4) });
+        _host.AddComment(1, new IssueCommentSnapshot(1, _host.TokenUser, "/fix rename the field", second));
 
         await _observer.ObserveOnceAsync(Ct);
 

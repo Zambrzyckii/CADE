@@ -51,7 +51,7 @@ public sealed class OwnerCommands(
             return null;
         }
 
-        if (comment.CreatedAt <= task.StateSince)
+        if (comment.CreatedAt < ListeningStart.Of(task.StateSince))
         {
             return null;
         }
