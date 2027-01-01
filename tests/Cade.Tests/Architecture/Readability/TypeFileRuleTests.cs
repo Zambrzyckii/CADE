@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace Cade.Tests.Architecture.Readability;
 
-public sealed partial class TypeFileRuleTests
+public partial class TypeFileRuleTests
 {
     private static readonly string[] GeneratedMarks =
     [
@@ -12,10 +12,14 @@ public sealed partial class TypeFileRuleTests
         "Microsoft.CodeAnalysis.EmbeddedAttribute",
     ];
 
+    // These rules read compiled types, so the end-to-end tests run them again for the assembly that only they can load.
+    protected virtual IReadOnlyList<string> Projects { get; } =
+        [.. SourceFiles.Projects.Where(project => project != SourceFiles.EndToEndTests)];
+
     [Fact]
     public void Every_type_has_a_file_named_for_it()
     {
-        var offenders = SourceFiles.Projects.SelectMany(FileOffendersOf).ToList();
+        var offenders = Projects.SelectMany(FileOffendersOf).ToList();
 
         Assert.True(
             offenders.Count == 0,
@@ -25,7 +29,7 @@ public sealed partial class TypeFileRuleTests
     [Fact]
     public void A_type_is_nested_only_as_a_case_of_a_closed_hierarchy()
     {
-        var offenders = SourceFiles.Projects
+        var offenders = Projects
             .SelectMany(project => WrittenTypesOf(project)
                 .Where(type => type.IsNested && !IsCaseOfClosedHierarchy(type))
                 .Select(type => $"{project}: {type.FullName}"))

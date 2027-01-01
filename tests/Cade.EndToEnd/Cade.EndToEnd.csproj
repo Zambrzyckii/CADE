@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Cade.EndToEnd</RootNamespace>
+    <TestingPlatformCommandLineArguments>--ignore-exit-code 8</TestingPlatformCommandLineArguments>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="Cade.EndToEnd.Support" />
+    <Using Include="Cade.Tests.Support.Containers" />
+    <Using Include="Cade.Tests.Support.Database" />
+    <Using Include="Cade.Tests.Support.FileSystem" />
+    <Using Include="Cade.Tests.Support.GitHub" />
+    <Using Include="Cade.Tests.Support.RunScenarios" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Cade.Tests/Cade.Tests.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+</Project>

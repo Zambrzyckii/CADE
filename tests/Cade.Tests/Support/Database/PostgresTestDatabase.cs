@@ -25,6 +25,9 @@ public sealed class PostgresTestDatabase : IAsyncDisposable
         _secrets = secrets;
     }
 
+    // The file with the password of the server, whether it exists or not.
+    public static string PasswordFile => FindPasswordFile();
+
     public NpgsqlDataSource DataSource { get; }
 
     public string DatabaseName { get; }
@@ -70,19 +73,23 @@ public sealed class PostgresTestDatabase : IAsyncDisposable
         await RunOnServerAsync(_secrets, $"drop database {DatabaseName} with (force)");
     }
 
-    private static SecretSet LoadPassword()
+    private static string FindPasswordFile()
     {
         var environment = Environment.GetEnvironmentVariables()
             .Cast<DictionaryEntry>()
             .ToDictionary(entry => (string)entry.Key, entry => (string?)entry.Value);
-        var file = StorageLayout.Resolve(new StorageOptions(), environment).PostgresEnvFile;
-        if (!File.Exists(file))
+        return StorageLayout.Resolve(new StorageOptions(), environment).PostgresEnvFile;
+    }
+
+    private static SecretSet LoadPassword()
+    {
+        if (!File.Exists(PasswordFile))
         {
             throw new InvalidOperationException(
-                $"The database password file '{file}' does not exist. Create it as described in docs/operations/setup.md, section \"Database\".");
+                $"The database password file '{PasswordFile}' does not exist. Create it as described in docs/operations/setup.md, section \"Database\".");
         }
 
-        return new SecretsFileStore(file, [new RequiredSecret(PostgresSecretKeys.Password)]).Read();
+        return new SecretsFileStore(PasswordFile, [new RequiredSecret(PostgresSecretKeys.Password)]).Read();
     }
 
     private static async Task RunOnServerAsync(SecretSet secrets, string sql)

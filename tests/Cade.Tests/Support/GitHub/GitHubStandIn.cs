@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
+using System.Net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Cade.Tests.Support.GitHub;
@@ -26,12 +28,18 @@ internal sealed class GitHubStandIn : IAsyncDisposable
     // A request that the stand-in does not know or could not answer.
     public IReadOnlyCollection<string> Problems => _problems;
 
-    public static async Task<GitHubStandIn> StartAsync(TempRepo remote, CancellationToken ct)
+    public static Task<GitHubStandIn> StartAsync(TempRepo remote, CancellationToken ct) => StartAsync(remote, _ => { }, ct);
+
+    // Answers over https, which the settings of the worker demand.
+    public static Task<GitHubStandIn> StartAsync(TempRepo remote, TestCertificate certificate, CancellationToken ct) =>
+        StartAsync(remote, listen => listen.UseHttps(certificate.Value), ct);
+
+    private static async Task<GitHubStandIn> StartAsync(TempRepo remote, Action<ListenOptions> secure, CancellationToken ct)
     {
         var repository = new StandInRepository(remote);
         var problems = new ConcurrentQueue<string>();
         var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
-        builder.WebHost.UseKestrelCore().UseUrls("http://127.0.0.1:0");
+        builder.WebHost.UseKestrelCore().ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0, secure));
         builder.Services.AddRoutingCore();
         var app = builder.Build();
         app.Use((context, next) => AnswerAsync(context, next, problems));

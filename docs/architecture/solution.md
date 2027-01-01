@@ -2,7 +2,7 @@
 
 ## Purpose
 
-CADE is built from eleven projects under `src/` and one test project. `Cade.Domain` holds the language of CADE and
+CADE is built from eleven projects under `src/` and two test projects. `Cade.Domain` holds the language of CADE and
 references nothing. `Cade.Application` holds the core and references the domain. Seven adapter projects each wrap one
 technology. `Cade.Worker` and `Cade.Panel` are the applications, each a process of its own that references the core and
 the adapters it needs. The split keeps each technology in one place and lets a test check the dependency rules instead
@@ -178,6 +178,7 @@ flowchart LR
     A --> D[Cade.Domain]
     T[Cade.Tests] --> W
     T --> P
+    E[Cade.EndToEnd] --> T
 ```
 
 | Project | May reference | Packages it declares |
@@ -202,7 +203,8 @@ These rules follow from the table.
 - Only an application that runs as a process of its own references adapters, which are `Cade.Worker` and `Cade.Panel`.
 - Docker.DotNet, LibGit2Sharp, Octokit, Npgsql, Dapper, OpenTelemetry and Confluent.Kafka each live in exactly one project.
 
-`Cade.slnx` lists every project of this table and `tests/Cade.Tests/Cade.Tests.csproj`.
+`Cade.slnx` lists every project of this table and the two test projects, `tests/Cade.Tests/Cade.Tests.csproj` and
+`tests/Cade.EndToEnd/Cade.EndToEnd.csproj`.
 
 ### Package versions
 
@@ -227,7 +229,7 @@ comment on every public member. Two rules are turned off in `.editorconfig`, eac
 
 `Directory.Build.props` gives every project except `Cade.Tests` one `InternalsVisibleTo` entry, for `Cade.Tests`. It lets
 the tests reach `internal` types. `Cade.Worker` and `Cade.Panel` have no entry, so they cannot construct an adapter
-class and use the module extensions instead.
+class and use the module extensions instead. `Cade.Tests` has an entry for `Cade.EndToEnd`, which uses its helpers.
 
 ## Tests
 

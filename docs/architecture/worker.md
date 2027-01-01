@@ -437,6 +437,7 @@ The tests of the queue are in `tests/Cade.Tests/Application/Queue/`, those of th
 `tests/Cade.Tests/Worker/`. The tests of the keeper, the startup sweep, the merge observer, the worker host and the
 commands need `cade-postgres` and carry the trait `Postgres`. The tests of the loop registration and of the polling
 services need no database. The worker host tests build a host on the services of `PipelineFixture` with no intake
-repository, and the sandbox runtime is faked by `SpyRuntime` or `ScriptedSandboxRuntime`. No test calls
-`RemoveAllAsync` of `DockerSandboxRuntime`, because it would remove the sandboxes of tests that run in parallel.
+repository, and the sandbox runtime is faked by `SpyRuntime` or `ScriptedSandboxRuntime`. No test of `Cade.Tests` calls
+`RemoveAllAsync` of `DockerSandboxRuntime`, because it would remove the sandboxes of tests that run in parallel. Only
+the test of [the worker program](testing.md#the-worker-program) lets a worker sweep the host, and it runs alone.
 [Testing](testing.md) says how to run them.

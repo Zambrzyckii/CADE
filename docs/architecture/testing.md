@@ -2,8 +2,8 @@
 
 ## Purpose
 
-This page describes how the tests of `tests/Cade.Tests` are organized, how to run a part of them and what the
-Docker tests need on the machine.
+This page describes how the tests of `tests/Cade.Tests` and `tests/Cade.EndToEnd` are organized, how to run a part of
+them and what the Docker tests need on the machine.
 
 ## How it works
 
@@ -15,6 +15,9 @@ Below such a folder a test lies in the folder of the type it tests, so `Applicat
 class uses has a file of its own beside that class, or in a sub-folder when the class has many
 (`Application/Intake/IntakeJobs`, `Application/Tasks/ScriptedStages` and `Application/Tasks/FailingPorts`). `Support`
 holds the helpers that several test classes share, in one folder for each concern.
+`tests/Cade.EndToEnd` is a second project of the same kind. It starts a program of CADE as a process of its own, see
+[The worker program](#the-worker-program). It references `Cade.Tests` for the helpers in `Support`.
+
 `Architecture` tests no project code, `Shared` tests files that two parts of the repository must agree on, and
 `Journeys` tests the worker as a whole.
 
@@ -65,11 +68,13 @@ dotnet test --filter-namespace "Cade.Tests.Adapters.Docker"
 dotnet test --filter-trait "Category=Docker"
 dotnet test --filter-trait "Category=Postgres"
 dotnet test --filter-not-trait "Category=Docker"
+dotnet test --project tests/Cade.EndToEnd/Cade.EndToEnd.csproj --explicit on
 ```
 
-The first runs everything, the second the tests of one folder, the third only the Docker tests, the fourth only the
-Postgres tests and the fifth everything except the Docker tests. The `--filter-*` options belong to xUnit v3 on
-Microsoft.Testing.Platform. The VSTest option `--filter` is not used.
+The first runs everything but the test of the worker program, the second the tests of one folder, the third only the
+Docker tests, the fourth only the Postgres tests, the fifth everything except the Docker tests and the sixth the test of
+[the worker program](#the-worker-program). The first four start containers, so the sixth must not run beside them. The
+`--filter-*` options belong to xUnit v3 on Microsoft.Testing.Platform. The VSTest option `--filter` is not used.
 
 ### What the Docker tests need
 
@@ -138,6 +143,7 @@ pulls the image when it is missing, and `scripts/build-test-images.sh` also pull
 | `PipelineFixture` | The driver of the task pipeline tests, see [Task pipeline](#task-pipeline) |
 | `PanelFixture` | A panel started as `Program.cs` starts it, on a free port with a fresh `PostgresTestDatabase`, a secrets file path that does not exist, a client folder with an `index.html` and a script, and settings that would move the listener. `Client` is an `HttpClient` on the panel, `ClientRoot` the client folder and `Database` the trial database, see [Panel](panel.md#tests) |
 | `JourneyFixture`, `RunningWorker`, `ShiftedClock`, `GitHubStandIn` | The driver of the journeys, see [Journeys](#journeys) |
+| `TestCertificate`, `SandboxLeftovers` | A certificate for a `GitHubStandIn` that answers over https, and the search for sandboxes that a starting worker would remove, see [The worker program](#the-worker-program) |
 | `StubGitHubServer` | An `HttpListener` on `http://127.0.0.1:<free port>/` that stands in for the GitHub API in adapter tests. Octokit sends every request for a base address other than github.com under `/api/v3/`, so the stub removes that prefix. `Start()` returns it, `BaseAddress` is what a test gives to `GitHubOptions.ApiBaseUrl`, and the host is built directly because only the module checks for https. `Answer(method, path, status, json)` registers a route, keyed by the method and the unescaped path after the prefix, such as `/user`. Every request is kept in `Requests` as a `StubRequest` with the method, the path, the raw query, the `Authorization` header, the body and the raw target, which is the target as it came over the wire with the prefix and the query. A request for an unknown route or for a path outside `/api/v3/` gets a 404 with `{"message":"Not Found"}`. `DisposeAsync` closes the listener |
 | `FakeRepositoryHost` | An `IRepositoryHost` over a remote path given to its constructor. `CloneUrl` and `PushTarget` return that path with no credentials. It keeps its open pull requests by head and base. `FindOpenPullRequestAsync` returns the first pull request with the head, and with the base when one is given, that has no state other than open, or `null`. `CreatePullRequestAsync` keeps the draft in `Created` and the GitHub token it received in `CreateTokens`, numbers the pull requests from the shared counter, which starts at 1, returns `https://example.invalid/pr/<n>` and opens it with the body of the draft. `UpdatePullRequestBodyAsync` replaces the body and adds the number and the new body to `Updated`. `BodyOf(head)` returns the body of the open pull request of an agent branch. The issue members keep their state in memory. `TokenUser` is the user that `IdentityAsync` returns and defaults to `HostUser(1, "owner")`. `AddIssue` adds an issue under the number it carries and moves the counter that pull requests also use past it, so an issue and a pull request never share a number, and with no issue added the first pull request is number 1. `SetIssueState` closes or reopens an issue. `AddComment` adds a comment as if it were on GitHub, and `AddReview` and `AddReviewComment` do the same for a review and a review comment of a pull request, which `ListReviewsAsync` and `ListReviewCommentsAsync` return. `Comments(number)` returns the bodies that `CreateCommentAsync` was asked to post, markers included, and a posted comment is also found by `FindCommentAsync` and `ListCommentsAsync`. `LabelsOf(number)` returns the labels of an issue or a pull request, which `AddLabelsAsync` and `RemoveLabelsAsync` change. `CreateIssueAsync` adds an open issue with the next number of the shared counter, the `TokenUser` as its author and the labels of the draft, keeps it in `CreatedIssues` and returns its number. `CloseIssueAsync` closes the issue and adds its number to `ClosedIssues`. `ListOpenIssuesAsync` keeps the open issues with the label and the login of the creator, or every one with the label when `IgnoreCreatorFilter` is set, so a test can check the author check of the caller. Its overload without a label and a creator keeps every open issue. `FindIssueByMarkerAsync` returns the lowest number of an issue of `TokenUser` whose body contains the marker, open or closed, and skips a pull request. `Calls(member)` counts the calls of an issue member or of `FindOpenPullRequestAsync` by its name, such as `nameof(IRepositoryHost.ListOpenIssuesAsync)`, and `Fail(member, repository, message)` makes that member throw an `InvalidOperationException` for the repository, or for `IdentityAsync` with a `null` repository. `IssueOf(number)` gives an issue with its labels and counts no call, which `FakeItemHost` reads. A test needs no GitHub |
 | `FakeItemHost` | An `IItemHost` over the `FakeRepositoryHost` given to its constructor. `Add(repository, item)` keeps an item of a repository and adds it to that host as an issue, so its state and labels are those of the host and a close or a label through either double shows through both. A merged item stays merged. `MergePullRequestAsync` makes the item merged and closes it in the host, whose `PullRequestSnapshotAsync` then answers merged with the given head, which the double does not compare with the head of the item. `FailMerge(message)` makes the next merge throw `StateChangedException` with the message. `ClosePullRequestAsync` closes the item, and for one with a detail `PullRequestSnapshotAsync` then answers closed. `AddOwnerLabelsAsync`, `RemoveOwnerLabelsAsync` and `AddStartLabelAsync` change the labels of the host without regard to case. The host keys its issues by number alone, so two repositories of one test use different numbers. `ListOpenItemsAsync` and `ListChangedItemsAsync` give a pull request without its detail, and `ListOpenPullRequestsAsync` and `FindItemAsync` keep it. `LastChangedSince` is the time that `ListChangedItemsAsync` was last asked from. `SetLabels` sets the labels of a repository. `ChecksOfAsync` gives the status of `SetChecks`, `none` for a commit without one, and throws `UnavailableException` after `FailChecks`. `Calls(member)` counts the calls of a member, and `Fail(member, repository, message)` makes it throw an `InvalidOperationException` for that repository, or for every repository with `null` |
@@ -163,7 +169,7 @@ declare no references and `Cade.slnx` lists every project. The rule of the local
 which `CLAUDE.md` or a page under `docs/` names must exist. The tests under `tests/Cade.Tests/Architecture/Readability`
 keep the readability rules that the Conventions state under
 [Structure and folders](conventions.md#structure-and-folders) and [Comments](conventions.md#comments) for every project
-of `ProjectRules.All` and for `tests/Cade.Tests`. They keep the first three rules under
+of `ProjectRules.All`, for `tests/Cade.Tests` and for `tests/Cade.EndToEnd`. They keep the first three rules under
 [Statements](conventions.md#statements) for the projects of `ProjectRules.All` only. These tests have no Docker trait,
 so they run in the fast set. A row of `ProjectRules.All` changes only when the dependency rules change, never to make
 a build pass. The rules, the table and the tests are described in [Solution](solution.md).
@@ -453,10 +459,11 @@ holds. Its loops, its adapter for GitHub, its database and its git repositories 
 the agent, so a journey needs no Docker.
 
 `JourneyFixture.StartAsync(agent, night, policy)` in `tests/Cade.Tests/Support/Journeys/JourneyFixture.cs` builds on
-`PipelineFixture`, adds the queue, the intake and the worker loops for the repository `test/sample`, and starts them in a
-`RunningWorker`. Every loop but the reaper polls each second. The validators of the intake and the night refuse that, and
-the one of the GitHub adapter demands https, so the fixture gives these three options without them. A journey without a night of its own gets one that starts in twelve hours. `NightIn(delay)` gives a
-night of four hours that starts after the delay, or already started when the delay is negative.
+`PipelineFixture`, adds the queue, the intake and the worker loops for the repository `test/sample`, and starts them in
+a `RunningWorker`. Every loop but the reaper polls each second. The validators of the intake and the night refuse that,
+and the one of the GitHub adapter demands https, so the fixture gives these three options without them. A journey
+without a night of its own gets one that starts in twelve hours. `NightIn(delay)` gives a night of four hours that
+starts after the delay, or already started when the delay is negative.
 
 `GitHubStandIn` is a server on a free port of `127.0.0.1` that answers the calls of the GitHub adapter below `/api/v3/`.
 `StandInRepository` holds its issues, pull requests, labels and comments. A test acts on it as a person does, with
@@ -476,12 +483,41 @@ The stand-in differs from GitHub. Its times hold fractions of a second, where Gi
 limit, no second page and no permissions, and the reviews and review comments of a pull request are always empty. Every
 item belongs to the user of the token, and only the words `Closes #<number>` close an issue at a merge.
 
+### The worker program
+
+`WorkerProgramTests` in `tests/Cade.EndToEnd` starts the built `Cade.Worker` with the command `worker` and follows one
+issue from its label `agent` to the recorded merge of its pull request. The containers, the database and the git
+repositories are real. The fake Claude plays the agent, and a `GitHubStandIn` answers for GitHub over https. The test
+proves that `Program.cs`, `appsettings.json`, the sandbox and the delivery work together.
+
+- **It runs only on request.** The startup sweep of a worker removes every sandbox and run network on the host, those of
+  another test included. The test has `Explicit = true`, so `dotnet test` counts it as skipped, and CI runs it in a job
+  of its own. The project ignores the exit code 8 of a run without tests, so a filter that names a class of `Cade.Tests`
+  still ends with 0.
+- **It refuses to start beside another worker.** Right before the start, `SandboxLeftovers` asks Docker with the filters
+  of the sweep. The test fails when it finds a container or a run network, when a process `Cade.Worker` runs, or when
+  the tests ask another Docker than the socket `/var/run/docker.sock`. A run that begins a moment later still loses its
+  sandbox, so start no worker and no Docker test beside this one.
+- **The program inherits nothing.** It starts from its own output folder with an empty environment, and
+  `WorkerEnvironment` lists every variable. Every other setting comes from the `appsettings.json` of the worker. With
+  `SSL_CERT_FILE` on the test certificate and `SSL_CERT_DIR` on an empty folder the program trusts the stand-in and no
+  other server.
+- **It starts with an empty database**, which the program migrates itself.
+- **A wait ends early** when the program is gone, when the stand-in got a request that it does not know, or when the
+  task is in `needs_human`. It then prints the task, those requests and the last 40 lines of the program, without the
+  frames of stack traces.
+- **A good run ends clean.** The program stops on SIGTERM with exit code 0, and it has logged no warning and no error.
+
+`EndToEndTypeFileRuleTests` runs the two rules about types and files on `Cade.EndToEnd`, because `Cade.Tests` cannot
+load that assembly.
+
 ### Trial of a day
 
 The trial runs the whole path from an epic to its merged pull requests on the real GitHub, with the fake agent in the
-sandbox. It spends no Claude tokens. The scenarios A to D also run as journeys, see [Journeys](#journeys). The trial shows
-what no test covers, because no test calls GitHub and no journey starts a container. The repository is
-`Zambrzyckii/cade-playground`, see [The playground project](harness.md#the-playground-project).
+sandbox. It spends no Claude tokens. The scenarios A to D also run as journeys, see [Journeys](#journeys). The trial
+shows what no test covers, because no test calls GitHub and only one task runs through a real sandbox and a real worker
+program, see [The worker program](#the-worker-program). The repository is `Zambrzyckii/cade-playground`, see
+[The playground project](harness.md#the-playground-project).
 
 #### What the trial needs
 
@@ -626,10 +662,11 @@ types of its code and of its templates, see [CI](#ci). `dotnet build` and `dotne
 
 ### CI
 
-`.github/workflows/ci.yml` runs on every push to `main` and on every pull request, with the permission
-`contents: read`. Two jobs run at the same time on `ubuntu-latest`, each with a limit of 40 minutes. Every test has the
-trait `Docker` or does not have it, so together they run each test once. Both build the solution, because a job starts
-on an empty machine.
+`.github/workflows/ci.yml` runs on every push to `main` and on every pull request, with the permission `contents: read`.
+Three jobs run at the same time on `ubuntu-latest`, each with a limit of 40 minutes. Every test of `Cade.Tests` has the
+trait `Docker` or does not have it, so `Tests` and `Sandbox tests` together run each of them once. `End to end` runs
+those of `Cade.EndToEnd`. Each job builds the one test project that it runs, with every project that it references,
+because a job starts on an empty machine.
 
 The job `Tests` does these steps in order.
 
@@ -640,21 +677,21 @@ The job `Tests` does these steps in order.
 | `node --check` on `cade-check` and `read-command.js` | a syntax error in either fails the job before it builds anything |
 | `jq empty` on the eight JSON files | a broken JSON file fails the job before it builds anything |
 | `actions/setup-dotnet` for `10.0.x` | the SDK |
-| `dotnet build` in the background | restores and builds the solution while the next steps run, and any warning fails the build |
+| `dotnet build` of `Cade.Tests` in the background | restores and builds it while the next steps run, and any warning fails the build |
 | `actions/setup-node` for Node `26`, with the npm cache keyed by `src/Cade.Panel/Client/package-lock.json` | Node for the client of the panel |
 | `npm ci` and `npm run build` in `src/Cade.Panel/Client`, with `NG_CLI_ANALYTICS` set to `false` | installs what the lock file pins and builds the client, so a type error in a template fails the job |
 | three `git grep` searches of the client sources | the job fails when they set HTML, name an `http` or `https` address other than the namespace of SVG, or turn a text into markup or code through `DOMParser`, `createContextualFragment`, `srcdoc`, `document.write`, `new Function` or `eval` |
 | write `~/.config/cade/postgres.env` | a random `POSTGRES_PASSWORD` from `openssl rand -hex 24` with mode 600, which compose and the Postgres tests read |
 | `docker compose -f deploy/compose.yaml -f deploy/compose.ci.yaml up -d --wait cade-postgres` | starts the database and returns when it is healthy |
 | `wait` for the build | a build that failed fails the job here |
-| `dotnet test --no-build --filter-not-trait "Category=Docker"` | runs the tests that need no container of their own |
+| `dotnet test --no-build` of `Cade.Tests` with `--filter-not-trait "Category=Docker"` | runs the tests that need no container of their own |
 
 The job `Sandbox tests` does these.
 
 | Step | Why |
 |---|---|
 | `actions/checkout`, `actions/setup-dotnet` | as in `Tests` |
-| `dotnet build` in the background | as in `Tests`, while the next steps make the images |
+| `dotnet build` of `Cade.Tests` in the background | as in `Tests`, while the next steps make the images |
 | `scripts/find-sandbox-tools.sh` | looks up the [published tools](sandbox-image.md#the-published-tools) of the sandbox image, so the next step does not compile tmux again |
 | `scripts/build-sandbox-image.sh` | builds `cade/sandbox:2.1.356`, on top of the published tools when they were found |
 | `scripts/verify-sandbox-image.sh` | runs the checks on the image, such as the managed settings and the push hook |
@@ -663,10 +700,15 @@ The job `Sandbox tests` does these.
 | write `~/.config/cade/postgres.env` | as in `Tests` |
 | `docker compose -f deploy/compose.yaml -f deploy/compose.ci.yaml up -d --wait` | starts the proxy and the database and returns when both are healthy |
 | `scripts/check-egress.sh` | creates a probe run network and checks that it reaches only the allowlisted hosts |
-| `dotnet test --no-build --filter-trait "Category=Docker"` | runs the Docker tests |
+| `dotnet test --no-build` of `Cade.Tests` with `--filter-trait "Category=Docker"` | runs the Docker tests |
 
-The third job, `Publish the sandbox tools`, runs only on `main`, when both jobs passed and `Sandbox tests` found no
-published tools. It builds and pushes them with `scripts/publish-sandbox-tools.sh`. It is the only job with the
+The job `End to end` has the steps of `Sandbox tests` without `scripts/verify-sandbox-image.sh` and
+`scripts/check-egress.sh`, and it builds `Cade.EndToEnd`. Its last step runs that project with `--explicit on` and
+`--minimum-expected-tests 3`, so a run that finds fewer tests fails. A skipped test counts for that number, so the
+option `--explicit on` must stay.
+
+The fourth job, `Publish the sandbox tools`, runs only on `main`, when the three jobs passed and `Sandbox tests` found
+no published tools. It builds and pushes them with `scripts/publish-sandbox-tools.sh`. It is the only job with the
 permission `packages: write`, so a job that runs tests cannot change a package. A pull request that changes the tools
 builds them in each of its runs until it is merged, and never pushes them. The same happens to every pull request after
 Microsoft refreshes the base image, until the next run on `main` publishes the tools again.
@@ -681,9 +723,9 @@ database of its own, which makes Postgres wait for the disk each time. On the de
 thrown away anyway. Its health check asks over TCP. While the image creates the database, it runs a server that
 answers only on its socket, and a test that started then would find no connection.
 
-CI has no secrets apart from the token that GitHub gives each job. Every test uses the fake Claude image, `FakeRepositoryHost` and local repositories, so no test talks
-to Anthropic or GitHub, and the secrets file of a test holds fake values. The database password of the job is random
-and exists only on the runner.
+CI has no secrets apart from the token that GitHub gives each job. Every test uses the fake Claude image, a stand-in for
+GitHub and local repositories, so no test talks to Anthropic or GitHub, and the secrets file of a test holds fake
+values. The database password of the job is random and exists only on the runner.
 
 `scripts/check-egress.sh` needs a Docker Engine that supports the network option
 `com.docker.network.bridge.gateway_mode_ipv4: isolated`, which `deploy/compose.yaml` sets. Docker lists that mode as
@@ -696,14 +738,17 @@ Engine of the runner. On the development PC the check was verified with Docker 2
 | Item | Value | Where |
 |---|---|---|
 | Test runner | `Microsoft.Testing.Platform` | `global.json` |
-| Packages | `xunit.v3`, `xunit.runner.visualstudio`, `Microsoft.NET.Test.Sdk` | `tests/Cade.Tests/Cade.Tests.csproj` |
+| Packages | `xunit.v3`, `xunit.runner.visualstudio`, `Microsoft.NET.Test.Sdk` | `tests/Cade.Tests/Cade.Tests.csproj`, `tests/Cade.EndToEnd/Cade.EndToEnd.csproj` |
 | Package versions | One `PackageVersion` per package, and no `Version` or `VersionOverride` on a `PackageReference` | `Directory.Packages.props` |
 | Global usings | `Xunit` and one namespace for each folder of `Support`, `Cade.Tests.Support.CommandLine` to `Cade.Tests.Support.Workspaces` | `tests/Cade.Tests/Cade.Tests.csproj` |
+| Global usings of the end-to-end tests | `Xunit`, its own `Support` and the five namespaces of `Cade.Tests.Support` that it needs | `tests/Cade.EndToEnd/Cade.EndToEnd.csproj` |
 | Analysis level | `latest-recommended`, with `CA1707` off for the files under `tests/`, see [Solution](solution.md#analyzers) | `Directory.Build.props`, `.editorconfig` |
 | Doc comments | The build reads every doc comment, and `CS1591` is off, see [Solution](solution.md#analyzers) | `Directory.Build.props` |
 
 ## Failure modes
 
+- A test of the worker program that is killed leaves its process `Cade.Worker`, which goes on with its task. The next
+  run refuses to start and names the process. End it, then remove the containers and networks that the test names.
 - A missing image or network fails the test with the message from `Require` and not with a Docker error from
   inside the test.
 - A Docker daemon that is not reachable fails the first Docker call of the test with an `HttpRequestException`.

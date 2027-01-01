@@ -2,10 +2,12 @@ namespace Cade.Tests.Architecture.Readability;
 
 internal static class SourceFiles
 {
+    public const string EndToEndTests = "tests/Cade.EndToEnd";
+
     private static readonly string[] NeverRead = ["bin", "obj", "node_modules", "dist", ".angular", "Migrations"];
 
     public static IReadOnlyList<string> Projects { get; } =
-        [.. ProjectRules.All.Select(rule => $"src/{rule.Project}").Append("tests/Cade.Tests")];
+        [.. ProjectRules.All.Select(rule => $"src/{rule.Project}"), "tests/Cade.Tests", EndToEndTests];
 
     // Every path is relative to the root and has forward slashes.
     public static IReadOnlyList<string> FoldersOf(string folder)

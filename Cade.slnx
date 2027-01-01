@@ -13,6 +13,7 @@
     <Project Path="src/Cade.Worker/Cade.Worker.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Cade.EndToEnd/Cade.EndToEnd.csproj" />
     <Project Path="tests/Cade.Tests/Cade.Tests.csproj" />
   </Folder>
 </Solution>
