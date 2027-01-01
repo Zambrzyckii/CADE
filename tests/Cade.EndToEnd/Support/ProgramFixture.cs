@@ -175,9 +175,11 @@ internal sealed class ProgramFixture : IAsyncDisposable
         }
     }
 
+    // Leaves the frames of a stack trace out, because a long one would push its message out of the report.
     private async Task FailAsync(string what)
     {
-        string[] report = [what, await TasksAsync(), .. UnansweredRequests, .. Output.TakeLast(40)];
+        var lines = Output.Where(line => !line.TrimStart().StartsWith("at ", StringComparison.Ordinal)).TakeLast(40);
+        string[] report = [what, await TasksAsync(), .. UnansweredRequests, .. lines];
         Assert.Fail(string.Join('\n', report));
     }
 

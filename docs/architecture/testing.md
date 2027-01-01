@@ -504,7 +504,8 @@ proves that `Program.cs`, `appsettings.json`, the sandbox and the delivery work 
   other server.
 - **It starts with an empty database**, which the program migrates itself.
 - **A wait ends early** when the program is gone, when the stand-in got a request that it does not know, or when the
-  task is in `needs_human`. It then prints the task, those requests and the last 40 lines of the program.
+  task is in `needs_human`. It then prints the task, those requests and the last 40 lines of the program, without the
+  frames of stack traces.
 - **A good run ends clean.** The program stops on SIGTERM with exit code 0, and it has logged no warning and no error.
 
 `EndToEndTypeFileRuleTests` runs the two rules about types and files on `Cade.EndToEnd`, because `Cade.Tests` cannot
