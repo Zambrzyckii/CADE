@@ -15,8 +15,8 @@ public sealed class WorkerProgramTests
         fixture.GitHub.OpenIssue("Update the readme file", RunScenario.ValidTask, "agent");
         await fixture.StartWorkerAsync();
 
-        var isDelivered = (StandInItem item) => item.IsPullRequest && item.Labels.Contains("agent:awaiting-owner");
-        var pullRequest = await fixture.WaitForItemAsync(isDelivered, "The pull request", TimeSpan.FromSeconds(90));
+        var isLabelled = (StandInItem item) => item.IsPullRequest && item.Labels.Contains("agent:awaiting-owner");
+        var pullRequest = await fixture.WaitForItemAsync(isLabelled, "The pull request", TimeSpan.FromSeconds(90));
         var branch = pullRequest.Branches!.Head;
         Assert.Equal("agent/sample-issue-1", branch);
         Assert.Equal($"changed by the fake agent on {branch}\n", fixture.FileOn(branch, "fake-change.txt"));
@@ -25,6 +25,8 @@ public sealed class WorkerProgramTests
             await fixture.StringsAsync(
                 "select concat_ws(' ', kind, outcome, result->'verification'->>'passed') from runs order by kind"));
 
+        // The label comes before the last comment, and the worker refuses to comment on a merged pull request.
+        await fixture.WaitForRowAsync("select status from tasks", "delivered", TimeSpan.FromSeconds(30));
         fixture.GitHub.Merge(pullRequest.Number);
         await fixture.WaitForRowAsync(
             "select decision from decisions where action = 'merge'", "merged_as_is", TimeSpan.FromSeconds(30));
