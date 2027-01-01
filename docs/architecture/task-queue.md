@@ -342,7 +342,7 @@ An applied stop writes no new outbox action. It marks every `pending` `post_comm
 attempt stay as they are. The second statement takes its rows with `for update skip locked`, because the dispatcher holds
 the lock of a row while it talks to GitHub, and a stop neither waits for GitHub nor forms a deadlock with it. So a command
 that is being posted in that very moment is not skipped. It still goes out, with this try or a later one, and the poller
-applies it when its comment is newer than the stop.
+applies it when its comment is not from a second before the stop.
 
 A review run that finishes after the stop and before a renewal finds the lease lost still stores its verdict with
 `IRunEvidenceStore.SaveVerdictAsync` and its findings with `IFindingStore.RecordAsync`, because neither write names the

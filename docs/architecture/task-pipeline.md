@@ -598,7 +598,7 @@ by default. CADE reads it once, on the first pass after its end. A text counts o
 | Condition | Why |
 |---|---|
 | The numeric id of its author is in `externalReviewers` | A text that counts starts a paid run, so a comment of any other account starts none. A login can be renamed and taken by another person, so it is never compared |
-| Its time is after `state_since` and at or before the end of the window | The time is the creation of a comment or a review comment and the submit of a review. A later text is left to the owner |
+| Its time is not before the second of `state_since`, which `ListeningStart.Of` gives, and at or before the end of the window | The time is the creation of a comment or a review comment and the submit of a review. A later text is left to the owner |
 | Its body is not blank | An approval without a text asks for nothing. An approval with a text counts |
 | It is not a review in the state `Pending` | Its author has not submitted it |
 | It is not a comment with `OutboxMarker.Prefix` | CADE posted it, as its own words or as a command of the owner. So a policy that lists the account of CADE's own token cannot make CADE answer itself |
@@ -633,10 +633,10 @@ with the reason `external review needed no change`, `add_labels` of `agent:await
 request was merged or closed during the run, the transition has the same state and reason and writes neither the label nor
 the comment, because the merge observer reads a finished pull request no more and the label would stay.
 
-The owner's `/fix` goes before the round. A round moves `state_since`, and the issue poller never applies a comment that is
-older than that. So `ReviewRounds` first looks at the comments it listed for a `/fix` that waits. It is a comment of the
-user of CADE's token, created after `state_since`, whose text `CommandMarker.OwnerText` gives and `OwnerComment.Parse`
-reads as a `FixComment`. That is a `/fix` that the owner typed, or one that the outbox posted for him in the attempt of the
+The owner's `/fix` goes before the round. A round moves `state_since`, and the issue poller never applies a comment from
+before that second. So `ReviewRounds` first looks at the comments it listed for a `/fix` that waits. It is a comment of
+the user of CADE's token, not older than `ListeningStart.Of` of `state_since`, as for the poller. `CommandMarker.OwnerText`
+gives its text and `OwnerComment.Parse` reads it as a `FixComment`. That is a `/fix` that the owner typed, or one that the outbox posted for him in the attempt of the
 task, see [Outbox](outbox.md#idempotency-keys). One written after the end of the window counts too. When there is one, the
 window stays unread in this pass, with no row and one log line. The poller applies the `/fix` on its next pass, and the
 window opens again at the next delivery. This holds for an issue task only, because the poller reads no comments of a file
