@@ -172,6 +172,16 @@ internal sealed class PostgresIssueLedger(NpgsqlDataSource db) : IIssueLedger
                 table: DecisionsTable, key: TaskSql.KeyOf(task.Value), reason: "its open split has no payload"));
     }
 
+    public async Task<bool> IsAppliedAsync(CommentId comment, CancellationToken ct)
+    {
+        await using var connection = await db.OpenAsync(ct);
+        return await connection.QuerySingleAsync<bool>(
+            "select exists (select 1 from owner_commands where comment_id = @comment)",
+            new { comment },
+            transaction: null,
+            ct);
+    }
+
     public async Task<TransitionResult> ApplyCommandAsync(
         OwnerCommand command, string appendix, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct)
     {

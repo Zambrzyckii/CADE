@@ -47,6 +47,8 @@ internal sealed class RecordingLedger : IIssueLedger
     public Task<SplitProposal?> OpenSplitAsync(TaskKey task, CancellationToken ct) =>
         throw new NotSupportedException();
 
+    public Task<bool> IsAppliedAsync(CommentId comment, CancellationToken ct) => throw new NotSupportedException();
+
     public Task<TransitionResult> ApplyCommandAsync(
         OwnerCommand command, string appendix, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct) =>
         throw new NotSupportedException();

@@ -709,6 +709,23 @@ public sealed class IssuePollerTests : IAsyncLifetime
         Assert.Equal(commands, await _fixture.Scalar<int>("select count(*) from owner_commands"));
     }
 
+    // A second rejection can park the epic within the second of its comment, so the next pass lists the comment again.
+    [Fact]
+    public async Task Applied_comment_gets_no_second_reply()
+    {
+        await WaitingAsync("needs_human");
+        _fixture.Scenario.Host.AddComment(5, Comment(11, "/reject too fine", minutesAfter: 0));
+        await _fixture.Execute(
+            """
+            insert into owner_commands (comment_id, task_id, attempt, command, argument, commented_at)
+            select 11, id, 1, 'reject', 'too fine', state_since from tasks
+            """);
+
+        await PollerFor(Sample).PollOnceAsync(Ct);
+
+        Assert.Empty(await CommandKeysAsync());
+    }
+
     [Fact]
     public async Task Comments_are_listed_from_a_minute_before_the_waiting_state()
     {
