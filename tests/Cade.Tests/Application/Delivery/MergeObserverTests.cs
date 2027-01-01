@@ -396,21 +396,24 @@ public sealed class MergeObserverTests : IAsyncLifetime
     }
 
     // The state begins at a fraction of a second and the texts carry the second alone, as GitHub dates them.
-    [Fact]
-    public async Task Review_texts_from_the_second_of_the_delivery_start_a_round()
+    [Theory]
+    [InlineData(0, "true,3")]
+    [InlineData(-1, "false,0")]
+    public async Task Review_texts_count_from_the_second_of_the_delivery(int secondsAfter, string round)
     {
         await DeliveredAsync("task-a", 1);
         var second = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.AddMinutes(-20).ToUnixTimeSeconds());
         await SetStateAsync("task-a", "delivered", 1, second.AddSeconds(0.4).ToString("O", CultureInfo.InvariantCulture));
         _host.SetState(1, OpenWith(AgentLabels.AwaitingOwner));
         var author = new HostUser(ListedReviewer, "reviewer");
-        _host.AddComment(1, new IssueCommentSnapshot(1, author, "Rename it.", second));
-        _host.AddReview(1, new ReviewSnapshot(2, author, "Rename it.", ReviewState.ChangesRequested, second));
-        _host.AddReviewComment(1, new ReviewCommentSnapshot(3, author, "Rename it.", "src/Sample.cs", second));
+        var writtenAt = second.AddSeconds(secondsAfter);
+        _host.AddComment(1, new IssueCommentSnapshot(1, author, "Rename it.", writtenAt));
+        _host.AddReview(1, new ReviewSnapshot(2, author, "Rename it.", ReviewState.ChangesRequested, writtenAt));
+        _host.AddReviewComment(1, new ReviewCommentSnapshot(3, author, "Rename it.", "src/Sample.cs", writtenAt));
 
         await _observer.ObserveOnceAsync(Ct);
 
-        Assert.Equal("true,3", await Scalar("select started::text || ',' || jsonb_array_length(texts) from review_rounds"));
+        Assert.Equal(round, await Scalar("select started::text || ',' || jsonb_array_length(texts) from review_rounds"));
         Assert.Equal(second, _host.LastCommentsSince);
     }
 
@@ -449,17 +452,20 @@ public sealed class MergeObserverTests : IAsyncLifetime
         await AssertWindowLeftForAFixAsync();
     }
 
-    [Fact]
-    public async Task A_fix_from_the_second_of_the_delivery_holds_the_window()
+    [Theory]
+    [InlineData(0, "0")]
+    [InlineData(-1, "1")]
+    public async Task A_fix_holds_the_window_from_the_second_of_the_delivery(int secondsAfter, string rounds)
     {
         await DeliveredIssueTaskAsync();
         var second = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.AddMinutes(-20).ToUnixTimeSeconds());
         await Scalar("update tasks set state_since = @since", new { since = second.AddSeconds(0.4) });
-        _host.AddComment(1, new IssueCommentSnapshot(1, _host.TokenUser, "/fix rename the field", second));
+        var writtenAt = second.AddSeconds(secondsAfter);
+        _host.AddComment(1, new IssueCommentSnapshot(1, _host.TokenUser, "/fix rename the field", writtenAt));
 
         await _observer.ObserveOnceAsync(Ct);
 
-        await AssertWindowLeftForAFixAsync();
+        Assert.Equal(rounds, await RoundsAsync());
     }
 
     [Fact]
