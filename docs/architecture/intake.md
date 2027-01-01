@@ -513,8 +513,9 @@ without text leave it what it was, so an external review round goes on with the 
 | Anything ignored | `CADE ignored this comment, ` and the reason |
 
 An ignored comment gets one `post_comment` on the place where it was written, written with
-`IOutboxStore.EnqueueForIssueAsync` for the `issues` row of the task under the purpose `ignored-<comment id>`. The key is
-fixed by the comment, so later passes add nothing and each comment is answered once.
+`IOutboxStore.EnqueueForIssueAsync` for the `issues` row of the task under the purpose `ignored-<comment id>`. The key
+is fixed by the comment, so later passes add nothing. `IIssueLedger.IsAppliedAsync` keeps a comment that was already
+applied from getting this reply too, so each comment is answered once.
 
 | Reason | When |
 |---|---|
@@ -824,7 +825,7 @@ An environment variable enables a repository, for example `Cade__Intake__Reposit
 | The comments of one task cannot be read, for example GitHub answers 403 | The poller logs `Intake of issue <number> of <repository> failed` with the redacted message and goes on with the next task. The next pass tries again |
 | The owner writes a command and the task moved on before it was applied | `ApplyCommandAsync` returns `NotApplicable`, nothing is written for the command, and the comment gets one reply that names the state |
 | The owner writes two commands before a pass | The first one acts. The second one is not read in that pass, and the next pass sees a task that no longer listens |
-| The owner's answer is dated before the state change because the clocks differ | The comment is ignored and gets no reply. The owner writes it again |
+| The owner's answer is dated before the second of the state change because the clocks differ | The comment is ignored and gets no reply. The owner writes it again |
 | The worker stops after a command was applied and before its reply was delivered | The reply is an outbox action written in the transaction of the command, so the dispatcher sends it when the worker starts again |
 | The worker stops after GitHub created a child issue and before the outbox recorded it | The retry finds the marker of the action in the issues by the token's user, in any state and with any label, and records that issue, so no second issue is opened |
 | The comment with the split proposal of an epic fails for good, for example during an outage of GitHub | The outbox moves the epic from `awaiting_decision` to `needs_human`, and the next pass that reaches GitHub writes the failure report and the label. The owner replies `/retry` to have CADE plan again, see [Outbox](outbox.md#retries-and-failure) |

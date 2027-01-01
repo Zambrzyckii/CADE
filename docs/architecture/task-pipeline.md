@@ -429,13 +429,13 @@ task and opens the child issues, and `/reject <reason>`, which queues the task a
 spec, see [Intake](intake.md#owner-commands). A closed issue closes the task as in any other waiting state, see
 [Intake](intake.md#closed-issues).
 
-When the comment with the proposal fails for good, for example because an outage of GitHub outlasts its tries, the outbox
-moves the epic to `needs_human` with the reason `outbox action post_comment failed: <error>`, see
+When the comment with the proposal fails for good, for example because an outage of GitHub outlasts its tries, the
+outbox moves the epic to `needs_human` with the reason `outbox action post_comment failed: <error>`, see
 [Outbox](outbox.md#retries-and-failure). The poller then writes the failure report. The open `approve_split` decision
-stays, but in `needs_human` CADE ignores `/approve` and `/reject` with a reply, so the owner cannot approve a split he may
-not have seen. The reply comes only for a comment written after the epic was parked, because `OwnerCommands` drops an
-older one without a reply, and the failure report still names `/retry`. His `/retry` runs the planner again, and the next
-proposal replaces the open decision.
+stays, but in `needs_human` CADE ignores `/approve` and `/reject` with a reply, so the owner cannot approve a split he
+may not have seen. The reply comes only for a comment from the second in which the epic was parked or later, because
+`OwnerCommands` drops an older one without a reply, and the failure report still names `/retry`. His `/retry` runs the
+planner again, and the next proposal replaces the open decision.
 
 #### The end of an epic
 
@@ -661,8 +661,8 @@ request.
 
 - A later delivery of the same pull request, by the round itself or after a `/fix`, opens no second window.
 - A `/fix` that is applied before CADE read the window moves the task away from `delivered`, so no row exists yet. The
-  window then opens at the next delivery and starts at its `state_since`. What a reviewer wrote before that delivery is not
-  read.
+  window then opens at the next delivery and starts at its `state_since`. What a reviewer wrote before the second
+  of that delivery is not read.
 - A window of a project without reviewers leaves no row. When the owner lists a reviewer later, the next pass reads the
   ended windows of the pull requests that are still open and `delivered`.
 - A round goes on until the owner asks for a change. `cade retry`, a `/retry` without text and an answer to a question of the
