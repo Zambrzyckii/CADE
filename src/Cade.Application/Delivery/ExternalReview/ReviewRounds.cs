@@ -62,7 +62,7 @@ public sealed class ReviewRounds(
         }
 
         var comments = await host.ListCommentsAsync(
-            window.Repository, IssueNumber.Of(window.PullRequestNumber), window.StateSince, loaded, ct);
+            window.Repository, IssueNumber.Of(window.PullRequestNumber), ListeningStart.Of(window.StateSince), loaded, ct);
         if (await HasWaitingFixAsync(window, comments, loaded, ct))
         {
             Log.ReviewWindowLeft(logger, window.PullRequestNumber.Value, window.Task.Value);
@@ -115,7 +115,8 @@ public sealed class ReviewRounds(
         ReviewWindow window, DateTimeOffset end, IReadOnlyList<long> reviewers, IReadOnlyList<IssueCommentSnapshot> comments,
         SecretSet loaded, CancellationToken ct)
     {
-        var (repository, number, since) = (window.Repository, window.PullRequestNumber, window.StateSince);
+        var (repository, number) = (window.Repository, window.PullRequestNumber);
+        var since = ListeningStart.Of(window.StateSince);
         var reviews = await host.ListReviewsAsync(repository, number, loaded, ct);
         var reviewComments = await host.ListReviewCommentsAsync(repository, number, since, loaded, ct);
 
@@ -138,7 +139,7 @@ public sealed class ReviewRounds(
         return
         [
             .. written
-                .Where(text => reviewers.Contains(text.Author.Id) && text.At > since && text.At <= end)
+                .Where(text => reviewers.Contains(text.Author.Id) && text.At >= since && text.At <= end)
                 .OrderBy(text => text.At)
                 .ThenBy(text => text.Id),
         ];
@@ -148,7 +149,7 @@ public sealed class ReviewRounds(
 
     private static bool IsWaitingFix(IssueCommentSnapshot comment, ReviewWindow window)
     {
-        if (comment.CreatedAt <= window.StateSince)
+        if (comment.CreatedAt < ListeningStart.Of(window.StateSince))
         {
             return false;
         }

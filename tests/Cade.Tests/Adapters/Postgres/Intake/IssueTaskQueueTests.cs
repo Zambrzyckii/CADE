@@ -328,6 +328,26 @@ public sealed class IssueTaskQueueTests : IAsyncLifetime
         Assert.Equal(startsAfresh, claim.Task.Start is AttemptStart.Fresh);
     }
 
+    // The retry carries the second of its comment alone, and the rejection keeps its fraction.
+    [Theory]
+    [InlineData("10:00:00.4", 0)]
+    [InlineData("10:00:01.4", 1)]
+    public async Task Rejection_from_the_second_of_a_retry_is_spent(string rejectedAt, int rejections)
+    {
+        var id = await AddIssueTask(5);
+        await Execute("update tasks set retried_at = '2026-12-14 10:00:00+00' where id = @id", new { id });
+        await Execute(
+            """
+            insert into decisions (task_id, action, category, decision, decided_at)
+            values (@id, 'approve_split', 'split', 'rejected', @decidedAt::timestamptz)
+            """,
+            new { id, decidedAt = $"2026-12-14 {rejectedAt}+00" });
+
+        var claim = await ClaimAsync();
+
+        Assert.Equal(rejections, claim.Task.SplitRejections);
+    }
+
     [Fact]
     public async Task Fix_command_does_not_record_a_retry()
     {

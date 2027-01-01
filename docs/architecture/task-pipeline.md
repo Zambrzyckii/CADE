@@ -429,13 +429,13 @@ task and opens the child issues, and `/reject <reason>`, which queues the task a
 spec, see [Intake](intake.md#owner-commands). A closed issue closes the task as in any other waiting state, see
 [Intake](intake.md#closed-issues).
 
-When the comment with the proposal fails for good, for example because an outage of GitHub outlasts its tries, the outbox
-moves the epic to `needs_human` with the reason `outbox action post_comment failed: <error>`, see
+When the comment with the proposal fails for good, for example because an outage of GitHub outlasts its tries, the
+outbox moves the epic to `needs_human` with the reason `outbox action post_comment failed: <error>`, see
 [Outbox](outbox.md#retries-and-failure). The poller then writes the failure report. The open `approve_split` decision
-stays, but in `needs_human` CADE ignores `/approve` and `/reject` with a reply, so the owner cannot approve a split he may
-not have seen. The reply comes only for a comment written after the epic was parked, because `OwnerCommands` drops an
-older one without a reply, and the failure report still names `/retry`. His `/retry` runs the planner again, and the next
-proposal replaces the open decision.
+stays, but in `needs_human` CADE ignores `/approve` and `/reject` with a reply, so the owner cannot approve a split he
+may not have seen. The reply comes only for a comment from the second in which the epic was parked or later, because
+`OwnerCommands` drops an older one without a reply, and the failure report still names `/retry`. His `/retry` runs the
+planner again, and the next proposal replaces the open decision.
 
 #### The end of an epic
 
@@ -598,7 +598,7 @@ by default. CADE reads it once, on the first pass after its end. A text counts o
 | Condition | Why |
 |---|---|
 | The numeric id of its author is in `externalReviewers` | A text that counts starts a paid run, so a comment of any other account starts none. A login can be renamed and taken by another person, so it is never compared |
-| Its time is after `state_since` and at or before the end of the window | The time is the creation of a comment or a review comment and the submit of a review. A later text is left to the owner |
+| Its time is not before the second of `state_since`, which `ListeningStart.Of` gives, and at or before the end of the window | The time is the creation of a comment or a review comment and the submit of a review. A later text is left to the owner |
 | Its body is not blank | An approval without a text asks for nothing. An approval with a text counts |
 | It is not a review in the state `Pending` | Its author has not submitted it |
 | It is not a comment with `OutboxMarker.Prefix` | CADE posted it, as its own words or as a command of the owner. So a policy that lists the account of CADE's own token cannot make CADE answer itself |
@@ -633,15 +633,15 @@ with the reason `external review needed no change`, `add_labels` of `agent:await
 request was merged or closed during the run, the transition has the same state and reason and writes neither the label nor
 the comment, because the merge observer reads a finished pull request no more and the label would stay.
 
-The owner's `/fix` goes before the round. A round moves `state_since`, and the issue poller never applies a comment that is
-older than that. So `ReviewRounds` first looks at the comments it listed for a `/fix` that waits. It is a comment of the
-user of CADE's token, created after `state_since`, whose text `CommandMarker.OwnerText` gives and `OwnerComment.Parse`
-reads as a `FixComment`. That is a `/fix` that the owner typed, or one that the outbox posted for him in the attempt of the
-task, see [Outbox](outbox.md#idempotency-keys). One written after the end of the window counts too. When there is one, the
-window stays unread in this pass, with no row and one log line. The poller applies the `/fix` on its next pass, and the
-window opens again at the next delivery. This holds for an issue task only, because the poller reads no comments of a file
-task. `ReviewWindow.ListensToOwner` says which it is. The host is asked for the user of the token only when a comment is a
-`/fix`.
+The owner's `/fix` goes before the round. A round moves `state_since`, and the issue poller never applies a comment from
+before that second. So `ReviewRounds` first looks at the comments it listed for a `/fix` that waits. It is a comment of
+the user of CADE's token, not older than `ListeningStart.Of` of `state_since`, as for the poller.
+`CommandMarker.OwnerText` gives its text and `OwnerComment.Parse` reads it as a `FixComment`. That is a `/fix` that the
+owner typed, or one that the outbox posted for him in the attempt of the task, see [Outbox](outbox.md#idempotency-keys).
+One written after the end of the window counts too. When there is one, the window stays unread in this pass, with no row
+and one log line. The poller applies the `/fix` on its next pass, and the window opens again at the next delivery. This
+holds for an issue task only, because the poller reads no comments of a file task. `ReviewWindow.ListensToOwner` says
+which it is. The host is asked for the user of the token only when a comment is a `/fix`.
 
 A command that still waits in the outbox may not be on GitHub yet, so `ReviewRounds` could miss it. `ClosedReviewWindowsAsync`
 therefore lists no window while a `post_command` action of the task's attempt is `pending`, whatever the command says.
@@ -661,8 +661,8 @@ request.
 
 - A later delivery of the same pull request, by the round itself or after a `/fix`, opens no second window.
 - A `/fix` that is applied before CADE read the window moves the task away from `delivered`, so no row exists yet. The
-  window then opens at the next delivery and starts at its `state_since`. What a reviewer wrote before that delivery is not
-  read.
+  window then opens at the next delivery and starts at its `state_since`. What a reviewer wrote before the second
+  of that delivery is not read.
 - A window of a project without reviewers leaves no row. When the owner lists a reviewer later, the next pass reads the
   ended windows of the pull requests that are still open and `delivered`.
 - A round goes on until the owner asks for a change. `cade retry`, a `/retry` without text and an answer to a question of the

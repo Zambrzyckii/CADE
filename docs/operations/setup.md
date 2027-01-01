@@ -586,7 +586,7 @@ in any other state gets no reply, so you can still talk on the issue.
 
 A few rules to know.
 
-- A comment counts only when you wrote it after the task entered its waiting state. An older comment, even one you edit
+- A comment counts only from the second in which the task entered its waiting state. An older comment, even one you edit
   later, is never an answer or a command.
 - One comment acts once. When you write several commands before CADE reads them, only the oldest one that CADE can apply acts.
 - `/fix` needs a description. A comment over 8 KiB is refused with a reply when it starts with `/` or when CADE waits

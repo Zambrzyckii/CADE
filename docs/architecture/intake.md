@@ -395,7 +395,7 @@ for a task in a pass. A comment counts only when all of these hold.
 |---|---|
 | The author id equals the id of the owner | A comment by another user changes nothing, whatever its login. The owner is the user of CADE's own token, see [Who counts as the owner](#who-counts-as-the-owner) |
 | `CommandMarker.OwnerText` gives a text for the body, the key of the task and its attempt | CADE's own comments carry its marker, and the owner's token wrote them, so the author check alone would let CADE read itself. A command that the outbox posted for him carries a marker of its own, see below |
-| `CreatedAt` is after the `state_since` of the task | A comment written before the task entered its state is no answer to it, see [Why only comments after the state began](#why-only-comments-after-the-state-began) |
+| `CreatedAt` is not before the second in which `state_since` of the task lies | A comment written before the task entered its state is no answer to it, see [Why only comments after the state began](#why-only-comments-after-the-state-began) |
 
 A command of the owner can also arrive as a comment that the outbox posted for him, see
 [Outbox](outbox.md#idempotency-keys). Such a comment ends with the marker `<!-- cade command=<key> -->`, and the key
@@ -513,8 +513,9 @@ without text leave it what it was, so an external review round goes on with the 
 | Anything ignored | `CADE ignored this comment, ` and the reason |
 
 An ignored comment gets one `post_comment` on the place where it was written, written with
-`IOutboxStore.EnqueueForIssueAsync` for the `issues` row of the task under the purpose `ignored-<comment id>`. The key is
-fixed by the comment, so later passes add nothing and each comment is answered once.
+`IOutboxStore.EnqueueForIssueAsync` for the `issues` row of the task under the purpose `ignored-<comment id>`. The key
+is fixed by the comment, so later passes add nothing. `IIssueLedger.IsAppliedAsync` keeps a comment that was already
+applied from getting this reply too, so each comment is answered once.
 
 | Reason | When |
 |---|---|
@@ -549,8 +550,14 @@ A task waits for a new thing each time it enters `awaiting_answer`, `awaiting_de
 that is an answer to something else, for example talk on the issue before the agent asked, or a `/retry` that was applied
 in an earlier period. The poller compares the creation time of the comment with `state_since`, which the queue, the two ledgers
 and the outbox claim set with
-`now()` in every statement that moves the task. The comparison is strict, so a comment created at the moment of the change
-does not count.
+`now()` in every statement that moves the task.
+
+GitHub cuts the time of a comment down to the second, while `state_since` keeps the fraction. Compared as they are, a
+comment written 0.4 seconds after the change would look older than the change. So `ListeningStart.Of` cuts `state_since`
+down to the second too, and a comment of that second counts. A comment written in the same second just before the change
+counts as well, because the two cannot be told apart. CADE replies to a comment that it applies, while a dropped one
+would vanish without a word. `ReviewRounds` uses the same start, see
+[Task pipeline](task-pipeline.md#the-external-review-round).
 
 The host filters the list on the update time of a comment, not on its creation time. So a comment that was written long
 ago and edited just now comes back in the list, and the creation time decides. An edit never makes an old comment new.
@@ -558,11 +565,11 @@ An edit of a comment that was applied returns the same comment id, which the iss
 acts at most once.
 
 The one minute in the list request is a margin for the other direction. It lets the list include a comment that the host
-dated shortly before `state_since`. It does not change the creation check, which is exact. The two clocks that the check
-compares are the clock of the database server, which sets `state_since`, and the clock of GitHub, which dates the
-comment. A server clock ahead of GitHub's dates `state_since` too late, so an answer written within that lead after the
-state change has a creation time before `state_since`. The poller treats it as older and never applies it, and the owner
-has to write it again. So the server runs with NTP time.
+dated shortly before `state_since`. It does not change the creation check. The two clocks that the check compares are
+the clock of the database server, which sets `state_since`, and the clock of GitHub, which dates the comment. A server
+clock ahead of GitHub's dates `state_since` too late, so an answer written within that lead after the state change can
+have a creation time before the second of `state_since`. The poller treats it as older and never applies it, and the
+owner has to write it again. So the server runs with NTP time.
 
 ### Issues CADE creates
 
@@ -818,7 +825,7 @@ An environment variable enables a repository, for example `Cade__Intake__Reposit
 | The comments of one task cannot be read, for example GitHub answers 403 | The poller logs `Intake of issue <number> of <repository> failed` with the redacted message and goes on with the next task. The next pass tries again |
 | The owner writes a command and the task moved on before it was applied | `ApplyCommandAsync` returns `NotApplicable`, nothing is written for the command, and the comment gets one reply that names the state |
 | The owner writes two commands before a pass | The first one acts. The second one is not read in that pass, and the next pass sees a task that no longer listens |
-| The owner's answer is dated before the state change because the clocks differ | The comment is ignored and gets no reply. The owner writes it again |
+| The owner's answer is dated before the second of the state change because the clocks differ | The comment is ignored and gets no reply. The owner writes it again |
 | The worker stops after a command was applied and before its reply was delivered | The reply is an outbox action written in the transaction of the command, so the dispatcher sends it when the worker starts again |
 | The worker stops after GitHub created a child issue and before the outbox recorded it | The retry finds the marker of the action in the issues by the token's user, in any state and with any label, and records that issue, so no second issue is opened |
 | The comment with the split proposal of an epic fails for good, for example during an outage of GitHub | The outbox moves the epic from `awaiting_decision` to `needs_human`, and the next pass that reaches GitHub writes the failure report and the label. The owner replies `/retry` to have CADE plan again, see [Outbox](outbox.md#retries-and-failure) |

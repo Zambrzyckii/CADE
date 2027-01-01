@@ -52,6 +52,7 @@ application, so every worker agrees on one time. A duration crosses the port as 
 | `IIssueLedger` | `CloseAsync` | closes the task of a closed issue when its state allows it |
 | `IIssueLedger` | `FiledIssuesAsync` | lists the issues filed for a finding whose `file_finding` decision is open |
 | `IIssueLedger` | `AcceptFindingAsync`, `RejectFindingAsync` | set the open `file_finding` decision of a finding, once |
+| `IIssueLedger` | `IsAppliedAsync` | tells whether a comment was already applied as an owner command |
 | `IIssueLedger` | `ApplyCommandAsync` | applies one owner command and queues the task again, in one transaction |
 
 ### Enqueue
@@ -162,7 +163,7 @@ returning id, slug, repo, base_branch, spec, attempt, labels, pull_request_numbe
     (retried_at is not null and merge_changed_at is not null and retried_at > merge_changed_at) as retried_after_finish,
     (select count(*)::int from decisions d
      where d.task_id = tasks.id and d.action = @approveSplit and d.decision = @rejected
-       and (tasks.retried_at is null or d.decided_at > tasks.retried_at)) as split_rejections
+       and (tasks.retried_at is null or date_trunc('second', d.decided_at) > tasks.retried_at)) as split_rejections
 ```
 
 The order is the highest `priority` first, then the lowest `id`, which is the oldest task. A task is claimable when its
@@ -189,7 +190,8 @@ and the owner.
 The `QueuedTask` of an issue task carries `Issue`, the issue number, and `Labels`. A file task has no issue and no labels.
 
 `QueuedTask.SplitRejections` is `split_rejections`, the count of the task's `approve_split` decisions that were decided
-`rejected` after its `retried_at`, or all of them when the task was never retried. `RunningStage` stops an epic at
+`rejected` in a later second than its `retried_at`, or all of them when the task was never retried. The time of a
+`/retry` is that of its comment, which GitHub cuts down to the second. `RunningStage` stops an epic at
 `SplitDecision.MaxRejections` rejections, so a `/retry` gives the planner a fresh pair, see
 [Task pipeline](task-pipeline.md#epics-and-the-split). `ApplyCommandAsync` writes `rejected` for `/reject`, see
 [Owner commands](#owner-commands).
@@ -342,7 +344,7 @@ An applied stop writes no new outbox action. It marks every `pending` `post_comm
 attempt stay as they are. The second statement takes its rows with `for update skip locked`, because the dispatcher holds
 the lock of a row while it talks to GitHub, and a stop neither waits for GitHub nor forms a deadlock with it. So a command
 that is being posted in that very moment is not skipped. It still goes out, with this try or a later one, and the poller
-applies it when its comment is newer than the stop.
+applies it when its comment is not from an earlier second than the stop.
 
 A review run that finishes after the stop and before a renewal finds the lease lost still stores its verdict with
 `IRunEvidenceStore.SaveVerdictAsync` and its findings with `IFindingStore.RecordAsync`, because neither write names the

@@ -26,6 +26,8 @@ public interface IIssueLedger
 
     Task<SplitProposal?> OpenSplitAsync(TaskKey task, CancellationToken ct);
 
+    Task<bool> IsAppliedAsync(CommentId comment, CancellationToken ct);
+
     Task<TransitionResult> ApplyCommandAsync(
         OwnerCommand command, string appendix, IReadOnlyList<PurposedOutboxAction> actions, CancellationToken ct);
 }

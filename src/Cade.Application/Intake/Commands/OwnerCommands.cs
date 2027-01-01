@@ -51,7 +51,7 @@ public sealed class OwnerCommands(
             return null;
         }
 
-        if (comment.CreatedAt <= task.StateSince)
+        if (comment.CreatedAt < ListeningStart.Of(task.StateSince))
         {
             return null;
         }
@@ -251,10 +251,16 @@ public sealed class OwnerCommands(
         }
     }
 
+    // An applied comment is listed again when the task waits anew in the second of that comment.
     private async Task IgnoreAsync(
         RepositoryId repository, IssueTask task, IssueNumber number, IssueCommentSnapshot comment, string reason,
         CancellationToken ct)
     {
+        if (await issueLedger.IsAppliedAsync(new CommentId(comment.Id), ct))
+        {
+            return;
+        }
+
         var reply = CommandReplies.Ignored(reason);
         await outbox.EnqueueForIssueAsync(
             task.IssueKey, [IssueIngest.Comment(repository, number.Value, reply, CommandPurpose("ignored", comment.Id))], ct);

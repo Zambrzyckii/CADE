@@ -43,7 +43,7 @@ internal static class ClaimSql
                 as retried_after_finish,
                 (select count(*)::int from decisions d
                  where d.task_id = tasks.id and d.action = @approveSplit and d.decision = @rejected
-                   and (tasks.retried_at is null or d.decided_at > tasks.retried_at)) as split_rejections
+                   and (tasks.retried_at is null or date_trunc('second', d.decided_at) > tasks.retried_at)) as split_rejections
             """,
             new
             {
