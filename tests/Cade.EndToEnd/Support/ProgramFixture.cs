@@ -70,6 +70,8 @@ internal sealed class ProgramFixture : IAsyncDisposable
             await FailAsync($"The end with exit code 0 did not come, the program answered '{exitCode}'.");
         }
 
+        var hasLevels = Output.Any(line => line.StartsWith("info:", StringComparison.Ordinal));
+        Assert.True(hasLevels, "The program logged no line with the level info, so a logged problem would go unseen.");
         string[] problems = [.. UnansweredRequests, .. LoggedProblems()];
         Assert.True(problems.Length == 0, $"The program met problems:\n{string.Join('\n', problems)}");
     }
@@ -148,13 +150,23 @@ internal sealed class ProgramFixture : IAsyncDisposable
         }
     }
 
-    // The console logger writes the level first and the message on the next line.
+    // The console logger starts an entry with its level and indents the scope, the message and the exception below it.
     private IEnumerable<string> LoggedProblems()
     {
         string[] levels = ["warn:", "fail:", "crit:"];
-        return Output.Zip(Output.Skip(1))
-            .Where(lines => levels.Any(level => lines.First.StartsWith(level, StringComparison.Ordinal)))
-            .Select(lines => $"{lines.First} {lines.Second.Trim()}");
+        var isProblem = false;
+        foreach (var line in Output)
+        {
+            if (!line.StartsWith(' '))
+            {
+                isProblem = levels.Any(level => line.StartsWith(level, StringComparison.Ordinal));
+            }
+
+            if (isProblem)
+            {
+                yield return line;
+            }
+        }
     }
 
     // Ends before its limit when the program is gone, the stand-in could not answer or the task waits for a person.
